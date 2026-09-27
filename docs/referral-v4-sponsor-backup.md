@@ -80,7 +80,9 @@ The archive directory must already exist and be owner-only. The wrapper
 publishes a new `.pbe` file each run, never overwrites an earlier archive, and
 reports a nonzero exit if any check fails. Its JSON includes the archive path
 when an encrypted file was already published, even if a later check failed;
-preserve and inspect that file. A disposable empty journal pinned to the live
+preserve and inspect that file. The wrapper hashes the final encrypted file
+again after the restore drill and requires it to match the publisher's digest.
+A disposable empty journal pinned to the live
 V2 ProgramData passed this full local cycle against the configured Devnet RPCs
 on 27 September 2026. That proves the wrapper and local restore path, not V4
 custody, off-host recovery, or continuous archival block coverage.

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { newV4ArchivePath, summarizeV4Cycle }
+import { matchesV4ArchiveDigest, newV4ArchivePath, summarizeV4Cycle }
   from './run-v4-sponsor-backup-cycle.mjs';
 
 const archive = '/private/v4/v4-sponsor-20260927T212000.000Z-0102030405060708.pbe';
@@ -19,20 +23,36 @@ test('scheduled V4 backup chooses a unique new archive name', () => {
     new Uint8Array(8)), /destination is invalid/);
 });
 
+test('scheduled V4 backup detects an archive changed after publication', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'v4-cycle-digest-'));
+  try {
+    const path = join(directory, 'archive.pbe');
+    const original = Buffer.from('authenticated archive');
+    const hash = createHash('sha256').update(original).digest('hex');
+    writeFileSync(path, original, { mode: 0o600 });
+    assert.equal(await matchesV4ArchiveDigest(path, hash), true);
+    writeFileSync(path, 'changed archive');
+    assert.equal(await matchesV4ArchiveDigest(path, hash), false);
+    assert.equal(await matchesV4ArchiveDigest(join(directory, 'missing'), hash), false);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test('scheduled V4 backup requires the complete checked cycle and preserves failure archive identity', () => {
-  assert.deepEqual(summarizeV4Cycle(0, report, archive, true), {
+  assert.deepEqual(summarizeV4Cycle(0, report, archive, true, true), {
     mode: 'v4-local-backup-cycle', sourceOnly: true, healthy: true,
-    archivePresent: true, archivePath: archive,
+    archivePresent: true, archiveDigestMatched: true, archivePath: archive,
     encryptedSha256: 'b'.repeat(64), retentionStatus: 'healthy',
   });
   const failed = summarizeV4Cycle(1, { ...report,
     healthy: false, retention: { status: 'blocked', exitCode: 1 } },
-  archive, true);
+  archive, true, true);
   assert.equal(failed.healthy, false);
   assert.equal(failed.archivePath, archive,
     'a published encrypted archive remains discoverable after a later failure');
   assert.equal(summarizeV4Cycle(0, { ...report,
     backup: { ...report.backup, encryptedSha256: 'wrong' } },
-  archive, true).healthy, false);
-  assert.equal(summarizeV4Cycle(null, null, archive, false).archivePath, null);
+  archive, true, true).healthy, false);
+  assert.equal(summarizeV4Cycle(0, report, archive, true, false).healthy, false,
+    'an archive changed after creation cannot be reported healthy');
+  assert.equal(summarizeV4Cycle(null, null, archive, false, false).archivePath, null);
 });

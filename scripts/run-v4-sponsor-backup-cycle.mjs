@@ -2,8 +2,8 @@
  * It chooses a new encrypted archive path, then delegates all backup,
  * restore, retention, and live-code checks to the checked local cycle. */
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { lstatSync, realpathSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream, lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -19,9 +19,21 @@ export function newV4ArchivePath(directory, now = new Date(), random = randomByt
   return join(directory, `v4-sponsor-${timestamp}-${Buffer.from(random).toString('hex')}.pbe`);
 }
 
-export function summarizeV4Cycle(code, report, archivePath, archivePresent) {
+export async function matchesV4ArchiveDigest(path, expectedSha256) {
+  if (!SHA256.test(expectedSha256 ?? '')) return false;
+  try {
+    if (!lstatSync(path).isFile()) return false;
+    const digest = createHash('sha256');
+    for await (const chunk of createReadStream(path)) digest.update(chunk);
+    return digest.digest('hex') === expectedSha256;
+  } catch { return false; }
+}
+
+export function summarizeV4Cycle(code, report, archivePath, archivePresent,
+  archiveDigestMatched) {
   const valid = report?.mode === 'v4-local-operations-cycle' &&
     report.sourceOnly === true && typeof archivePresent === 'boolean' &&
+    typeof archiveDigestMatched === 'boolean' &&
     report.archivePresentAfterAttempt === archivePresent &&
     (report.backup === null ||
       (SHA256.test(report.backup?.plaintextSha256) &&
@@ -30,9 +42,10 @@ export function summarizeV4Cycle(code, report, archivePath, archivePresent) {
     report.backupValidated === true && report.restoreDrillPassed === true &&
     report.retention?.status === 'healthy' &&
     report.retention?.exitCode === 0 &&
-    report.liveProgramMatched === true && archivePresent;
+    report.liveProgramMatched === true && archivePresent &&
+    archiveDigestMatched;
   return Object.freeze({ mode: 'v4-local-backup-cycle', sourceOnly: true,
-    healthy: !!healthy, archivePresent,
+    healthy: !!healthy, archivePresent, archiveDigestMatched,
     archivePath: archivePresent ? archivePath : null,
     encryptedSha256: valid ? report.backup?.encryptedSha256 ?? null : null,
     retentionStatus: valid ? report.retention?.status ?? 'unavailable' : 'unavailable' });
@@ -71,8 +84,10 @@ async function main() {
   let archivePresent = false;
   try { archivePresent = lstatSync(archivePath).isFile(); }
   catch { /* No archive was published. */ }
+  const archiveDigestMatched = archivePresent &&
+    await matchesV4ArchiveDigest(archivePath, report?.backup?.encryptedSha256);
   const summary = summarizeV4Cycle(result.code, report,
-    archivePath, archivePresent);
+    archivePath, archivePresent, archiveDigestMatched);
   process.stdout.write(`${JSON.stringify(summary)}\n`);
   if (!summary.healthy) process.exitCode = 1;
 }
