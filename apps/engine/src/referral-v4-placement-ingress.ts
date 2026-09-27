@@ -102,6 +102,11 @@ export class SourceOnlyV4PlacementIngress {
   }
 
   async submit(request: V4PlacementRequest) {
+    if (!request || typeof request !== "object" ||
+        Object.keys(request).sort().join(",") !==
+          "delegateSignedTransaction,maxCashoutBps,owner,roundId,stake") {
+      throw new Error("V4 placement request fields are invalid");
+    }
     const owner = address(request?.owner, "owner");
     const roundId = decimal(request.roundId, "round ID", true);
     const stake = decimal(request.stake, "stake", true);
@@ -118,6 +123,13 @@ export class SourceOnlyV4PlacementIngress {
     let delegate: PublicKey;
     try {
       const transaction = Transaction.from(raw);
+      if (transaction.signatures.length !== 2 ||
+          !transaction.signatures[0]?.publicKey.equals(this.sponsor) ||
+          transaction.signatures[0].signature !== null ||
+          !transaction.signatures[1]?.signature ||
+          !transaction.verifySignatures(false)) {
+        throw new Error("invalid delegate authorization");
+      }
       delegate = transaction.signatures[1]!.publicKey;
     } catch { throw new Error("V4 placement delegate transaction is malformed"); }
     const witness = await this.resolveWitness(owner, roundId);

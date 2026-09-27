@@ -35,8 +35,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-close-proof.ts` | `62275334946679d3a5c5af21b1526bf2dfe4bb79baae39021a7f3137d1aba945` |
 | `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
 | `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |
-| `apps/engine/src/referral-v4-placement-ingress.ts` | `a3fd2e23c6e2e4eecb7cd2da3bcc4e4a67d2ea6221ce08870ec850d7e90f9156` |
-| `apps/engine/test/referral-v4-placement-ingress.test.ts` | `1673421ee276c80fcc0fc3390d98db3a17175651818d6dd41b25f68c511c2412` |
+| `apps/engine/src/referral-v4-placement-ingress.ts` | `7de32755c27b1cba9b6e731b3af98c1c34f9f909d0b3196f846b71b614ac9169` |
+| `apps/engine/test/referral-v4-placement-ingress.test.ts` | `b1c6449a9b3870ec2fa7ee1666bc4bcf0e9421d0c251db2ca2d024445e7da0a1` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |

@@ -124,6 +124,9 @@ test("placement ingress rejects malformed requests and witnesses before sponsors
       { ...request, maxCashoutBps: 10_102 },
       { ...request, delegateSignedTransaction: Buffer.alloc(0) },
       { ...request, delegateSignedTransaction: Buffer.alloc(1_233) },
+      { ...request, referrer: referrer.toBase58() } as V4PlacementRequest,
+      { ...request, delegateSignedTransaction: Buffer.from(request.delegateSignedTransaction)
+        .fill(0, 66, 130) },
     ];
     for (const item of invalid) await assert.rejects(ingress.submit(item));
     await assert.rejects(make({ ...witness,
