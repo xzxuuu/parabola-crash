@@ -5,6 +5,7 @@ import { Keypair } from "@solana/web3.js";
 import { InMemoryPlaySession, type V4PreparedSponsoredCashout }
   from "./play-session.ts";
 import { SourceOnlyV4CashoutTicketClient,
+  createV4CashoutTicketHttpApi,
   type V4CashoutTicketApi } from "./v4-cashout-ticket-client.ts";
 
 function fixture() {
@@ -116,5 +117,37 @@ test("V4 browser click uses the delivered ticket during an in-flight refresh onc
   } finally {
     client.dispose();
     f.session.dispose();
+  }
+});
+
+test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () => {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), init: init! });
+    return new Response(JSON.stringify({ version: 4, enabled: true }),
+      { status: String(input).endsWith("cashout-click") ? 202 : 200 });
+  };
+  assert.throws(() => createV4CashoutTicketHttpApi(
+    "http://public.example:8787", fetcher as typeof fetch), /secure origin/);
+  const api = createV4CashoutTicketHttpApi("http://localhost:8787",
+    fetcher as typeof fetch);
+  assert.deepEqual(await api.capabilities(), { version: 4, enabled: true });
+  await api.offer({ placementKey: "placement", roundId: "12",
+    transactionBase64: "AQID" });
+  await api.click({ placementKey: "placement", nonce: "n",
+    delegateSignatureBase64url: "signature" });
+  await api.status("placement/key");
+  assert.deepEqual(calls.map((call) => call.url), [
+    "http://localhost:8787/api/play-v4/capabilities",
+    "http://localhost:8787/api/play-v4/cashout-ticket",
+    "http://localhost:8787/api/play-v4/cashout-click",
+    "http://localhost:8787/api/play-v4/cashout-status?placementKey=placement%2Fkey",
+  ]);
+  assert.deepEqual(JSON.parse(String(calls[1]!.init.body)), {
+    placementKey: "placement", roundId: "12", transactionBase64: "AQID",
+  });
+  for (const call of calls) {
+    assert.equal(call.init.cache, "no-store");
+    assert.equal(call.init.credentials, "omit");
   }
 });

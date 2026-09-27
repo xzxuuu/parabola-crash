@@ -11,6 +11,49 @@ export type V4CashoutTicketApi = Readonly<{
     delegateSignatureBase64url: string }): Promise<unknown>;
   status(placementKey: string): Promise<unknown>;
 }>;
+
+/** Browser transport for the disabled-by-default engine route. Responses are
+ * bounded and never treated as on-chain receipts. */
+export function createV4CashoutTicketHttpApi(engineUrl: string,
+  fetcher: typeof fetch = fetch): V4CashoutTicketApi {
+  let base: URL;
+  try { base = new URL(engineUrl); }
+  catch { throw new Error("V4 cashout engine URL is invalid."); }
+  if (base.username || base.password || base.search || base.hash ||
+      base.pathname !== "/" ||
+      (base.protocol !== "https:" &&
+        !(base.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)))) {
+    throw new Error("V4 cashout engine URL must be a secure origin.");
+  }
+  async function request(path: string, init: RequestInit,
+    expectedStatus: number): Promise<unknown> {
+    const response = await fetcher(base.origin + path, {
+      ...init, cache: "no-store", credentials: "omit",
+      mode: "cors",
+    });
+    if (response.status !== expectedStatus) {
+      throw new Error("V4 cashout engine request was unavailable.");
+    }
+    const body = await response.text();
+    if (body.length === 0 || body.length > 4_096) {
+      throw new Error("V4 cashout engine response is invalid.");
+    }
+    try { return JSON.parse(body) as unknown; }
+    catch { throw new Error("V4 cashout engine response is invalid."); }
+  }
+  const post = (path: string, body: unknown, status: number) => request(path,
+    { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body) }, status);
+  return Object.freeze({
+    capabilities: async () => request("/api/play-v4/capabilities",
+      { method: "GET" }, 200) as Promise<{ version: number; enabled: boolean }>,
+    offer: (body) => post("/api/play-v4/cashout-ticket", body, 200),
+    click: (body) => post("/api/play-v4/cashout-click", body, 202),
+    status: (placementKey) => request("/api/play-v4/cashout-status?placementKey=" +
+      encodeURIComponent(placementKey), { method: "GET" }, 200),
+  });
+}
 export type V4CashoutPosition = Readonly<{
   placementKey: string;
   roundId: bigint;

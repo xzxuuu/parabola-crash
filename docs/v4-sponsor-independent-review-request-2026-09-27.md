@@ -69,8 +69,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `102a2f9b0926c627caa8abb766a59efeb62237fb1ba4405d02f33a849950ea76` |
 | `apps/web/src/lib/play-session.ts` | `2d124a12d806c1371826c820b118f581be09f83d89a3639876c9c53a7b104a1d` |
 | `apps/web/src/lib/play-session.test.ts` | `d61907f9f3987d4cb0365f44952cb82fdf29c1ae96430da44c61177e16844bff` |
-| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `1397231cdd8d58fe6d6c5b0112f690752c11d38a2f01a6759a2bc3e66747ee15` |
-| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `d717e6fc1ca9e6e20f15f1fa2175becee6ea54ec23e7874bed112a4358206687` |
+| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `258dead4ea4019cce301816e6820d12a37244a630d3ce8a2f3d005a6c4834d22` |
+| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `085316a029b7f916709b0f57376173f577de47f58532bf4ecdea79c3b19547f6` |
 | `apps/web/package.json` | `40aa6f44cc49b6eb8fad6716026b94cfa2de13f35c64c9c4b35d629eaebfdbae` |
 | `package-lock.json` | `d435d76f67fe72adf66a219d4e0fc05503dc3c9fe8462e320df65c4a82e19010` |
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |

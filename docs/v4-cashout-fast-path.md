@@ -85,6 +85,8 @@ verify its exact round, bet, owner, program, and signed transaction digest.
 It conservatively ends local usability 18 seconds after offer start, before
 the engine's 20-second ticket TTL. A clicked ticket cannot be reused after an
 ambiguous response; the UI must read journal status and on-chain state.
+Its browser HTTP transport uses only the four scoped V4 engine endpoints and
+rejects insecure remote origins or unexpected response sizes/statuses.
 
 The inspector, dual-RPC quote, short-lived
 [single-use ticket](../apps/engine/src/referral-v4-cashout-ticket.ts),
