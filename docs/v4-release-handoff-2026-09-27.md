@@ -72,6 +72,9 @@ signature absent from a saved pre-signing floor through blockhash expiry.
   confirmed read already reports zero outstanding bets. A finalized failed
   attempt keeps the next round closed. Focused controller tests exercise these
   gates, and the localnet V4 Play test exercises the unopened scan preflight.
+  The sender itself now supplies the controller preflight and refuses a new
+  round while any exact signed settlement is still pending in its journal,
+  even if the local round store lost its settlement candidate.
 Journal replay also binds each saved terminal instruction to its recorded
 round PDA and settle/refund action.
 The sender now persists the exact finalized receipt digest, slot, and fee.

@@ -424,6 +424,8 @@ test("mixed V4 sender retains one exact signed batch across ambiguous send and r
     });
     const first = await createExecutor(store).runOnce("7");
     assert.equal(first.kind, "submission_unknown");
+    await assert.rejects(createExecutor(store).assertUnopenedRoundScans("8", "500"),
+      /signed settlement remains unresolved/);
     const floor = store.db.prepare(`SELECT finalized_floor_slot,
       finalized_floor_height,finalized_floor_hash
       FROM mixed_v4_settlement_attempts`).get() as {

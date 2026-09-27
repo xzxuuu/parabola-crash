@@ -37,7 +37,9 @@ historical truth after their blocks are pruned.
 The controller has an optional V4 settlement runtime boundary that checks all
 four account scans before round opening and waits for this journal before
 marking a closed round settled. The live V2 entry point does not instantiate
-that boundary. Its mixed
+that boundary. The sender implements the preflight and checks its own journal
+and operator lease before and after the four scans. An unresolved signed
+attempt prevents a successor round from opening. Its mixed
 four-generation batch and journal restart path passed against a local validator
 running the V4 candidate, with two URLs to that one validator. Independent
 review, live operator lease integration, archival retention, and a Devnet V4

@@ -45,10 +45,10 @@ that the binary implements the IDL or is approved for deployment.
 | `apps/engine/src/controller.ts` | `1567c2da669145de406a4cabe2ea6cb9990af92acb5ed54df8c4640a5b27b4c5` |
 | `apps/engine/test/controller.test.ts` | `5ca6ae9c643f10e7b5c6a4dcaee4c4f41ae74c2741749a8ab9bb3a6085c76c81` |
 | `apps/engine/src/mixed-v4-settlement.ts` | `6036e489d1ffb6b1ae56261eca890a1af2be4120e7456a2e518b063914a90739` |
-| `apps/engine/src/mixed-v4-settlement-executor.ts` | `cbbb665b6f96b8e9f99c5126fd436eaa25ba9c186ed6448b44fdfd37b20fd366` |
+| `apps/engine/src/mixed-v4-settlement-executor.ts` | `0a9b045b8efd694c44f0485b2ba83c621feb30727d73a799b6be8b5f87681776` |
 | `apps/engine/src/mixed-v4-settlement-receipt.ts` | `dc595691249cf01365ea385a4edfe9bcf0a85ce72b6811d51b8815711f2dea12` |
 | `apps/engine/src/mixed-v4-settlement-absence.ts` | `c6ffb9d6001c48e6804bfd33050b2e9e86d5d8f487d0d22043b48057b196e6e1` |
-| `apps/engine/test/mixed-v4-settlement.test.ts` | `34ef47a0a79333142701d4ecd15514ef3033f37b0b8c50487b0803e05dab9ebb` |
+| `apps/engine/test/mixed-v4-settlement.test.ts` | `7ab192985eebd2968526153f101ccd266764f5dc144a8d7012d8a80d814ebb78` |
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `2505589871b285c9f2e427f4400aa453be2eb210e5dd1b4dbc334b3ead3bb318` |
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `96c46ea2045a84f8530861329489eeeae4e51c2ca7658e7ec6ecec0c85a54306` |
 | `apps/engine/src/referral-v4-cashout-quote.ts` | `0f35cdecf3bb0997de6e2b02b0bf0b57fd889b65c45774e8701776691f0ff330` |
@@ -118,6 +118,9 @@ that the binary implements the IDL or is approved for deployment.
    must succeed before a round opens; a confirmed zero outstanding count must
    not mark settlement complete while a signed journal attempt is unresolved;
    and a finalized failed attempt must block the next round.
+   The sender now implements this preflight directly. Confirm it rejects a
+   pending journal signature and rechecks lease and journal state after all
+   four account scans, including after process restart.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet

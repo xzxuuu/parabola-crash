@@ -36,7 +36,8 @@ type JournalRow = {
 
 type Planner = Pick<SourceOnlyMixedV4SettlementGateway,
   "programId" | "connection" | "candidateIdentity" |
-  "assertCurrentDeployment" | "scanRound" | "prepareNextBatch">;
+  "assertCurrentDeployment" | "assertUnopenedRoundScans" |
+  "scanRound" | "prepareNextBatch">;
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const discriminator = (name: string) => createHash("sha256")
   .update(`global:${name}`).digest().subarray(0, 8).toString("hex");
@@ -233,6 +234,21 @@ export class SourceOnlyMixedV4SettlementExecutor {
       .get() as { halt_reason: string | null } | undefined;
     if (!row || row.halt_reason) throw new Error("mixed V4 settlement journal is halted or unavailable");
     if (!this.assertLease()) throw new Error("mixed V4 settlement operator lease is not held");
+  }
+
+  /** The controller's round-opening preflight also checks the durable journal.
+   * An unresolved signature cannot be skipped just because no local settlement
+   * candidate survived a restart. */
+  async assertUnopenedRoundScans(roundId: string, minContextSlot: string): Promise<void> {
+    if (this.busy) throw new Error("mixed V4 settlement executor is already running");
+    this.busy = true;
+    try {
+      this.requireReady();
+      if (this.pending()) throw new Error("mixed V4 signed settlement remains unresolved");
+      await this.planner.assertUnopenedRoundScans(roundId, minContextSlot);
+      this.requireReady();
+      if (this.pending()) throw new Error("mixed V4 signed settlement appeared during preflight");
+    } finally { this.busy = false; }
   }
 
   private pending(): JournalRow | null {
