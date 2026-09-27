@@ -176,6 +176,14 @@ test. The live V2 startup does not inject the gateway; its V4 capability is
 disabled. A source-only browser controller now refreshes tickets in the
 background and treats an ambiguous click as terminal locally. UI wiring and
 a coordinated route rollout remain. The V2 relay remains the active path.
+The source-only browser now also reads a V4 PlayBetV4 and its Round from one
+RPC account bank, checks the canonical PDAs and payout rule, and classifies
+open, recorded-cashout, awaiting-settlement, paid, lost, and cancelled-round
+refund states. The placement client compares that read with its prepared
+wager. A missing account stays ambiguous because settled PlayBetV4 rent can
+later be reclaimed; journal and archive evidence remain necessary. This
+reader is not yet wired into the live V2 game UI or tested on a deployed V4
+Devnet account.
 The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
 unknown attempt through a checked two-provider archive scan and records a
 durable transcript before releasing its unused fee.

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
-import { Keypair } from "@solana/web3.js";
+import { Keypair, PublicKey, type AccountInfo, type Connection } from "@solana/web3.js";
 import { InMemoryPlaySession,
   type V4PreparedSponsoredPlacement } from "./play-session.ts";
 import { SourceOnlyV4PlacementClient, createV4PlacementHttpApi,
@@ -10,7 +11,14 @@ function fixture() {
   const programId = Keypair.generate().publicKey;
   const owner = Keypair.generate().publicKey;
   const sponsor = Keypair.generate().publicKey;
-  const round = Keypair.generate().publicKey;
+  const roundSeed = Buffer.alloc(8);
+  roundSeed.writeBigUInt64LE(12n);
+  const round = PublicKey.findProgramAddressSync([
+    Buffer.from("round"), roundSeed,
+  ], programId)[0];
+  const playBet = PublicKey.findProgramAddressSync([
+    Buffer.from("play_bet_v4"), round.toBuffer(), owner.toBuffer(),
+  ], programId)[0];
   const escrow = Keypair.generate().publicKey;
   const session = new InMemoryPlaySession({ owner, programId,
     genesisHash: "v4-placement-test-genesis", expiresAtSlot: 1_000n,
@@ -19,7 +27,7 @@ function fixture() {
   const prepared: V4PreparedSponsoredPlacement = {
     kind: "source-only-v4-placement-candidate", serializedTransaction,
     transactionBase64: "AQID", owner, delegate: session.delegate,
-    sponsor, round, roundId: 12n, playBet: Keypair.generate().publicKey,
+    sponsor, round, roundId: 12n, playBet,
     escrow, stake: 10_000_000n, maxCashoutBps: 20_000,
     programDataSha256: "ab".repeat(32), idlSha256: "cd".repeat(32),
     lastValidBlockHeight: 400,
@@ -80,6 +88,65 @@ test("V4 placement client rejects a different journal key after submission", asy
     await assert.rejects(client.submit(), /differs from the reviewed position/);
     assert.equal(client.state, "attempted");
     await assert.rejects(client.status(), /differs from the reviewed position/);
+  } finally { f.session.dispose(); }
+});
+
+test("V4 placement recovery checks the finalized on-chain position against its prepared wager", async () => {
+  const f = fixture();
+  const roundBump = PublicKey.findProgramAddressSync([
+    Buffer.from("round"), Buffer.from([12, 0, 0, 0, 0, 0, 0, 0]),
+  ], f.session.programId)[1];
+  const betBump = PublicKey.findProgramAddressSync([
+    Buffer.from("play_bet_v4"), f.prepared.round.toBuffer(),
+    f.session.owner.toBuffer(),
+  ], f.session.programId)[1];
+  const r = Buffer.alloc(191);
+  createHash("sha256").update("account:Round").digest().copy(r, 0, 0, 8);
+  PublicKey.findProgramAddressSync([Buffer.from("vault")], f.session.programId)[0]
+    .toBuffer().copy(r, 8);
+  r.writeBigUInt64LE(12n, 40);
+  r.writeBigUInt64LE(140n, 48);
+  r.writeBigUInt64LE(260n, 56);
+  r.writeUInt32LE(16_000, 160);
+  r[189] = 1;
+  r[190] = roundBump;
+  const b = Buffer.alloc(298);
+  createHash("sha256").update("account:PlayBetV4").digest().copy(b, 0, 0, 8);
+  for (const [offset, address] of [
+    [8, f.prepared.round], [40, f.session.owner],
+    [72, f.session.delegate], [104, f.prepared.sponsor],
+    [136, Keypair.generate().publicKey], [168, f.prepared.escrow],
+    [200, Keypair.generate().publicKey],
+  ] as const) address.toBuffer().copy(b, offset);
+  b.writeBigUInt64LE(f.prepared.stake, 232);
+  b.writeUInt32LE(f.prepared.maxCashoutBps, 240);
+  b.writeBigUInt64LE(20_000_000n, 244);
+  b.writeBigUInt64LE(110n, 264);
+  b.writeBigUInt64LE(1_000n, 280);
+  b.writeBigUInt64LE(270n, 288);
+  b[296] = 1;
+  b[297] = betBump;
+  const account = (data: Buffer): AccountInfo<Buffer> => ({
+    data, owner: f.session.programId, executable: false,
+    lamports: 1_000_000, rentEpoch: 0,
+  });
+  const connection = {
+    getGenesisHash: async () => f.session.genesisHash,
+    getMultipleAccountsInfoAndContext: async () => ({
+      context: { slot: 300 }, value: [account(r), account(b)],
+    }),
+  } as unknown as Pick<Connection,
+    "getGenesisHash" | "getMultipleAccountsInfoAndContext">;
+  const api: V4PlacementApi = { capabilities: async () => f.capability(),
+    submit: async () => ({ kind: "none" }), status: async () => ({ kind: "none" }) };
+  try {
+    const client = new SourceOnlyV4PlacementClient(f.session, f.prepared, api);
+    const result = await client.readPosition(connection);
+    assert.equal(result.kind, "present");
+    if (result.kind === "present") assert.equal(result.outcome, "lost");
+    b.writeBigUInt64LE(f.prepared.stake + 1n, 232);
+    b.writeBigUInt64LE(20_000_002n, 244);
+    await assert.rejects(client.readPosition(connection), /differs from the reviewed placement/);
   } finally { f.session.dispose(); }
 });
 

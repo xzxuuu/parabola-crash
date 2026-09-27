@@ -1,6 +1,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { InMemoryPlaySession,
   type V4PreparedSponsoredPlacement } from "./play-session.ts";
+import { readV4PlayPosition } from "./v4-play-position.ts";
 
 export type V4PlacementApi = Readonly<{
   capabilities(): Promise<{ version: number; enabled: boolean;
@@ -157,6 +158,26 @@ export class SourceOnlyV4PlacementClient {
           (typeof value.signature !== "string" ||
             !/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(value.signature)))) {
       throw new Error("V4 placement journal status differs from the reviewed position.");
+    }
+    return result;
+  }
+
+  /** Resolve journal uncertainty against the deterministic on-chain PDA.
+   * An absent account remains ambiguous after rent reclamation. */
+  async readPosition(connection: Parameters<typeof readV4PlayPosition>[0]["connection"],
+    commitment: "processed" | "finalized" = "finalized") {
+    const result = await readV4PlayPosition({ connection,
+      programId: this.session.programId, owner: this.session.owner,
+      roundId: this.prepared.roundId,
+      expectedGenesisHash: this.session.genesisHash, commitment });
+    if (!result.round.equals(this.prepared.round) ||
+        !result.address.equals(this.prepared.playBet) ||
+        (result.kind === "present" &&
+          (result.stake !== this.prepared.stake ||
+          result.maxCashoutBps !== this.prepared.maxCashoutBps ||
+          !result.delegate.equals(this.prepared.delegate) ||
+          !result.sponsor.equals(this.prepared.sponsor)))) {
+      throw new Error("On-chain V4 Play position differs from the reviewed placement.");
     }
     return result;
   }
