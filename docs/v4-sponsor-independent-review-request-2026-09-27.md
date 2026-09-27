@@ -28,7 +28,7 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-sponsor-absence.ts` | `868987f46e654cdaf1dd653c6f75fc1e719e081c6dcc9f7904452adbc064007b` |
 | `apps/engine/src/referral-v4-sponsor-ledger.ts` | `175d0d51fefcca777090c20b86d6d176feddbf3c0456519fd4c9deaebd44b3d5` |
 | `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `463aaeeae3db1e6808e05c6a7bbeca03015d3844ac5a5fe081a32f8db21c4c12` |
-| `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `dcc5c73f768fc8e6aea73bc71bb074eb37c4b04c99ad7a5f6fe731c5f7e3a1c5` |
+| `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `6772ebc1d2a2043f24ea4373f677105eb2ea77f8bcb8084357b6479880212f14` |
 | `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `423bcad2ad6ef4adb4f769c07e6a00e24181e3e3430cf5b39f2b45d499cf7d69` |
 | `apps/engine/src/referral-v4-sponsor-sender.ts` | `af0c0f6fa0ea03507046351bede7ca885fb43e0812521149998d77e390388153` |
 | `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d8c2365219ca2b6cfd06eb763066720b31fbc70f459c1d98bb9e2ae57c18dcf2` |
@@ -56,12 +56,12 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `2505589871b285c9f2e427f4400aa453be2eb210e5dd1b4dbc334b3ead3bb318` |
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `96c46ea2045a84f8530861329489eeeae4e51c2ca7658e7ec6ecec0c85a54306` |
 | `apps/engine/src/referral-v4-cashout-quote.ts` | `0f35cdecf3bb0997de6e2b02b0bf0b57fd889b65c45774e8701776691f0ff330` |
-| `apps/engine/src/referral-v4-cashout-ticket.ts` | `fa9245ade582bf9a639c87bbf940ea59c7908422065be62d2845837201eb2f6b` |
-| `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `54964007babf1a86e6433156c16ad03a5d0d8cda124574d85fa8d4d1db004bf1` |
+| `apps/engine/src/referral-v4-cashout-ticket.ts` | `620e6b20a76c0caeac9fb72ba7d3d2bce7f68b806b26048b2f77f58eea55ae92` |
+| `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `be381b5df1e3967ccafec3bd63f8369bbe3ec6c8ca0752074a7103366235f94f` |
 | `apps/engine/src/referral-v4-cashout-proof.ts` | `acde1bc62f009436a061e210ad53325f8576a8bbffac1a60c001fb7a4692d3fc` |
 | `apps/engine/src/referral-v4-cashout-retry.ts` | `edf2a51c925ef43a6825a3dfe2a170dc685dd497c436043a36c78649f7b0ad16` |
 | `apps/engine/test/referral-v4-close-proof.test.ts` | `d659c6707b4c3bafdbc3b31c05f4cf734c25a490ae4d8d53cd7ebce974c061db` |
-| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `deb8e5cef84af6bc0c08acef5478d32d7be393c982870e5f3c8aae7dd6a71e8a` |
+| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `fd8e3bf896bb309f42e50d39933c6aac4fa20d8cec184d14442fca043e7f53e8` |
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |
 | `scripts/monitor-v4-sponsor-retention.mjs` | `eb4908e3546131616c2fc7ab6af546ab54741755411baa418838fccf4d5d946c` |
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
@@ -149,6 +149,10 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
    sequential read-only sample against current V2 Devnet RPCs; verify that
    background preparation and a fresh click-time check preserve the on-chain
    inclusion-slot rule without exhausting sponsor fee budgets.
+   The worker now rechecks the claimed window after the account batch using
+   the later context slot and an upper bound on block-height growth; review
+   whether that bound and the two-second code certificate are adequate near
+   the flight cutoff.
 
 ## Local evidence and remaining gates
 
@@ -247,7 +251,10 @@ one-use first broadcast. Retry or restart requires the complete two-provider
 finalized receipt and deployment review before rebroadcast. Scheduled ticket
 refresh and the live gateway remain unimplemented. Checked cashout absence is
 source only and still needs independent review and operational archive
-coverage. The click path has not met a measured V4 latency target.
+coverage. The worker rechecks the claimed ticket at the later account context
+slot before reserving the fee; the click path has not met a measured V4 latency
+target. Two read-only V2 samples of the new tip and account-batch shape took
+1.65 and 1.91 seconds with 700,149-byte ProgramData.
 A local certified quote fixture now exercises ticket claim, persistent fee
 reservation under the worker lock, owner-only sponsor key, and durable
 two-signature bytes in one operation. The backup snapshot count now includes

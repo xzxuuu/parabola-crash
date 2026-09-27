@@ -27,6 +27,32 @@ const curve = (elapsed: bigint) => {
   return raw > 1_000_000n ? 1_000_000n : raw;
 };
 
+function assertWindow(quote: V4CashoutQuote, currentSlot: bigint,
+  currentBlockHeight: bigint): void {
+  if (typeof currentSlot !== "bigint" ||
+      typeof currentBlockHeight !== "bigint" ||
+      currentSlot < quote.observedSlot ||
+      currentBlockHeight < quote.observedBlockHeight ||
+      currentSlot <= quote.roundStartSlot ||
+      currentSlot + quote.minimumRemainingSlots > quote.roundEndSlot ||
+      currentSlot + quote.minimumRemainingSlots > quote.sessionExpiresAtSlot ||
+      curve(currentSlot + quote.minimumRemainingSlots - quote.roundStartSlot) >
+        BigInt(quote.maxCashoutBps) ||
+      currentBlockHeight + quote.minimumRemainingBlockHeights >=
+        quote.lastValidBlockHeight) {
+    fail("ticket is stale or beyond the on-chain cashout window");
+  }
+}
+
+/** Recheck a consumed claim after a slow click-time RPC read and before a
+ * sponsor fee is reserved. This does not issue a second claim or new bytes. */
+export function assertClaimedV4CashoutTicketWindow(
+  claim: ClaimedV4CashoutTicket, currentSlot: bigint,
+  currentBlockHeight: bigint): void {
+  assertClaimedV4CashoutTicket(claim);
+  assertWindow(claim.quote, currentSlot, currentBlockHeight);
+}
+
 export class SourceOnlyV4CashoutTicket {
   private readonly quote: V4CashoutQuote;
   private readonly delegateSignedBytes: Buffer;
@@ -69,19 +95,7 @@ export class SourceOnlyV4CashoutTicket {
     if (digest(this.delegateSignedBytes) !== this.signedDigest) {
       fail("prepared transaction bytes changed");
     }
-    if (typeof currentSlot !== "bigint" ||
-        typeof currentBlockHeight !== "bigint" ||
-        currentSlot < this.quote.observedSlot ||
-        currentBlockHeight < this.quote.observedBlockHeight ||
-        currentSlot <= this.quote.roundStartSlot ||
-        currentSlot + this.quote.minimumRemainingSlots > this.quote.roundEndSlot ||
-        currentSlot + this.quote.minimumRemainingSlots > this.quote.sessionExpiresAtSlot ||
-        curve(currentSlot + this.quote.minimumRemainingSlots - this.quote.roundStartSlot) >
-          BigInt(this.quote.maxCashoutBps) ||
-        currentBlockHeight + this.quote.minimumRemainingBlockHeights >=
-          this.quote.lastValidBlockHeight) {
-      fail("ticket is stale or beyond the on-chain cashout window");
-    }
+    assertWindow(this.quote, currentSlot, currentBlockHeight);
     const result = Object.freeze({ quote: this.quote,
       delegateSignedBytes: Buffer.from(this.delegateSignedBytes) });
     claimed.set(result, digest(result.delegateSignedBytes));

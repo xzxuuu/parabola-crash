@@ -105,7 +105,7 @@ export async function verifyV4CashoutClickBalance(ledger: V4SponsorLedger,
     throw new Error("V4 cashout click ProgramData providers disagree");
   }
   const proof = Object.freeze({ lamports: BigInt(accounts[0]!.lamports),
-    contextSlot: BigInt(Math.min(...slots)) });
+    contextSlot: BigInt(Math.max(...slots)) });
   balances.set(proof, { ledger, certifiedAt: performance.now() });
   return proof;
 }

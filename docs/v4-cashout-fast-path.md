@@ -16,6 +16,12 @@ not a latency SLA. The source-only cashout quote now overlaps independent
 reads, but no live V4 latency measurement exists. A synchronous full quote
 after a player's click cannot be the production interaction.
 
+Two additional read-only samples on the current V2 deployment measured the
+new click-time tip plus parallel account-batch shape at **1.65** and **1.91
+seconds**. The V2 ProgramData was 700,149 bytes; the staged V4 candidate is
+larger. These samples exclude signing, broadcast, UI travel time, and any
+provider tail latency. They do not establish a V4 click-to-inclusion target.
+
 ## Intended click path
 
 1. As soon as a PlayBetV4 placement is confirmed, the browser's authorized
@@ -69,6 +75,10 @@ restart must use the full two-provider finalized receipt and deployment review
 before rebroadcasting those same bytes. Ambiguous transport retains the fee
 and bytes. The click balance and code certificate expires after two seconds;
 a spent sponsor wallet or changed deployment cannot keep using an old quote.
+After the account read, the worker rechecks the claimed ticket against the
+later provider context slot. It conservatively bounds block-height growth by
+elapsed slots and refuses fee reservation if the flight or blockhash window
+has ended. The on-chain inclusion slot still decides success after broadcast.
 
 The quote overlaps independent RPC reads, and the ticket rechecks a trusted
 click-time slot/height against the curve, session, round, and blockhash limits.

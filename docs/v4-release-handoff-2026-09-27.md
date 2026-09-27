@@ -114,6 +114,8 @@ providers before rebroadcast. The serial worker now owns ticket preparation
 and the click path; it reads trusted tips, claims the ticket, rechecks sponsor
 balance and full ProgramData in a paired processed-bank read, reserves the
 fee, persists the sponsor signature, and sends inside one exclusive operation.
+Before the fee reservation it rechecks the claim at the later account context
+slot and a conservative block-height bound.
 Only the newly signed bytes get a one-use first-send handle. Retry and restart
 still require the full receipt-first review. This source-only path has not
 been latency tested against the V4 deployment.

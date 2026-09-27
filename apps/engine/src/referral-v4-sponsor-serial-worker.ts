@@ -12,7 +12,7 @@ import { sendPersistedV4SponsorCloseV1, type V4CloseRetryRpc }
   from "./referral-v4-close-retry.ts";
 import { quoteV4PlayCashout, type V4CashoutReview }
   from "./referral-v4-cashout-quote.ts";
-import { SourceOnlyV4CashoutTicket }
+import { assertClaimedV4CashoutTicketWindow, SourceOnlyV4CashoutTicket }
   from "./referral-v4-cashout-ticket.ts";
 import { reserveClaimedV4CashoutFee, verifyV4CashoutClickBalance }
   from "./referral-v4-cashout-lifecycle.ts";
@@ -186,23 +186,32 @@ export class V4SponsorSerialWorker {
           Math.abs(heights[0]! - heights[1]!) > 2) {
         throw new Error("V4 cashout click-time RPC tips disagree");
       }
+      const tipSlot = BigInt(Math.max(...slots));
       const tipHeight = BigInt(Math.max(...heights));
-      const claim = ticket.claim(BigInt(Math.max(...slots)), tipHeight);
+      const claim = ticket.claim(tipSlot, tipHeight);
       const clickBalance = await verifyV4CashoutClickBalance(this.ledger,
-        this.closeRpcs, BigInt(Math.max(...slots)), this.lock);
+        this.closeRpcs, tipSlot, this.lock);
+      const elapsedSlots = clickBalance.contextSlot > tipSlot
+        ? clickBalance.contextSlot - tipSlot : 0n;
+      const checkedHeight = tipHeight + elapsedSlots;
+      // Block height can rise by at most one per slot. This upper bound avoids
+      // spending a fee on a ticket that expired during the code/balance read.
+      assertClaimedV4CashoutTicketWindow(claim, clickBalance.contextSlot,
+        checkedHeight);
       const handle = reserveClaimedV4CashoutFee(this.ledger,
         placementKey, claim, clickBalance, Date.now(), this.lock);
       let bytes: Buffer;
       try {
         bytes = signClaimedV4CashoutWithLocalKey(this.ledger, this.lock,
           handle, this.keyPath, { nowMs: Date.now(),
-            observedBlockHeight: tipHeight });
+            observedBlockHeight: checkedHeight });
       } catch {
         this.ledger.halt("V4 cashout signer unavailable after reservation; reconcile");
         throw new Error("V4 cashout could not be safely signed");
       }
       return sendFreshlySignedV4Cashout(this.ledger, handle.admission.key,
-        bytes, clickBalance, tipHeight, this.guardedTransport, Date.now(), this.lock);
+        bytes, clickBalance, checkedHeight,
+        this.guardedTransport, Date.now(), this.lock);
     });
   }
 

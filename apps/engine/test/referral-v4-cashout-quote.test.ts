@@ -11,7 +11,7 @@ import { Keypair, PublicKey, SystemProgram, Transaction,
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { assertCertifiedV4CashoutQuote,
   quoteV4PlayCashout } from "../src/referral-v4-cashout-quote.ts";
-import { SourceOnlyV4CashoutTicket }
+import { assertClaimedV4CashoutTicketWindow, SourceOnlyV4CashoutTicket }
   from "../src/referral-v4-cashout-ticket.ts";
 import { reserveClaimedV4CashoutFee, sponsorSignableV4Cashout,
   verifyV4CashoutClickBalance }
@@ -220,7 +220,15 @@ test("a prepared V4 cashout ticket is single use and keeps the quoted message", 
   const original = Buffer.from(f.raw);
   const claimed = ticket.claim(553n, 801n);
   assert.deepEqual(claimed.delegateSignedBytes, f.raw);
+  assert.doesNotThrow(() => assertClaimedV4CashoutTicketWindow(
+    claimed, 554n, 802n));
+  assert.throws(() => assertClaimedV4CashoutTicketWindow(
+    claimed, 620n, 802n), /stale or beyond/);
+  assert.throws(() => assertClaimedV4CashoutTicketWindow(
+    claimed, 554n, 980n), /stale or beyond/);
   claimed.delegateSignedBytes[0] ^= 1;
+  assert.throws(() => assertClaimedV4CashoutTicketWindow(
+    claimed, 554n, 802n), /not produced intact/);
   assert.deepEqual(f.raw, original);
   assert.throws(() => ticket.claim(553n, 801n), /already claimed/);
   const stale = new SourceOnlyV4CashoutTicket(quote, f.raw);
@@ -291,10 +299,10 @@ test("certified ticket reserves one fee and local signer durably saves both sign
     const claim = ticket.claim(553n, 801n);
     const result = await worker.runExclusive(journal, async () => {
       const balanceRpc = (host: string, lamports = 1_900_000,
-        wrongCode = false) => ({
+        wrongCode = false, slot = 553) => ({
         rpcEndpoint: `https://${host}/private-key`,
         async getMultipleAccountsInfoAndContext(addresses: PublicKey[]) {
-          return { context: { slot: 553 },
+          return { context: { slot },
             value: addresses.map((address) => address.equals(f.sponsor.publicKey)
               ? programAccount(Buffer.alloc(0), SystemProgram.programId,
                 false, lamports)
@@ -310,9 +318,13 @@ test("certified ticket reserves one fee and local signer durably saves both sign
         [balanceRpc("primary.example"), balanceRpc("audit.example", 1_900_000, true)],
         553n, worker!), /ProgramData pin differs/);
       const clickBalance = await verifyV4CashoutClickBalance(ledger,
-        [balanceRpc("primary.example"), balanceRpc("audit.example")],
+        [balanceRpc("primary.example"),
+          balanceRpc("audit.example", 1_900_000, false, 554)],
         553n, worker!);
       assert.equal(clickBalance.lamports, 1_900_000n);
+      assert.equal(clickBalance.contextSlot, 554n);
+      assertClaimedV4CashoutTicketWindow(claim,
+        clickBalance.contextSlot, 802n);
       assert.throws(() => reserveClaimedV4CashoutFee(ledger, placed.key,
         claim, { ...clickBalance }, 1_000_002, worker!), /not certified/);
       const prepared = reserveClaimedV4CashoutFee(ledger,
