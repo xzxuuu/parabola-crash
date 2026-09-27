@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { type AccountInfo, type Connection, Keypair, PublicKey }
+  from "@solana/web3.js";
+import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
+import { createSourceOnlyV4SponsorRuntime }
+  from "../src/referral-v4-runtime.ts";
+
+const bundle = new URL("../../../review-candidates/v4-devnet-2026-09-27/",
+  import.meta.url);
+const idlBytes = readFileSync(new URL("crash_bankroll.devnet.json", bundle));
+const elf = readFileSync(new URL("crash_bankroll.so", bundle));
+const loader = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+const programId = new PublicKey(DEVNET_PROGRAM_ID);
+const dataAddress = PublicKey.findProgramAddressSync([programId.toBuffer()], loader)[0];
+const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+
+function rpc(endpoint: string, program: AccountInfo<Buffer>,
+  data: AccountInfo<Buffer>): Connection {
+  return {
+    rpcEndpoint: endpoint,
+    async getGenesisHash() { return DEVNET_GENESIS_HASH; },
+    async getAccountInfo(address: PublicKey, commitment?: string) {
+      assert.equal(commitment, "finalized");
+      if (address.equals(programId)) return program;
+      if (address.equals(dataAddress)) return data;
+      return null;
+    },
+    async sendRawTransaction() { throw new Error("unexpected broadcast"); },
+  } as unknown as Connection;
+}
+
+function fixture() {
+  const directory = mkdtempSync(join(tmpdir(), "v4-runtime-"));
+  const sponsor = Keypair.generate();
+  const keyPath = join(directory, "sponsor.json");
+  writeFileSync(keyPath, JSON.stringify(Array.from(sponsor.secretKey)),
+    { mode: 0o600 });
+  const programBytes = Buffer.alloc(36);
+  programBytes.writeUInt32LE(2, 0);
+  dataAddress.toBuffer().copy(programBytes, 4);
+  const dataBytes = Buffer.concat([Buffer.alloc(45), elf, Buffer.alloc(16)]);
+  dataBytes.writeUInt32LE(3, 0);
+  dataBytes.writeBigUInt64LE(123n, 4);
+  dataBytes[12] = 1;
+  const account = (bytes: Buffer, executable: boolean): AccountInfo<Buffer> =>
+    ({ data: bytes, owner: loader, executable, lamports: 1, rentEpoch: 0 });
+  const program = account(programBytes, true);
+  const data = account(dataBytes, false);
+  const primary = rpc("https://one.example/rpc", program, data);
+  const audit = rpc("https://two.example/rpc", program, data);
+  const campaignIdHash = createHash("sha256").update("campaign").digest();
+  const policyHash = createHash("sha256").update("policy").digest();
+  const escrow = PublicKey.findProgramAddressSync([
+    Buffer.from("referral_escrow_v4"), campaignIdHash,
+  ], programId)[0].toBase58();
+  const input = { providers: [primary, audit] as const,
+    archivalProviders: [primary, audit] as const,
+    programDataSha256: digest(dataBytes), idlBytes,
+    journalPath: join(directory, "sponsor.sqlite"),
+    sponsorKeyPath: keyPath, sponsor: sponsor.publicKey.toBase58(),
+    limits: { rollingDayPermanentLamports: 100_000n,
+      outstandingPlayBetRentLamports: 100_000n,
+      minimumWalletReserveLamports: 100n,
+      uniqueOwnersPerEpoch: 10, uniqueOwnersPerReferrerEpoch: 10,
+      ownerActionsPerWindow: 10, referrerActionsPerWindow: 10,
+      globalActionsPerWindow: 10, actionWindowMs: 60_000,
+      campaigns: { [escrow]: { permanentLamports: 100_000n } } },
+    campaignIdHash, policyHash,
+    cashoutReview: { minimumSponsorReserveLamports: 100n } };
+  return { directory, input, keyPath, data };
+}
+
+test("source-only V4 runtime assembles one journal and matched gateways after deployment review", async () => {
+  const f = fixture();
+  try {
+    const runtime = await createSourceOnlyV4SponsorRuntime(f.input);
+    try {
+      assert.deepEqual(runtime.placement.capabilities(),
+        runtime.cashout.capabilities());
+      assert.equal(runtime.placement.capabilities().sponsor, f.input.sponsor);
+      await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
+        /already active or lock is unavailable/);
+    } finally { runtime.close(); }
+    const reopened = await createSourceOnlyV4SponsorRuntime(f.input);
+    reopened.close();
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("source-only V4 runtime fails before gateway on wrong key and releases worker lock", async () => {
+  const f = fixture();
+  try {
+    const correctKey = readFileSync(f.keyPath);
+    writeFileSync(f.keyPath, JSON.stringify(Array.from(Keypair.generate().secretKey)),
+      { mode: 0o600 });
+    await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
+      /differs from journal sponsor/);
+    writeFileSync(f.keyPath, correctKey, { mode: 0o600 });
+    const recovered = await createSourceOnlyV4SponsorRuntime(f.input);
+    recovered.close();
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("source-only V4 runtime cannot create a sponsor journal against V2 code", async () => {
+  const f = fixture();
+  try {
+    f.data.data[45] ^= 1;
+    f.input.programDataSha256 = digest(f.data.data);
+    await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
+      /same staged executable/);
+    assert.equal(existsSync(f.input.journalPath), false);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});

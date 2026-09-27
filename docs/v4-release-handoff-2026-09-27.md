@@ -61,6 +61,13 @@ the same finalized full ProgramData pin, and the exact staged V4 executable.
 It also checks the candidate IDL bytes and identity before reading RPC state.
 This preflight is not attached to the live V2 process and does not approve a
 V4 rollout; each placement and cashout quote must still recheck code at use.
+The source-only [V4 runtime composition root](../apps/engine/src/referral-v4-runtime.ts)
+now opens one persistent sponsor journal and exclusive worker lock only after
+that deployment preflight. It checks the sponsor key under the lock and gives
+placement and cashout gateways the same worker, pins, and budget journal.
+Archival RPC genesis and endpoint independence are checked at startup, while
+retention depth and continuous coverage remain an operational release gate.
+The normal V2 entry point does not call this composition root.
 The source-only [mixed settlement sender](../apps/engine/src/mixed-v4-settlement-executor.ts)
 now takes the checked four-generation planner output, signs at most four
 terminal instructions after a ProgramData recheck and operator fee-reserve
@@ -250,6 +257,10 @@ latency drill yet.
   exact staged ELF/IDL, endpoint independence, wrong genesis, divergent full
   ProgramData, and a changed ELF. The full engine suite passed 335/335 after
   this addition. These were fixture RPCs, not a deployed V4 verification.
+- The source-only V4 runtime passed three focused assembly tests: both gateways
+  share capabilities, a second worker cannot claim the journal, a wrong sponsor
+  key fails before gateway creation and releases the lock, and changed ELF bytes
+  fail before creating the journal. The full engine suite passed 338/338.
 - Web tests passed 105/105, fairness tests passed 4/4, web and engine
   typechecks passed, and the optimized Next.js build completed with the
   live V2 IDL. The current staged V4 governance candidate still matches
@@ -379,8 +390,10 @@ and LiteSVM contract evidence and exact candidate hashes are in
    epoch, and round witness from a server-owned processed account batch; the
    worker still performs the independent two-provider quote before signing.
    A source-only paired deployment preflight now checks both providers' exact
-   finalized candidate code and IDL before a future V4 runtime can start;
-   it is not yet assembled with the sponsor journal or HTTP gateways.
+   finalized candidate code and IDL before the source-only runtime assembles
+   one sponsor journal, worker lock, placement gateway, and cashout gateway.
+   The live V2 entry point does not instantiate this runtime or expose V4
+   paid routes; independent review and a deployed Devnet drill remain.
    Build/review a final Devnet-key ELF and matching
    IDL; rerun the read-only upgrade budget and quiescence preflight against
    the exact hashes. Pause/drain the V2 game before the coordinated program,

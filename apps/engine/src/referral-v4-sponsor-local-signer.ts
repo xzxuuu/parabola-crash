@@ -81,6 +81,14 @@ function withLocalSponsorKey<T>(ledger: V4SponsorLedger,
   }
 }
 
+/** Check custody at startup while the same persistent worker lock is held.
+ * Signing actions still reopen and recheck the file immediately before use. */
+export function verifyLocalV4SponsorKey(ledger: V4SponsorLedger,
+  worker: V4SponsorWorkerLock, keyPath: string): string {
+  return withLocalSponsorKey(ledger, worker, keyPath,
+    (keypair) => keypair.publicKey.toBase58());
+}
+
 /** Local Devnet signer adapter only. It cannot invent a transaction: the
  * lifecycle must have reserved a prepared placement in this process first.
  * Production custody should replace this file-based key adapter. */

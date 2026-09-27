@@ -29,7 +29,7 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-sponsor-ledger.ts` | `175d0d51fefcca777090c20b86d6d176feddbf3c0456519fd4c9deaebd44b3d5` |
 | `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `463aaeeae3db1e6808e05c6a7bbeca03015d3844ac5a5fe081a32f8db21c4c12` |
 | `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `08661506f9e825fa3b298b73522d05fa576614bba0d6dfff1e514bde4796cb77` |
-| `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `423bcad2ad6ef4adb4f769c07e6a00e24181e3e3430cf5b39f2b45d499cf7d69` |
+| `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `e04fe4eac4a81f53c1c57074b270a1735c6266ba797eda2bfdc00711c6d83e8a` |
 | `apps/engine/src/referral-v4-sponsor-sender.ts` | `af0c0f6fa0ea03507046351bede7ca885fb43e0812521149998d77e390388153` |
 | `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d8c2365219ca2b6cfd06eb763066720b31fbc70f459c1d98bb9e2ae57c18dcf2` |
 | `apps/engine/src/referral-v4-close-proof.ts` | `62275334946679d3a5c5af21b1526bf2dfe4bb79baae39021a7f3137d1aba945` |
@@ -42,6 +42,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-placement-witness.test.ts` | `b2739ef90fe25bfe124bc626e4b8026a24afaad4c087c8de71c7075d08f86d3c` |
 | `apps/engine/src/referral-v4-deployment-gate.ts` | `75ff97dac0a451be77f9f5d2a4b5ec0911c99194b8a0ce4edd6c922c7e56b4f1` |
 | `apps/engine/test/referral-v4-deployment-gate.test.ts` | `f6446647ecb7f826ae5cd7a581dc50dd0645fc54e6dd9b9ab4a65657576f3532` |
+| `apps/engine/src/referral-v4-runtime.ts` | `9928d5da9831ff9e5a277e4a1d03d10746f5ab92813b3b29027109d8e63e4612` |
+| `apps/engine/test/referral-v4-runtime.test.ts` | `11da16b1c75b3ab837213ab3658d870300304bb364984661c023f28ba612c822` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |
