@@ -165,7 +165,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     const closeMaintenance = new V4SponsorCloseMaintenance(ledger, worker,
       providers[0]);
     const recovery = recoveryMode ? new V4SponsorRecovery(ledger, worker,
-      lock, providers) : null;
+      lock, archival) : null;
     const witness = createSourceOnlyV4PlacementWitnessResolver({
       rpc: providers[0], campaignIdHash, policyHash });
     let retentionHealthy = true;

@@ -6,7 +6,8 @@ import { Connection } from "@solana/web3.js";
 import { boundedRpcFetchMiddleware } from "./solana.ts";
 import { createSourceOnlyV4SponsorRuntime }
   from "./referral-v4-runtime.ts";
-import { loadV4EngineConfig } from "./v4-engine-config.ts";
+import { assertExistingV4SponsorJournal, loadV4EngineConfig }
+  from "./v4-engine-config.ts";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -32,6 +33,7 @@ async function main(): Promise<void> {
   }
   const recoveryMode = args.length === 1;
   const config = loadV4EngineConfig(resolve(required("ENGINE_V4_CONFIG_PATH")));
+  assertExistingV4SponsorJournal(config.journalPath);
   const primary = connection(required("ENGINE_RPC_URL"));
   const audit = connection(required("ENGINE_V4_AUDIT_RPC_URL"));
   const runtime = await createSourceOnlyV4SponsorRuntime({ ...config,

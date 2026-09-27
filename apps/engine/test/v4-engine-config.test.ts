@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
+  from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { EngineStore } from "../src/store.ts";
-import { loadV4EngineConfig } from "../src/v4-engine-config.ts";
+import { assertExistingV4SponsorJournal, loadV4EngineConfig }
+  from "../src/v4-engine-config.ts";
 
 const idlPath = resolve(import.meta.dirname,
   "../../../review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json");
@@ -85,7 +88,33 @@ test("V4 engine config rejects unsafe campaign and fee budgets", () => {
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 
-test("V4 candidate startup releases the operator lease on configuration failure", () => {
+test("V4 runtime startup refuses a missing or replaced sponsor journal", () => {
+  const f = fixture();
+  try {
+    assert.throws(() => assertExistingV4SponsorJournal(f.config.journalPath),
+      /existing sponsor journal is required/);
+    writeFileSync(f.config.journalPath, "", { mode: 0o600 });
+    assert.throws(() => assertExistingV4SponsorJournal(f.config.journalPath),
+      /SQLite file/);
+    rmSync(f.config.journalPath);
+    const db = new DatabaseSync(f.config.journalPath);
+    db.exec("CREATE TABLE journal_probe (id INTEGER PRIMARY KEY)");
+    db.close();
+    chmodSync(f.config.journalPath, 0o600);
+    assert.doesNotThrow(() => assertExistingV4SponsorJournal(
+      f.config.journalPath));
+    chmodSync(f.config.journalPath, 0o644);
+    assert.throws(() => assertExistingV4SponsorJournal(f.config.journalPath),
+      /owner-only SQLite file/);
+    chmodSync(f.config.journalPath, 0o600);
+    const link = join(f.directory, "journal-link.sqlite");
+    symlinkSync(f.config.journalPath, link);
+    assert.throws(() => assertExistingV4SponsorJournal(link),
+      /owner-only SQLite file/);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("V4 candidate startup rejects a missing journal and releases the operator lease", () => {
   const f = fixture();
   const databasePath = join(f.directory, "engine.sqlite");
   const operatorPath = join(f.directory, "operator.json");
@@ -106,7 +135,7 @@ test("V4 candidate startup releases the operator lease on configuration failure"
       encoding: "utf8", timeout: 10_000,
     });
     assert.equal(child.status, 1);
-    assert.match(child.stderr, /ENGINE_RPC_URL is required/);
+    assert.match(child.stderr, /existing sponsor journal is required/);
     const reopened = new EngineStore(databasePath, key);
     try { assert.doesNotThrow(() => reopened.acquireLease(
       "operator", "next-process", 10_000)); }

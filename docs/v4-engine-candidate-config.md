@@ -18,6 +18,11 @@ exact committed Devnet review file. The `programDataSha256` is the **full
 deployed ProgramData account hash after upgrade**, not the ELF hash; it cannot
 be filled from the current V2 deployment. The campaign and policy hashes must
 match the separately reviewed on-chain V4 campaign.
+The engine and maintenance commands require an **existing** owner-only SQLite
+sponsor journal. A missing path, empty file, symlink, or broad file permission
+is a startup error. Initial creation is a separate reviewed provisioning
+step using a new sponsor wallet; these commands will not silently replace a
+lost journal or reset its rent liabilities.
 
 ```json
 {

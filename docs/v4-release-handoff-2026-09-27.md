@@ -483,14 +483,20 @@ and LiteSVM contract evidence and exact candidate hashes are in
    A prior manual halt is preserved on restart. Any recurring maintenance schedule,
    and a deployed Devnet rehearsal remain open release work. The engine suite
    passed 357/357 before this close-maintenance addition.
+   The candidate engine and one-shot command now require a pre-existing private
+   SQLite sponsor journal. This prevents a path typo or lost file from silently
+   creating a fresh liability ledger. A reviewed first-time journal provisioning
+   procedure for a new sponsor wallet remains a release gate.
    The live V2 entry point does not instantiate this runtime or expose V4
    paid routes; independent review and a deployed Devnet drill remain.
    Build/review a final Devnet-key ELF and matching
    IDL; rerun the read-only upgrade budget and quiescence preflight against
    the exact hashes. Pause/drain the V2 game before the coordinated program,
    engine, and web ABI change. A passing budget quote is not approval to
-   upgrade. The user has not been asked to fund this step; recompute the rent
-   requirement first.
+   upgrade. The read-only preflight at finalized slot 504943251 still showed
+   a 1.251596240 Devnet SOL temporary funding shortfall; the user has been
+   asked for 1.5 test SOL. Recompute the rent requirement and verify the
+   transfer on-chain before any upgrade transaction.
 5. **Devnet smoke before paid routing:** with the exact deployed ProgramData
    pin, run the release-mode archival preflight, first-owner and repeat-owner
    sponsor placement, finalized receipt reconciliation, failed placement fee,

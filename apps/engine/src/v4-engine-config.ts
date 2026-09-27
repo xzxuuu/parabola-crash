@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readFileSync, readSync }
+  from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { PublicKey } from "@solana/web3.js";
 import { DEVNET_PROGRAM_ID } from "./cluster.ts";
@@ -77,6 +78,35 @@ function address(value: unknown, name: string): string {
     fail(`${name} is invalid`);
   }
   return value;
+}
+
+/** Runtime and maintenance may reopen a journal, never silently bootstrap a
+ * replacement after a path typo or loss. First creation is a separate,
+ * reviewed provisioning operation. */
+export function assertExistingV4SponsorJournal(path: string): void {
+  if (!isAbsolute(path)) fail("journal path must be absolute");
+  let stat: ReturnType<typeof lstatSync>;
+  try { stat = lstatSync(path); }
+  catch { fail("existing sponsor journal is required"); }
+  if (!stat!.isFile() || stat!.isSymbolicLink() ||
+      (stat!.mode & 0o077) !== 0 || stat!.size < 100) {
+    fail("existing sponsor journal must be an owner-only SQLite file");
+  }
+  const parent = lstatSync(dirname(path));
+  if (!parent.isDirectory() || parent.isSymbolicLink() ||
+      (parent.mode & 0o077) !== 0) {
+    fail("existing sponsor journal directory must be owner-only");
+  }
+  let descriptor: number;
+  try { descriptor = openSync(path, "r"); }
+  catch { fail("existing sponsor journal is unavailable"); }
+  try {
+    const header = Buffer.alloc(16);
+    if (readSync(descriptor!, header, 0, header.length, 0) !== header.length ||
+        !header.equals(Buffer.from("SQLite format 3\0"))) {
+      fail("existing sponsor journal has no SQLite header");
+    }
+  } finally { closeSync(descriptor!); }
 }
 
 /** This loader reads no RPC credential or signer key. The sponsor runtime

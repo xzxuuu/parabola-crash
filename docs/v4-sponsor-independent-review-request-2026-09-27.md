@@ -39,7 +39,7 @@ header match.
 | `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d8c2365219ca2b6cfd06eb763066720b31fbc70f459c1d98bb9e2ae57c18dcf2` |
 | `apps/engine/src/referral-v4-close-proof.ts` | `19db21aade43316c391538e481d0c5b15f9258944a39b608f4630f41e1c0e812` |
 | `apps/engine/src/referral-v4-close-maintenance.ts` | `692859d962230b66296b5fd30cae17c1c39f0ff2c3703ed58493db1042669c0d` |
-| `apps/engine/src/run-v4-close-maintenance.ts` | `e0f22c74f1109a84a332979bbcb3593d9d187c37c4a194d04579fbe35de7c104` |
+| `apps/engine/src/run-v4-close-maintenance.ts` | `b82f76a4ba629e0545ba80cfd5f7bf4ee7870f34bf14ccc09ddccb47ce9d6878` |
 | `apps/engine/src/referral-v4-sponsor-recovery.ts` | `ee6ed8a43e4574c600c34cc4844fada32df312593693b880be9aa969b2b91927` |
 | `apps/engine/test/referral-v4-sponsor-recovery.test.ts` | `fd0b918668fd950aa2588353a919adb7d8029a10f6d096692a10874e8eb4e6ec` |
 | `apps/engine/test/referral-v4-close-maintenance.test.ts` | `400baa2c6268c4f7ba47b3a9f27cc8e553b1dfbb4d9a31d25f5637b3e0a30870` |
@@ -54,12 +54,12 @@ header match.
 | `apps/engine/test/referral-v4-deployment-gate.test.ts` | `f6446647ecb7f826ae5cd7a581dc50dd0645fc54e6dd9b9ab4a65657576f3532` |
 | `apps/engine/src/referral-v4-archival-header.ts` | `df85c45a16e9054b27bbfc1a13610b3617922ed0f0dca1823efcb9dfc3f4bc70` |
 | `apps/engine/test/referral-v4-archival-header.test.ts` | `6d1622a70140c0cdb769862b4a34593ff466274fb51051b23fc01a543cce1f8c` |
-| `apps/engine/src/referral-v4-runtime.ts` | `287a5e9ac00eaa5db347451e3c07ee8da01af09a8bf63b48aa3b1c4d7fef4bd2` |
+| `apps/engine/src/referral-v4-runtime.ts` | `5e532411dbb55d6379d19bcfc28cc3ef7fd0f346eec473bd13a7b0e848b31487` |
 | `apps/engine/src/v4-cutover-runtime.ts` | `4056e2698e3a8131eed14ab228c081f216306b9f6d054d5ef3b9c5568f41123e` |
 | `apps/engine/test/referral-v4-runtime.test.ts` | `ebdf155933ee7701da6c8fee34c971342e9229046d4373d5118599ed0e7cf5c1` |
-| `apps/engine/src/v4-engine-config.ts` | `521e64c74cb34f171e22d87241b62894a8b4e63a657b5afad0c355262cf1b1b7` |
-| `apps/engine/src/main-v4-candidate.ts` | `ba1c4a86ff4390e1d50e224a22f53e22f7e54078cd2328b50480bd7a889a03b7` |
-| `apps/engine/test/v4-engine-config.test.ts` | `84d37784e054a81410ac713ab1306f5b298a35259ee1cccc59911adad87d6f31` |
+| `apps/engine/src/v4-engine-config.ts` | `3c040e79f9cf9efc8455e94e5a77c92e5198ad5dd98a6a4f733587ef8bdb2797` |
+| `apps/engine/src/main-v4-candidate.ts` | `e2c4728218a1e1660761cea21c65f432e2c692baf9ce7dba74d20698863660fc` |
+| `apps/engine/test/v4-engine-config.test.ts` | `374d4e74cae4e8e157042c2a77490a17915b76574b833acc577fced70be4cfec` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |
@@ -131,6 +131,9 @@ header match.
    never run in the live cashout request path. Review the offline recovery
    mode's exact-byte retries, archival fallback, and halt clearing after all
    pending families have finalized or been proved absent.
+   Check that the candidate engine and maintenance command reject a missing
+   journal before opening routes or signing; first-time provisioning must
+   bind a new sponsor wallet to one reviewed journal and backup.
 2. Does the checked archive interval cover every possible inclusion of a
    signed or unsigned close, including a dropped processed quote fork, failed
    transactions, skipped slots, CPI, loaded addresses, and blockhash expiry?

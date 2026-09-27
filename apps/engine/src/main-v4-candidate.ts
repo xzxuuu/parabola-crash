@@ -12,7 +12,8 @@ import { boundedRpcFetchMiddleware, loadOperator,
 import { EngineStore, parseEncryptionKey } from "./store.ts";
 import { attachSourceOnlyV4ControllerApi,
   createSourceOnlyV4CutoverRuntime } from "./v4-cutover-runtime.ts";
-import { loadV4EngineConfig } from "./v4-engine-config.ts";
+import { assertExistingV4SponsorJournal, loadV4EngineConfig }
+  from "./v4-engine-config.ts";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -76,6 +77,7 @@ async function main() {
     store.acquireLease("operator", holder, 10_000);
     leaseHeld = true;
     const config = loadV4EngineConfig(resolve(required("ENGINE_V4_CONFIG_PATH")));
+    assertExistingV4SponsorJournal(config.journalPath);
     const operatorKeyPath = resolve(required("ENGINE_OPERATOR_KEYPAIR"));
     const rpcUrl = required("ENGINE_RPC_URL");
     const auditUrl = required("ENGINE_V4_AUDIT_RPC_URL");
