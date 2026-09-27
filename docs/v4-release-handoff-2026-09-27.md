@@ -184,6 +184,12 @@ wager. A missing account stays ambiguous because settled PlayBetV4 rent can
 later be reclaimed; journal and archive evidence remain necessary. This
 reader is not yet wired into the live V2 game UI or tested on a deployed V4
 Devnet account.
+A source-only V4 browser flow now connects one placement attempt, journal and
+on-chain observation, and prepared cashout tickets. It checks the same escrow
+on recovery, requires a finalized placement and an open processed-bank bet
+before offering a ticket, and treats each placement and cashout click as
+single-use locally. Its fake-RPC cross-boundary test does not establish live
+Devnet latency or settle any SOL; UI wiring and deployment review remain.
 The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
 unknown attempt through a checked two-provider archive scan and records a
 durable transcript before releasing its unused fee.

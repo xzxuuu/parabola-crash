@@ -176,7 +176,8 @@ export class SourceOnlyV4PlacementClient {
           (result.stake !== this.prepared.stake ||
           result.maxCashoutBps !== this.prepared.maxCashoutBps ||
           !result.delegate.equals(this.prepared.delegate) ||
-          !result.sponsor.equals(this.prepared.sponsor)))) {
+          !result.sponsor.equals(this.prepared.sponsor) ||
+          !result.escrow.equals(this.prepared.escrow)))) {
       throw new Error("On-chain V4 Play position differs from the reviewed placement.");
     }
     return result;

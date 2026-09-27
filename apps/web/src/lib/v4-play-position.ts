@@ -15,6 +15,9 @@ export type V4PlayPosition = Readonly<{
   delegate: PublicKey;
   sponsor: PublicKey;
   referrer: PublicKey;
+  escrow: PublicKey;
+  startSlot: bigint;
+  endSlot: bigint;
   stake: bigint;
   maxCashoutBps: number;
   requestedBps: number;
@@ -117,6 +120,7 @@ export async function readV4PlayPosition(input: {
   const delegate = key(b, 72);
   const sponsor = key(b, 104);
   const referrer = key(b, 136);
+  const escrow = key(b, 168);
   const stake = u64(b, 232);
   const maxCashoutBps = u32(b, 240);
   const requestedBps = u32(b, 252);
@@ -126,7 +130,7 @@ export async function readV4PlayPosition(input: {
   const settledSlot = u64(b, 288);
   const settled = b[296];
   if (!key(b, 8).equals(round) || !key(b, 40).equals(owner) ||
-      [delegate, sponsor, referrer, key(b, 168), key(b, 200)]
+      [delegate, sponsor, referrer, escrow, key(b, 200)]
         .some((account) => account.equals(PublicKey.default)) ||
       delegate.equals(owner) || sponsor.equals(owner) ||
       sponsor.equals(delegate) || referrer.equals(owner) ||
@@ -161,6 +165,7 @@ export async function readV4PlayPosition(input: {
     : state !== 0 ? "awaiting-settlement"
       : requestedBps > 0 ? "cashout-recorded" : "open";
   return { kind: "present", commitment, observedSlot, roundId, round, address,
-    delegate, sponsor, referrer, stake, maxCashoutBps, requestedBps,
+    delegate, sponsor, referrer, escrow, startSlot, endSlot,
+    stake, maxCashoutBps, requestedBps,
     cashoutSlot, payout, settledSlot, roundState, outcome };
 }

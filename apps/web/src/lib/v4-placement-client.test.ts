@@ -147,6 +147,10 @@ test("V4 placement recovery checks the finalized on-chain position against its p
     b.writeBigUInt64LE(f.prepared.stake + 1n, 232);
     b.writeBigUInt64LE(20_000_002n, 244);
     await assert.rejects(client.readPosition(connection), /differs from the reviewed placement/);
+    b.writeBigUInt64LE(f.prepared.stake, 232);
+    b.writeBigUInt64LE(20_000_000n, 244);
+    Keypair.generate().publicKey.toBuffer().copy(b, 168);
+    await assert.rejects(client.readPosition(connection), /differs from the reviewed placement/);
   } finally { f.session.dispose(); }
 });
 

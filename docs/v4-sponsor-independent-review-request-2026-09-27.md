@@ -96,10 +96,12 @@ header match.
 | `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `102a2f9b0926c627caa8abb766a59efeb62237fb1ba4405d02f33a849950ea76` |
 | `apps/web/src/lib/play-session.ts` | `286851fa5055a35683cedeb7a11801e328a07b8eac9fcff42a04331e11d4a583` |
 | `apps/web/src/lib/v4-placement-session.test.ts` | `b4a64a718ae548068ea6880efee37e7f76d09a307c9dd2dffd0abc6d7bb8e294` |
-| `apps/web/src/lib/v4-placement-client.ts` | `a38e670e64866a48622fbc9c2eb5cbb2fd61c7ae19983099574eb73af8e935a4` |
-| `apps/web/src/lib/v4-placement-client.test.ts` | `4fcf3454c22f511deba4d7f6029a1b75a42919563ff229d77196a26fcf6bae5c` |
-| `apps/web/src/lib/v4-play-position.ts` | `e24bddf86dd131cdd1e63a55eac014ce565abe450ebc9574dd6a629ff078e774` |
+| `apps/web/src/lib/v4-placement-client.ts` | `09df46a4f79471ec3b199f83ac7c14062b8b86e7ffb214f68f4ea8b28c3b1851` |
+| `apps/web/src/lib/v4-placement-client.test.ts` | `8f6edc9b731fc351f04231828025d4021ac64277383d3549751117ac5808a64f` |
+| `apps/web/src/lib/v4-play-position.ts` | `a30b4ed88d79ec135534931bdcc7795d56fb6e96c165b9c0a08ad7d1ee550cf7` |
 | `apps/web/src/lib/v4-play-position.test.ts` | `ba087656689e11dc81b76e8285a1c2991eb107dad8526a6546f3c52e121498a8` |
+| `apps/web/src/lib/v4-play-flow.ts` | `16f51ca35630a7104901008f3802e186de238c6610fe686863202577bf5068f8` |
+| `apps/web/src/lib/v4-play-flow.test.ts` | `843940e929c719fe7f6d3eac2ab0eb1b274e6a4d0457b594f13f2d5afe212c6a` |
 | `apps/web/src/lib/play-session.test.ts` | `3ded77fa3b3fd78356abcce6dc0177e33e8eda11c1c4ab98f77fccb8b0a34c88` |
 | `apps/web/src/lib/v4-cashout-ticket-client.ts` | `65444fb31d6a207a8a614611e5d5236c39b9458bd8f04bcc578e71d1c05674ac` |
 | `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `cc1ac750815a474daddecb5755240a3ecc15e82ad1137d7a6a85038976991bb4` |
