@@ -325,6 +325,11 @@ test("certified ticket reserves one fee and local signer durably saves both sign
             signature: "test-only" } as const;
         },
       }, f.pins, f.review);
+      assert.deepEqual(pool.capabilities(), { version: 4, enabled: true,
+        programId: program.toBase58(), genesisHash: DEVNET_GENESIS_HASH,
+        sponsor: f.sponsor.publicKey.toBase58(),
+        programDataSha256: f.pins.programDataSha256,
+        idlSha256: f.pins.idlSha256 });
       assert.deepEqual(pool.status(placed.key), { kind: "none" });
       await assert.rejects(pool.offer("not-a-placement", 12n, f.raw),
         /finalized sponsored placement/);

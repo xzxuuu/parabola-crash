@@ -31,6 +31,10 @@ export type V4CashoutAttemptStatus = Readonly<
       "finalized_failure" | "proven_absent";
       cashoutKey: string; signature: string | null }
 >;
+export type V4CashoutCapabilities = Readonly<{
+  version: 4; enabled: true; programId: string; genesisHash: string;
+  sponsor: string; programDataSha256: string; idlSha256: string;
+}>;
 
 const MAX_ENTRIES = 4_096;
 const MAX_INFLIGHT_QUOTES = 32;
@@ -63,6 +67,15 @@ export class SourceOnlyV4CashoutTicketPool {
       programId: new PublicKey(pins.programId),
       idlBytes: Uint8Array.from(pins.idlBytes) });
     this.review = Object.freeze({ ...review });
+  }
+
+  capabilities(): V4CashoutCapabilities {
+    return Object.freeze({ version: 4, enabled: true,
+      programId: this.pins.programId.toBase58(),
+      genesisHash: this.pins.genesisHash,
+      sponsor: this.ledger.identity.sponsor,
+      programDataSha256: this.pins.programDataSha256,
+      idlSha256: this.pins.idlSha256 });
   }
 
   private placement(key: string): PlacementRow {

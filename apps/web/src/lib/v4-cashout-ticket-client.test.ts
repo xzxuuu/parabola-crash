@@ -23,7 +23,13 @@ function fixture() {
     maxCumulativeStake: 100_000_000n, usedStake: 0n,
     active: true }, 100n);
   const position = { placementKey: "finalized-placement", roundId: 12n,
-    round, playBet, sponsor };
+    round, playBet, sponsor, programDataSha256: "ef".repeat(32),
+    idlSha256: "cd".repeat(32) };
+  const capability = () => ({ version: 4, enabled: true,
+    programId: programId.toBase58(), genesisHash,
+    sponsor: sponsor.toBase58(),
+    programDataSha256: position.programDataSha256,
+    idlSha256: position.idlSha256 });
   const candidate = (digest = "ab".repeat(32)):
       V4PreparedSponsoredCashout => ({
     kind: "source-only-v4-cashout-candidate",
@@ -44,7 +50,7 @@ function fixture() {
       owner: owner.toBase58(), delegate: session.delegate.toBase58(),
       signedTransactionSha256: digest };
   };
-  return { session, position, candidate, challenge };
+  return { session, position, candidate, challenge, capability };
 }
 
 test("V4 browser ticket checks capability and exact challenge before becoming ready", async () => {
@@ -57,11 +63,20 @@ test("V4 browser ticket checks capability and exact challenge before becoming re
   };
   const closed = new SourceOnlyV4CashoutTicketClient(f.session,
     f.position, async () => f.candidate(), api);
-  await assert.rejects(closed.start(), /not enabled/);
+  await assert.rejects(closed.start(), /differs from the reviewed position/);
   assert.equal(offers, 0);
   closed.dispose();
 
-  const enabled = { ...api, capabilities: async () => ({ version: 4, enabled: true }),
+  const mismatched = new SourceOnlyV4CashoutTicketClient(f.session,
+    f.position, async () => f.candidate(), {
+      ...api, capabilities: async () => ({ ...f.capability(),
+        idlSha256: "ff".repeat(32) }),
+    });
+  await assert.rejects(mismatched.start(), /differs from the reviewed position/);
+  assert.equal(offers, 0);
+  mismatched.dispose();
+
+  const enabled = { ...api, capabilities: async () => f.capability(),
     offer: async () => f.challenge("cd".repeat(32)) };
   const client = new SourceOnlyV4CashoutTicketClient(f.session,
     f.position, async () => f.candidate(), enabled);
@@ -82,7 +97,7 @@ test("V4 browser click uses the delivered ticket during an in-flight refresh onc
   let offers = 0;
   let clicks = 0;
   const api: V4CashoutTicketApi = {
-    capabilities: async () => ({ version: 4, enabled: true }),
+    capabilities: async () => f.capability(),
     async offer(input) {
       assert.equal(input.placementKey, f.position.placementKey);
       assert.equal(input.roundId, "12");

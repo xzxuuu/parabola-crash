@@ -85,6 +85,10 @@ The source-only [browser ticket controller](../apps/web/src/lib/v4-cashout-ticke
 checks the V4 capability before preparing a ticket, refreshes in the
 background, and accepts a challenge only when the in-memory delegate can
 verify its exact round, bet, owner, program, and signed transaction digest.
+The enabled capability now carries the program, genesis, sponsor, full
+ProgramData hash, and IDL hash; the browser compares each against its reviewed
+position, and the API constructor checks the program and genesis against the
+engine deployment identity.
 It conservatively ends local usability 18 seconds after offer start, before
 the engine's 20-second ticket TTL. A clicked ticket cannot be reused after an
 ambiguous response; the UI must read journal status and on-chain state.

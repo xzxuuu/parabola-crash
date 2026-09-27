@@ -4,7 +4,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { WebSocket } from "ws";
-import { EngineApi, type ApiState } from "../src/api.ts";
+import { EngineApi, type ApiState, type V4CashoutGateway } from "../src/api.ts";
 import { BankrollRpcRateLimitedError } from "../src/bankroll.ts";
 import { EngineStore } from "../src/store.ts";
 
@@ -106,8 +106,11 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
       activeRoundId: null, vaultLamports: "0", shareSupply: "0", slot: "1" }),
   };
   const calls: string[] = [];
-  const api = new EngineApi(store, state, ["http://localhost:3000"],
-    null, null, null, { programId: "", genesisHash: "" }, null, false, {
+  const v4: V4CashoutGateway = {
+      capabilities: () => ({ version: 4 as const, enabled: true as const,
+        programId: "program", genesisHash: "devnet-genesis",
+        sponsor: "sponsor", programDataSha256: "ab".repeat(32),
+        idlSha256: "cd".repeat(32) }),
       async offer(key, roundId, bytes) {
         calls.push(`offer:${key}:${roundId}:${bytes.toString()}`);
         if (key === "fail") throw new Error("private RPC credential");
@@ -122,7 +125,13 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
           signature: "test-signature" };
       },
       status() { return { kind: "none" }; },
-    });
+    };
+  assert.throws(() => new EngineApi(store, state, ["http://localhost:3000"],
+    null, null, null, { programId: "other-program", genesisHash: "devnet-genesis" },
+    null, false, v4), /differs from the engine deployment/);
+  const api = new EngineApi(store, state, ["http://localhost:3000"],
+    null, null, null, { programId: "program", genesisHash: "devnet-genesis" },
+    null, false, v4);
   await api.listen("127.0.0.1", 0);
   const base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
   const ticket = { placementKey: "placed", roundId: "12",
@@ -134,7 +143,9 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
     });
   try {
     assert.deepEqual(await (await fetch(`${base}/api/play-v4/capabilities`)).json(),
-      { version: 4, enabled: true });
+      { version: 4, enabled: true, programId: "program",
+        genesisHash: "devnet-genesis", sponsor: "sponsor",
+        programDataSha256: "ab".repeat(32), idlSha256: "cd".repeat(32) });
     assert.equal((await post("/api/play-v4/cashout-ticket", ticket,
       "https://evil.example")).status, 403);
     assert.equal((await fetch(`${base}/api/play-v4/cashout-ticket`, {

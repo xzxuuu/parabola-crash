@@ -4,7 +4,8 @@ import { BankrollRpcRateLimitedError, type BankrollSnapshot } from "./bankroll.t
 import { ReferralError, type ReferralService } from "./referrals.ts";
 import type { ReferralCampaignService } from "./referral-campaign.ts";
 import { PlayRelayError, type PlayRelay, type PlayRelayCapabilities } from "./play-relay.ts";
-import type { V4PreparedCashout, V4CashoutAttemptStatus }
+import type { V4PreparedCashout, V4CashoutAttemptStatus,
+  V4CashoutCapabilities }
   from "./referral-v4-cashout-ticket-pool.ts";
 import type { V4CashoutSendResult }
   from "./referral-v4-cashout-retry.ts";
@@ -72,6 +73,7 @@ export interface BankrollMetricsSource {
 /** Inject only after the coordinated V4 deployment and release review. The
  * normal V2 engine does not construct or pass this gateway. */
 export interface V4CashoutGateway {
+  capabilities(): V4CashoutCapabilities;
   offer(placementKey: string, roundId: bigint,
     delegateSignedTransaction: Uint8Array): Promise<V4PreparedCashout>;
   click(placementKey: string, nonce: string,
@@ -152,6 +154,15 @@ export class EngineApi {
     referralCampaign: { service: ReferralCampaignService; id: string } | null = null,
     referralBindingEnabled = false,
     v4Cashout: V4CashoutGateway | null = null) {
+    if (v4Cashout) {
+      const capability = v4Cashout.capabilities();
+      if (capability.version !== 4 || capability.enabled !== true ||
+          !playIdentity.programId || !playIdentity.genesisHash ||
+          capability.programId !== playIdentity.programId ||
+          capability.genesisHash !== playIdentity.genesisHash) {
+        throw new Error("V4 cashout gateway differs from the engine deployment");
+      }
+    }
     this.store = store;
     this.state = state;
     this.bankroll = bankroll;
@@ -461,7 +472,7 @@ export class EngineApi {
     response: ServerResponse, url: URL): Promise<void> {
     if (request.method === "GET" && url.pathname === "/api/play-v4/capabilities") {
       json(response, 200, this.v4Cashout
-        ? { version: 4, enabled: true }
+        ? this.v4Cashout.capabilities()
         : { version: 4, enabled: false,
           reason: "V4 cashout has not been enabled on this deployment" });
       return;

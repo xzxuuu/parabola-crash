@@ -4,7 +4,9 @@ import { InMemoryPlaySession, type V4CashoutClickChallenge,
 
 /** Source-only browser orchestration. The V2 game does not instantiate this. */
 export type V4CashoutTicketApi = Readonly<{
-  capabilities(): Promise<{ version: number; enabled: boolean }>;
+  capabilities(): Promise<{ version: number; enabled: boolean;
+    programId?: string; genesisHash?: string; sponsor?: string;
+    programDataSha256?: string; idlSha256?: string }>;
   offer(input: { placementKey: string; roundId: string;
     transactionBase64: string }): Promise<unknown>;
   click(input: { placementKey: string; nonce: string;
@@ -47,7 +49,9 @@ export function createV4CashoutTicketHttpApi(engineUrl: string,
       body: JSON.stringify(body) }, status);
   return Object.freeze({
     capabilities: async () => request("/api/play-v4/capabilities",
-      { method: "GET" }, 200) as Promise<{ version: number; enabled: boolean }>,
+      { method: "GET" }, 200) as Promise<{ version: number; enabled: boolean;
+        programId?: string; genesisHash?: string; sponsor?: string;
+        programDataSha256?: string; idlSha256?: string }>,
     offer: (body) => post("/api/play-v4/cashout-ticket", body, 200),
     click: (body) => post("/api/play-v4/cashout-click", body, 202),
     status: (placementKey) => request("/api/play-v4/cashout-status?placementKey=" +
@@ -60,6 +64,8 @@ export type V4CashoutPosition = Readonly<{
   round: PublicKey;
   playBet: PublicKey;
   sponsor: PublicKey;
+  programDataSha256: string;
+  idlSha256: string;
 }>;
 type Ready = { challenge: V4CashoutClickChallenge;
   candidate: V4PreparedSponsoredCashout; usableUntilMs: number;
@@ -117,6 +123,8 @@ export class SourceOnlyV4CashoutTicketClient {
         !(position.round instanceof PublicKey) ||
         !(position.playBet instanceof PublicKey) ||
         !(position.sponsor instanceof PublicKey) ||
+        !/^[0-9a-f]{64}$/.test(position.programDataSha256) ||
+        !/^[0-9a-f]{64}$/.test(position.idlSha256) ||
         [position.round, position.playBet, position.sponsor].some((key) =>
           key.equals(PublicKey.default))) {
       throw new Error("V4 cashout position is invalid.");
@@ -139,8 +147,13 @@ export class SourceOnlyV4CashoutTicketClient {
   async start(): Promise<void> {
     if (this.disposed || this.clicked) throw new Error("V4 cashout client is closed.");
     const capability = await this.api.capabilities();
-    if (capability.version !== 4 || capability.enabled !== true) {
-      throw new Error("V4 cashout is not enabled on this engine.");
+    if (capability.version !== 4 || capability.enabled !== true ||
+        capability.programId !== this.session.programId.toBase58() ||
+        capability.genesisHash !== this.session.genesisHash ||
+        capability.sponsor !== this.position.sponsor.toBase58() ||
+        capability.programDataSha256 !== this.position.programDataSha256 ||
+        capability.idlSha256 !== this.position.idlSha256) {
+      throw new Error("V4 cashout capability differs from the reviewed position.");
     }
     this.enabled = true;
     await this.refresh();
