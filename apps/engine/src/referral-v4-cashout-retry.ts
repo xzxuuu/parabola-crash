@@ -4,6 +4,11 @@ import { reconcileV4SponsorCashout, type V4CashoutReceiptRpc }
   from "./referral-v4-cashout-proof.ts";
 import { base58 } from "./referral-v4-sponsor-absence.ts";
 import type { V4SponsorLedger } from "./referral-v4-sponsor-ledger.ts";
+import { consumeFreshSignedV4Cashout }
+  from "./referral-v4-sponsor-local-signer.ts";
+import { assertFreshV4CashoutClickBalance,
+  type CertifiedV4CashoutClickBalance }
+  from "./referral-v4-cashout-lifecycle.ts";
 import type { V4SponsorSendTransport } from "./referral-v4-sponsor-sender.ts";
 import { requireV4SponsorExclusive, type V4SponsorWorkerLock }
   from "./referral-v4-sponsor-worker-lock.ts";
@@ -151,6 +156,55 @@ export async function sendPersistedV4Cashout(ledger: V4SponsorLedger,
     if (returned !== expected) {
       ledger.halt("V4 cashout sender returned a different signature; reconcile");
       throw new V4CashoutRetryError("V4 cashout retry: transport signature mismatch");
+    }
+    return Object.freeze({ kind: "submitted", cashoutKey, signature: expected });
+  } catch (error) {
+    if (ledger.haltReason()?.startsWith("V4 cashout sender returned")) throw error;
+    return Object.freeze({ kind: "submission_unknown", cashoutKey, signature: expected });
+  }
+}
+
+/** First broadcast only. The signer issues a one-use in-process capability
+ * after durable persistence. Any later broadcast must use receipt-first retry. */
+export async function sendFreshlySignedV4Cashout(ledger: V4SponsorLedger,
+  cashoutKey: string, bytes: Buffer,
+  clickBalance: CertifiedV4CashoutClickBalance,
+  observedBlockHeight: bigint,
+  transport: V4SponsorSendTransport, nowMs = Date.now(),
+  worker?: V4SponsorWorkerLock): Promise<V4CashoutSendResult> {
+  requireV4SponsorExclusive(ledger, worker);
+  if (!worker) throw new V4CashoutRetryError("V4 cashout first send requires a worker");
+  assertFreshV4CashoutClickBalance(ledger, clickBalance, worker);
+  consumeFreshSignedV4Cashout(ledger, worker, cashoutKey, bytes);
+  let signature: Buffer;
+  try {
+    const tx = Transaction.from(bytes);
+    signature = tx.signature!;
+    const admission = ledger.exactCashoutRetry(cashoutKey,
+      tx.serializeMessage(), { nowMs, observedBlockHeight });
+    if (!tx.serialize().equals(bytes) || !tx.verifySignatures() ||
+        tx.signatures.length !== 2 ||
+        tx.signatures[0]?.publicKey.toBase58() !== ledger.identity.sponsor ||
+        !signature || signature.length !== 64 ||
+        admission.status !== "signed" ||
+        !admission.signedTransaction?.equals(bytes) ||
+        admission.signatureHex !== signature.toString("hex")) return fail(ledger);
+  } catch (error) {
+    if (error instanceof V4CashoutRetryError) throw error;
+    return fail(ledger);
+  }
+  const expected = base58(signature);
+  try { requireV4SponsorExclusive(ledger, worker); }
+  catch {
+    ledger.halt("V4 sponsor worker ownership lost before cashout broadcast; reconcile");
+    throw new V4CashoutRetryError("V4 cashout first send: worker ownership lost");
+  }
+  try {
+    const returned = await transport.sendRawTransaction(bytes,
+      { skipPreflight: false, maxRetries: 0 });
+    if (returned !== expected) {
+      ledger.halt("V4 cashout sender returned a different signature; reconcile");
+      throw new V4CashoutRetryError("V4 cashout first send: transport signature mismatch");
     }
     return Object.freeze({ kind: "submitted", cashoutKey, signature: expected });
   } catch (error) {

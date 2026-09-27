@@ -16,7 +16,7 @@ import { SourceOnlyV4CashoutTicket }
   from "./referral-v4-cashout-ticket.ts";
 import { reserveClaimedV4CashoutFee, verifyV4CashoutClickBalance }
   from "./referral-v4-cashout-lifecycle.ts";
-import { sendPersistedV4Cashout }
+import { sendFreshlySignedV4Cashout, sendPersistedV4Cashout }
   from "./referral-v4-cashout-retry.ts";
 import { reconcileV4SponsorCashout }
   from "./referral-v4-cashout-proof.ts";
@@ -173,7 +173,7 @@ export class V4SponsorSerialWorker {
   }
 
   /** One click stays inside the queue through trusted tip read, ticket claim,
-   * fee reservation, durable signature, receipt review, and exact-byte send. */
+   * fee reservation, durable signature, and exact-byte first broadcast. */
   cashout(placementKey: string, ticket: SourceOnlyV4CashoutTicket) {
     return this.exclusive(async () => {
       const [slots, heights] = await Promise.all([
@@ -192,17 +192,17 @@ export class V4SponsorSerialWorker {
         this.closeRpcs, BigInt(Math.max(...slots)), this.lock);
       const handle = reserveClaimedV4CashoutFee(this.ledger,
         placementKey, claim, clickBalance, Date.now(), this.lock);
+      let bytes: Buffer;
       try {
-        signClaimedV4CashoutWithLocalKey(this.ledger, this.lock,
+        bytes = signClaimedV4CashoutWithLocalKey(this.ledger, this.lock,
           handle, this.keyPath, { nowMs: Date.now(),
             observedBlockHeight: tipHeight });
       } catch {
         this.ledger.halt("V4 cashout signer unavailable after reservation; reconcile");
         throw new Error("V4 cashout could not be safely signed");
       }
-      return sendPersistedV4Cashout(this.ledger, handle.admission.key,
-        this.closeRpcs[0], this.closeRpcs[1], "devnet",
-        this.guardedTransport, Date.now(), this.lock);
+      return sendFreshlySignedV4Cashout(this.ledger, handle.admission.key,
+        bytes, clickBalance, tipHeight, this.guardedTransport, Date.now(), this.lock);
     });
   }
 

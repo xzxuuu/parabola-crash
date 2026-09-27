@@ -61,11 +61,14 @@ wallet, and action limits. Restart with an unsigned or signed cashout halts
 admission until reconciliation. Missing receipts after expiry do not release
 the reservation. The [serial worker](../apps/engine/src/referral-v4-sponsor-serial-worker.ts)
 now prepares tickets in the background and keeps a click in one exclusive
-queue entry through trusted tip and two-provider sponsor balance reads, fee
-reservation, signing, receipt-first
-exact-byte send, and retries. Ambiguous transport retains the same bytes.
-The click balance certificate expires after two seconds; a spent sponsor
-wallet cannot keep using its older quote balance.
+queue entry through trusted tip and two-provider processed-bank sponsor,
+Program, and full ProgramData reads, fee reservation, signing, and first
+broadcast. A one-use process-local handle permits that first send only for
+the exact bytes just durably journaled in the same worker action. A retry or
+restart must use the full two-provider finalized receipt and deployment review
+before rebroadcasting those same bytes. Ambiguous transport retains the fee
+and bytes. The click balance and code certificate expires after two seconds;
+a spent sponsor wallet or changed deployment cannot keep using an old quote.
 
 The quote overlaps independent RPC reads, and the ticket rechecks a trusted
 click-time slot/height against the curve, session, round, and blockhash limits.
@@ -74,10 +77,11 @@ ticket later cannot revive an old snapshot.
 The source-only [cashout absence path](referral-v4-cashout-recovery.md) now
 retains the fee through a two-provider checked expiry scan and durably replays
 the proof before releasing it. There is still no scheduled ticket refresh
-service, live gateway, or UI cashout route. The source-only click path performs
-a two-provider receipt and current ProgramData check before its first send;
-its latency has not been measured against live V4 RPCs and may be too slow
-for a tight flight window. A faster first-send path needs a reviewed way to
-keep the upgradeable program pin fresh without delaying the click.
+service, live gateway, or UI cashout route. The source-only click path reads
+full ProgramData from both RPCs in the same processed-bank batch as the
+sponsor balance. Its latency has not been measured against live V4 RPCs, so a
+tight flight window may still be missed. Independent review must assess the
+processed-bank upgrade race and the one-use first-send boundary before any
+live V4 route is enabled.
 The live Devnet game and IDL remain V2. A V4 Devnet test should wait for those
 pieces and the coordinated upgrade preflight.

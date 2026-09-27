@@ -20,6 +20,9 @@ import { V4SponsorLedger } from "../src/referral-v4-sponsor-ledger.ts";
 import { V4SponsorWorkerLock } from "../src/referral-v4-sponsor-worker-lock.ts";
 import { signClaimedV4CashoutWithLocalKey }
   from "../src/referral-v4-sponsor-local-signer.ts";
+import { sendFreshlySignedV4Cashout }
+  from "../src/referral-v4-cashout-retry.ts";
+import { base58 } from "../src/referral-v4-sponsor-absence.ts";
 import { backupV4SponsorJournal }
   from "../src/referral-v4-sponsor-backup.ts";
 
@@ -165,7 +168,7 @@ function fixture() {
         parentSlot: 539, blockHeight: 790 }; },
     } as unknown as Connection;
   }
-  return { raw, pins, expected, review, state, sponsor, owner,
+  return { raw, pins, expected, review, state, sponsor, owner, infos,
     round: round[0], bet: bet[0], rpcs: [rpc("primary.example", false),
     rpc("audit.example", true)] as const };
 }
@@ -287,17 +290,25 @@ test("certified ticket reserves one fee and local signer durably saves both sign
     const ticket = new SourceOnlyV4CashoutTicket(quote, f.raw);
     const claim = ticket.claim(553n, 801n);
     const result = await worker.runExclusive(journal, async () => {
-      const balanceRpc = (host: string, lamports = 1_900_000) => ({
+      const balanceRpc = (host: string, lamports = 1_900_000,
+        wrongCode = false) => ({
         rpcEndpoint: `https://${host}/private-key`,
-        async getMultipleAccountsInfoAndContext() {
+        async getMultipleAccountsInfoAndContext(addresses: PublicKey[]) {
           return { context: { slot: 553 },
-            value: [programAccount(Buffer.alloc(0), SystemProgram.programId,
-              false, lamports)] };
+            value: addresses.map((address) => address.equals(f.sponsor.publicKey)
+              ? programAccount(Buffer.alloc(0), SystemProgram.programId,
+                false, lamports)
+              : wrongCode && !address.equals(program)
+                ? programAccount(Buffer.alloc(46, 9), loader)
+                : f.infos.get(address.toBase58()) ?? null) };
         },
       }) as unknown as Connection;
       await assert.rejects(verifyV4CashoutClickBalance(ledger,
         [balanceRpc("primary.example"), balanceRpc("audit.example", 1_800_000)],
         553n, worker!), /providers disagree/);
+      await assert.rejects(verifyV4CashoutClickBalance(ledger,
+        [balanceRpc("primary.example"), balanceRpc("audit.example", 1_900_000, true)],
+        553n, worker!), /ProgramData pin differs/);
       const clickBalance = await verifyV4CashoutClickBalance(ledger,
         [balanceRpc("primary.example"), balanceRpc("audit.example")],
         553n, worker!);
@@ -310,7 +321,29 @@ test("certified ticket reserves one fee and local signer durably saves both sign
       const bytes = signClaimedV4CashoutWithLocalKey(ledger, worker!,
         prepared, keyPath, { nowMs: 1_000_003,
           observedBlockHeight: 802n });
-      return { bytes, key: prepared.admission.key };
+      const key = prepared.admission.key;
+      const sends: Buffer[] = [];
+      const transport = { async sendRawTransaction(raw: Uint8Array,
+        options: { skipPreflight: false; maxRetries: 0 }) {
+        assert.deepEqual(options, { skipPreflight: false, maxRetries: 0 });
+        sends.push(Buffer.from(raw));
+        return base58(Transaction.from(raw).signature!);
+      } };
+      await assert.rejects(sendFreshlySignedV4Cashout(ledger, key,
+        bytes, { ...clickBalance }, 802n, transport, 1_000_004, worker!),
+      /certificate expired/);
+      await assert.rejects(sendFreshlySignedV4Cashout(ledger, key,
+        Buffer.from(bytes), clickBalance, 802n, transport, 1_000_004, worker!),
+      /freshly journaled bytes/);
+      const sent = await sendFreshlySignedV4Cashout(ledger, key,
+        bytes, clickBalance, 802n, transport, 1_000_004, worker!);
+      assert.deepEqual(sent, { kind: "submitted", cashoutKey: key,
+        signature: base58(Transaction.from(bytes).signature!) });
+      await assert.rejects(sendFreshlySignedV4Cashout(ledger, key,
+        bytes, clickBalance, 802n, transport, 1_000_005, worker!),
+      /freshly journaled bytes/);
+      assert.deepEqual(sends, [bytes]);
+      return { bytes, key };
     });
     const saved = ledger.db.prepare(`SELECT status,signed_transaction,observed_balance
       FROM v4_sponsor_cashout_intents WHERE cashout_key=?`).get(result.key) as

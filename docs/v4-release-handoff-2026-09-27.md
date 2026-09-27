@@ -109,10 +109,14 @@ The [receipt gate](../apps/engine/src/referral-v4-cashout-proof.ts) requires
 matching finalized receipts from both providers before charging the actual
 fee. A pruned or disagreeing receipt holds the reservation and halts.
 The source-only [cashout retry](../apps/engine/src/referral-v4-cashout-retry.ts)
-reviews only the saved signed bytes and current code on both providers before
-broadcast. The serial worker now owns ticket preparation and the click path;
-it reads trusted tips, claims the ticket, reserves the fee, persists the
-sponsor signature, and sends inside one exclusive operation.
+reviews the saved signed bytes, finalized receipt, and current code on both
+providers before rebroadcast. The serial worker now owns ticket preparation
+and the click path; it reads trusted tips, claims the ticket, rechecks sponsor
+balance and full ProgramData in a paired processed-bank read, reserves the
+fee, persists the sponsor signature, and sends inside one exclusive operation.
+Only the newly signed bytes get a one-use first-send handle. Retry and restart
+still require the full receipt-first review. This source-only path has not
+been latency tested against the V4 deployment.
 The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
 unknown attempt through a checked two-provider archive scan and records a
 durable transcript before releasing its unused fee.

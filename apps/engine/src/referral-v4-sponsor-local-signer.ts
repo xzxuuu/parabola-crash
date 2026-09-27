@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
+import { performance } from "node:perf_hooks";
 import { Keypair, Message, PublicKey, Transaction } from "@solana/web3.js";
 import type { V4SponsorCloseAdmission, V4SponsorLedger,
   V4SponsorSigningContext }
@@ -12,6 +13,26 @@ import { sponsorSignableV4TransactionV1,
   from "./referral-v4-sponsor-lifecycle.ts";
 import type { V4SponsorWorkerLock }
   from "./referral-v4-sponsor-worker-lock.ts";
+
+const freshCashouts = new WeakMap<Buffer, {
+  ledger: V4SponsorLedger; worker: V4SponsorWorkerLock;
+  cashoutKey: string; operation: object; signedAt: number;
+}>();
+
+/** A one-use, process-local proof that these journaled bytes were just signed
+ * in this same exclusive worker action. Restart and retry cannot obtain it. */
+export function consumeFreshSignedV4Cashout(ledger: V4SponsorLedger,
+  worker: V4SponsorWorkerLock, cashoutKey: string, bytes: Buffer): void {
+  const operation = worker.operationIdentity(ledger.journalPath!);
+  const fresh = freshCashouts.get(bytes);
+  freshCashouts.delete(bytes);
+  if (!fresh || fresh.ledger !== ledger || fresh.worker !== worker ||
+      fresh.cashoutKey !== cashoutKey || fresh.operation !== operation ||
+      performance.now() < fresh.signedAt ||
+      performance.now() - fresh.signedAt > 2_000) {
+    throw new Error("V4 cashout first send requires freshly journaled bytes");
+  }
+}
 
 const hash = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
 const CLOSE_DISC = createHash("sha256")
@@ -185,6 +206,10 @@ export function signClaimedV4CashoutWithLocalKey(
       if (!saved.signedTransaction?.equals(bytes)) {
         throw new Error("V4 local signer journal returned different cashout bytes");
       }
+      freshCashouts.set(bytes, { ledger, worker,
+        cashoutKey: handle.admission.key,
+        operation: worker.operationIdentity(ledger.journalPath!),
+        signedAt: performance.now() });
       return bytes;
     } catch {
       if (signed) ledger.halt("V4 local cashout signature was not safely returned; reconcile");

@@ -28,8 +28,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-sponsor-absence.ts` | `868987f46e654cdaf1dd653c6f75fc1e719e081c6dcc9f7904452adbc064007b` |
 | `apps/engine/src/referral-v4-sponsor-ledger.ts` | `175d0d51fefcca777090c20b86d6d176feddbf3c0456519fd4c9deaebd44b3d5` |
 | `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `463aaeeae3db1e6808e05c6a7bbeca03015d3844ac5a5fe081a32f8db21c4c12` |
-| `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `e751bc2edb2cff48163f5ac7890590d3ec8cc04ef30b21cab51ebbabdaee4c74` |
-| `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `4cf36c4ecdfe8302d70cb09948bb284c2989faa48f80d4b8aff336c42d9436fb` |
+| `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `dcc5c73f768fc8e6aea73bc71bb074eb37c4b04c99ad7a5f6fe731c5f7e3a1c5` |
+| `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `423bcad2ad6ef4adb4f769c07e6a00e24181e3e3430cf5b39f2b45d499cf7d69` |
 | `apps/engine/src/referral-v4-sponsor-sender.ts` | `af0c0f6fa0ea03507046351bede7ca885fb43e0812521149998d77e390388153` |
 | `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d8c2365219ca2b6cfd06eb763066720b31fbc70f459c1d98bb9e2ae57c18dcf2` |
 | `apps/engine/src/referral-v4-close-proof.ts` | `62275334946679d3a5c5af21b1526bf2dfe4bb79baae39021a7f3137d1aba945` |
@@ -57,11 +57,11 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `96c46ea2045a84f8530861329489eeeae4e51c2ca7658e7ec6ecec0c85a54306` |
 | `apps/engine/src/referral-v4-cashout-quote.ts` | `0f35cdecf3bb0997de6e2b02b0bf0b57fd889b65c45774e8701776691f0ff330` |
 | `apps/engine/src/referral-v4-cashout-ticket.ts` | `fa9245ade582bf9a639c87bbf940ea59c7908422065be62d2845837201eb2f6b` |
-| `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `eddc76f0c602fec5ce10c7b31531dc6a9d6d1ad788d1bd82a920b99fd7784df6` |
+| `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `54964007babf1a86e6433156c16ad03a5d0d8cda124574d85fa8d4d1db004bf1` |
 | `apps/engine/src/referral-v4-cashout-proof.ts` | `acde1bc62f009436a061e210ad53325f8576a8bbffac1a60c001fb7a4692d3fc` |
-| `apps/engine/src/referral-v4-cashout-retry.ts` | `2af351450ba10e67ec514a465269546d189d4856faac1cf70842ed33e130f95f` |
+| `apps/engine/src/referral-v4-cashout-retry.ts` | `edf2a51c925ef43a6825a3dfe2a170dc685dd497c436043a36c78649f7b0ad16` |
 | `apps/engine/test/referral-v4-close-proof.test.ts` | `d659c6707b4c3bafdbc3b31c05f4cf734c25a490ae4d8d53cd7ebce974c061db` |
-| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `0f1829d27feb61909c2369ff59a857b1407aa3004163f0ed3278f0040d6384e1` |
+| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `deb8e5cef84af6bc0c08acef5478d32d7be393c982870e5f3c8aae7dd6a71e8a` |
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |
 | `scripts/monitor-v4-sponsor-retention.mjs` | `eb4908e3546131616c2fc7ab6af546ab54741755411baa418838fccf4d5d946c` |
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
@@ -140,7 +140,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
    review the separate dual-RPC chain quote, certified ticket, same-wallet
    sponsor budget journal, local signer, and finalized receipt rule.
    The signer must never return unjournaled bytes. Check the source-only
-   receipt-first exact-byte send/retry, exclusive worker, and checked cashout
+   one-use first broadcast after a processed-bank ProgramData check,
+   receipt-first exact-byte retry, exclusive worker, and checked cashout
    absence recovery before live routing.
    In particular, assess quote latency near a cashout cutoff and whether the
    finalized floor can be reused safely without delaying the user's click.
@@ -240,11 +241,13 @@ two-provider finalized receipt checker charges only the actual fee and keeps
 ambiguous or pruned history reserved. Focused tests cover shared campaign
 cap, restart halt, delegate signature preservation, finalized success, and
 divergent/pruned receipts. The source-only serial worker now prepares tickets
-and owns one click operation through trusted tips, reservation, durable signer,
-receipt-first exact-byte sender, and retry. Scheduled ticket refresh and the
-live gateway remain unimplemented. Checked cashout absence is source only and
-still needs independent review and operational archive coverage. The click
-path's serial RPC review has not met a V4 latency target.
+and owns one click operation through trusted tips, paired processed-bank
+sponsor and full ProgramData checks, reservation, durable signer, and a
+one-use first broadcast. Retry or restart requires the complete two-provider
+finalized receipt and deployment review before rebroadcast. Scheduled ticket
+refresh and the live gateway remain unimplemented. Checked cashout absence is
+source only and still needs independent review and operational archive
+coverage. The click path has not met a measured V4 latency target.
 A local certified quote fixture now exercises ticket claim, persistent fee
 reservation under the worker lock, owner-only sponsor key, and durable
 two-signature bytes in one operation. The backup snapshot count now includes
