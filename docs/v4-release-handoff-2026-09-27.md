@@ -338,6 +338,12 @@ latency drill yet.
   configured providers. This tests the CLI path only; no production V4 journal,
   sponsor key, schedule, or off-host archive exists. A second cycle targeting
   the same archive returned nonzero and left its SHA-256 unchanged.
+- A source-only [one-command backup wrapper](referral-v4-sponsor-backup.md)
+  now chooses a new encrypted archive name and checks the existing local
+  backup, restore, retention, and live-code cycle. Its two focused tests passed.
+  A disposable empty journal pinned to current V2 ProgramData passed the real
+  local wrapper against the configured Devnet providers. No V4 production
+  journal, schedule, alert routing, or off-host copy was created.
 - The read-only, two-provider archival **capability sample passed** with
   distinct Helius and Alchemy Devnet endpoints at finalized slot 504794941.
   Both returned the exact current V2 ProgramData SHA-256

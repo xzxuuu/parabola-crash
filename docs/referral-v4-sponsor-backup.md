@@ -62,3 +62,31 @@ This backup tool is not connected to the live V2 engine, not scheduled, and
 does not copy the encrypted archive off-host. It cannot substitute for
 continuous finalized-block ingestion before an RPC provider prunes history.
 No paid V4 route is enabled by taking a snapshot.
+
+## One-command local cycle
+
+For each future scheduled run, the source-only wrapper chooses a new archive
+name and invokes the checked backup, restore, retention, and live-code cycle:
+
+```sh
+V4_SPONSOR_EXPECTED_PROGRAMDATA_SHA256=<exact-full-deployed-ProgramData-hash> \
+node scripts/run-v4-sponsor-backup-cycle.mjs \
+  /absolute/path/to/v4-sponsor.sqlite \
+  /private/archive/directory \
+  /private/path/to/v4-backup-key.bin
+```
+
+The archive directory must already exist and be owner-only. The wrapper
+publishes a new `.pbe` file each run, never overwrites an earlier archive, and
+reports a nonzero exit if any check fails. Its JSON includes the archive path
+when an encrypted file was already published, even if a later check failed;
+preserve and inspect that file. A disposable empty journal pinned to the live
+V2 ProgramData passed this full local cycle against the configured Devnet RPCs
+on 27 September 2026. That proves the wrapper and local restore path, not V4
+custody, off-host recovery, or continuous archival block coverage.
+
+An external scheduler can invoke this one-shot command and alert on a nonzero
+exit. No scheduler or alert recipient is configured yet because the live
+deployment has no V4 sponsor journal. Do not treat local archives alone as
+off-host backups; store encrypted copies and the key under separate custody
+before a paid campaign.
