@@ -65,6 +65,23 @@ async function checked(data: ChainAccount, programId: PublicKey,
   return data.data;
 }
 
+export function v4PlayPositionAddresses(programId: PublicKey, owner: PublicKey,
+  roundId: bigint) {
+  if (typeof roundId !== "bigint" || roundId < 1n || roundId > U64_MAX ||
+      programId.equals(PublicKey.default) || owner.equals(PublicKey.default)) {
+    throw new Error("V4 Play position query identity is invalid.");
+  }
+  const roundSeed = new Uint8Array(8);
+  new DataView(roundSeed.buffer).setBigUint64(0, roundId, true);
+  const [round, roundBump] = PublicKey.findProgramAddressSync([
+    encoder.encode("round"), roundSeed,
+  ], programId);
+  const [address, betBump] = PublicKey.findProgramAddressSync([
+    encoder.encode("play_bet_v4"), round.toBytes(), owner.toBytes(),
+  ], programId);
+  return { round, roundBump, address, betBump };
+}
+
 /** Read-only recovery from one on-chain account bank. A missing PlayBetV4 can
  * mean no placement or a later rent close; it is never proof of a lost wager.
  * The caller must use its sponsor journal and archive for that distinction. */
@@ -78,20 +95,11 @@ export async function readV4PlayPosition(input: {
 }): Promise<V4PlayPositionRead> {
   const { connection, programId, owner, roundId } = input;
   const commitment = input.commitment ?? "finalized";
-  if (typeof roundId !== "bigint" || roundId < 1n || roundId > U64_MAX ||
-      !input.expectedGenesisHash || programId.equals(PublicKey.default) ||
-      owner.equals(PublicKey.default) ||
+  if (!input.expectedGenesisHash ||
       (commitment !== "processed" && commitment !== "finalized")) {
     throw new Error("V4 Play position query identity is invalid.");
   }
-  const roundSeed = new Uint8Array(8);
-  new DataView(roundSeed.buffer).setBigUint64(0, roundId, true);
-  const [round, roundBump] = PublicKey.findProgramAddressSync([
-    encoder.encode("round"), roundSeed,
-  ], programId);
-  const [address, betBump] = PublicKey.findProgramAddressSync([
-    encoder.encode("play_bet_v4"), round.toBytes(), owner.toBytes(),
-  ], programId);
+  const { round, address } = v4PlayPositionAddresses(programId, owner, roundId);
   const [genesisHash, snapshot] = await Promise.all([
     connection.getGenesisHash(),
     connection.getMultipleAccountsInfoAndContext([round, address], commitment),
@@ -101,8 +109,31 @@ export async function readV4PlayPosition(input: {
       snapshot.context.slot < 0 || snapshot.value.length !== 2) {
     throw new Error("V4 Play position RPC network or account snapshot is invalid.");
   }
-  const observedSlot = snapshot.context.slot;
-  const r = await checked(snapshot.value[0], programId, "Round", 191, roundBump);
+  return inspectV4PlayPositionSnapshot({ programId, owner, roundId,
+    roundAccount: snapshot.value[0], playBetAccount: snapshot.value[1],
+    observedSlot: snapshot.context.slot, commitment });
+}
+
+/** Inspect Round and PlayBetV4 bytes read from the same RPC account bank.
+ * This also lets a wallet fallback check ProgramData and both game accounts
+ * in one batch before constructing its transaction. */
+export async function inspectV4PlayPositionSnapshot(input: {
+  programId: PublicKey;
+  owner: PublicKey;
+  roundId: bigint;
+  roundAccount: ChainAccount;
+  playBetAccount: ChainAccount;
+  observedSlot: number;
+  commitment: Commitment;
+}): Promise<V4PlayPositionRead> {
+  const { programId, owner, roundId, observedSlot, commitment } = input;
+  if (!Number.isSafeInteger(observedSlot) || observedSlot < 0 ||
+      (commitment !== "processed" && commitment !== "finalized")) {
+    throw new Error("V4 Play position account snapshot is invalid.");
+  }
+  const { round, roundBump, address, betBump } =
+    v4PlayPositionAddresses(programId, owner, roundId);
+  const r = await checked(input.roundAccount, programId, "Round", 191, roundBump);
   const vault = PublicKey.findProgramAddressSync([encoder.encode("vault")], programId)[0];
   const startSlot = u64(r, 48);
   const endSlot = u64(r, 56);
@@ -113,10 +144,10 @@ export async function readV4PlayPosition(input: {
       (state === 1 && (crashBps < 10_000 || crashBps > 1_000_000))) {
     throw new Error("V4 Round fields differ from the candidate ABI.");
   }
-  if (!snapshot.value[1]) {
+  if (!input.playBetAccount) {
     return { kind: "missing", commitment, observedSlot, roundId, round, address };
   }
-  const b = await checked(snapshot.value[1], programId, "PlayBetV4", 298, betBump);
+  const b = await checked(input.playBetAccount, programId, "PlayBetV4", 298, betBump);
   const delegate = key(b, 72);
   const sponsor = key(b, 104);
   const referrer = key(b, 136);

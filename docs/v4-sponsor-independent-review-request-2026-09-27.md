@@ -98,8 +98,10 @@ header match.
 | `apps/web/src/lib/v4-placement-session.test.ts` | `b4a64a718ae548068ea6880efee37e7f76d09a307c9dd2dffd0abc6d7bb8e294` |
 | `apps/web/src/lib/v4-placement-client.ts` | `09df46a4f79471ec3b199f83ac7c14062b8b86e7ffb214f68f4ea8b28c3b1851` |
 | `apps/web/src/lib/v4-placement-client.test.ts` | `8f6edc9b731fc351f04231828025d4021ac64277383d3549751117ac5808a64f` |
-| `apps/web/src/lib/v4-play-position.ts` | `a30b4ed88d79ec135534931bdcc7795d56fb6e96c165b9c0a08ad7d1ee550cf7` |
+| `apps/web/src/lib/v4-play-position.ts` | `33adb42746e54db355115dc3297f6295cf7310ddc4013f36f6ad930682f1af6c` |
 | `apps/web/src/lib/v4-play-position.test.ts` | `ba087656689e11dc81b76e8285a1c2991eb107dad8526a6546f3c52e121498a8` |
+| `apps/web/src/lib/v4-owner-cashout.ts` | `1743f4166b1c5215fd9c458ea7dd9f66dfce6b7208241ab9a42231` |
+| `apps/web/src/lib/v4-owner-cashout.test.ts` | `26d5bd026edb403b48cba08352929089a9247db302ce8205b0650c95955ec5cf` |
 | `apps/web/src/lib/v4-play-flow.ts` | `16f51ca35630a7104901008f3802e186de238c6610fe686863202577bf5068f8` |
 | `apps/web/src/lib/v4-play-flow.test.ts` | `843940e929c719fe7f6d3eac2ab0eb1b274e6a4d0457b594f13f2d5afe212c6a` |
 | `apps/web/src/lib/play-session.test.ts` | `3ded77fa3b3fd78356abcce6dc0177e33e8eda11c1c4ab98f77fccb8b0a34c88` |

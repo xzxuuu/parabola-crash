@@ -190,6 +190,14 @@ on recovery, requires a finalized placement and an open processed-bank bet
 before offering a ticket, and treats each placement and cashout click as
 single-use locally. Its fake-RPC cross-boundary test does not establish live
 Devnet latency or settle any SOL; UI wiring and deployment review remain.
+An owner-signed cashout fallback is also source-only. It checks the reviewed
+IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
+session accounts from one processed-bank snapshot before preparing one wallet
+transaction. This lets the owner request cashout if a delegate is lost or the
+session is revoked. The caller must supply trusted review hashes. The chain
+inclusion slot still determines whether the request beats the cap or crash;
+the prepared quote and wallet approval cannot guarantee a win. No V4 UI flow
+or live Devnet transaction has exercised this fallback yet.
 The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
 unknown attempt through a checked two-provider archive scan and records a
 durable transcript before releasing its unused fee.
