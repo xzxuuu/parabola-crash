@@ -350,8 +350,10 @@ and LiteSVM contract evidence and exact candidate hashes are in
    A bounded, origin-scoped V4 HTTP placement route and read-only journal
    status now exist behind an optional gateway. The normal V2 process supplies
    neither V4 gateway. Journal status is a recovery hint; clients must verify
-   position and settlement on-chain. The live game still needs a source-only
-   browser placement controller, an integrated V4 engine configuration, and a
+   position and settlement on-chain. The browser now has a source-only V4
+   Play Balance signer for a reviewed placement candidate and a one-shot HTTP
+   client with deployment-capability checks. The live game still needs the
+   actual V4 route integration, an integrated V4 engine configuration, and a
    real V4 latency drill.
    Build/review a final Devnet-key ELF and matching
    IDL; rerun the read-only upgrade budget and quiescence preflight against

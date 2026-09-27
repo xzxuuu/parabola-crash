@@ -5,6 +5,8 @@ import {
   ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction,
   TransactionInstruction, type AccountInfo, type Connection,
 } from "@solana/web3.js";
+import type { V4WagerCandidate } from "./referral-v4-wager-candidate.ts";
+import type { V4RouteReview } from "./referral-v4-route-preflight.ts";
 
 const U64_MAX = 0xffff_ffff_ffff_ffffn;
 const encoder = new TextEncoder();
@@ -85,6 +87,39 @@ export type V4SponsoredCashoutInput = Readonly<{
   lastValidBlockHeight: number;
   /** Leave time for quote, click, relay, and inclusion. */
   minRemainingSlots?: bigint;
+}>;
+export type V4SponsoredPlacementInput = Readonly<{
+  candidate: V4WagerCandidate;
+  review: V4RouteReview;
+  grant: PlaySessionGrant;
+  sponsor: PublicKey;
+  roundId: bigint;
+  roundStartSlot: bigint;
+  roundEndSlot: bigint;
+  stake: bigint;
+  maxCashoutBps: number;
+  observedSlot: bigint;
+  observedGenesisHash: string;
+  blockhash: string;
+  lastValidBlockHeight: number;
+  minRemainingSlots?: bigint;
+}>;
+export type V4PreparedSponsoredPlacement = Readonly<{
+  kind: "source-only-v4-placement-candidate";
+  serializedTransaction: Uint8Array;
+  transactionBase64: string;
+  owner: PublicKey;
+  delegate: PublicKey;
+  sponsor: PublicKey;
+  round: PublicKey;
+  roundId: bigint;
+  playBet: PublicKey;
+  escrow: PublicKey;
+  stake: bigint;
+  maxCashoutBps: number;
+  programDataSha256: string;
+  idlSha256: string;
+  lastValidBlockHeight: number;
 }>;
 export type V4PreparedSponsoredCashout = Readonly<{
   kind: "source-only-v4-cashout-candidate";
@@ -355,6 +390,156 @@ export class InMemoryPlaySession {
     if (this.signer) this.signer.secretKey.fill(0);
     this.signer = null;
     this.activated = false;
+  }
+
+  /** Sign one reviewed V4 Play Balance wager without involving the wallet.
+   * This remains source-only until the matching program and relay are live. */
+  async prepareV4SponsoredPlacement(input: V4SponsoredPlacementInput):
+      Promise<V4PreparedSponsoredPlacement> {
+    if (!this.activated || !this.signer) {
+      throw new Error("Authorize and verify the play session before a V4 wager.");
+    }
+    const { candidate, review, sponsor, roundId, roundStartSlot,
+      roundEndSlot, stake, maxCashoutBps, observedSlot } = input;
+    const lead = input.minRemainingSlots ?? 3n;
+    for (const [label, value] of [["Round ID", roundId],
+      ["Round start", roundStartSlot], ["Round end", roundEndSlot],
+      ["Stake", stake], ["Observed slot", observedSlot],
+      ["Slot lead", lead]] as const) assertU64(value, label, true);
+    this.assertGrant(input.grant, observedSlot, lead);
+    if (lead < 3n || !same(review.programId, this.programId) ||
+        review.genesisHash !== this.genesisHash ||
+        input.observedGenesisHash !== this.genesisHash ||
+        !/^[a-f0-9]{64}$/.test(review.reviewedProgramDataSha256) ||
+        !/^[a-f0-9]{64}$/.test(review.reviewedIdlSha256) ||
+        !(review.idlBytes instanceof Uint8Array) ||
+        review.idlBytes.length === 0 ||
+        !(review.campaignIdHash instanceof Uint8Array) ||
+        review.campaignIdHash.length !== 32 ||
+        !(review.policyHash instanceof Uint8Array) ||
+        review.policyHash.length !== 32 ||
+        !candidate || candidate.kind !== "source-only-v4-wager-candidate" ||
+        candidate.funding !== "play-balance" ||
+        !same(candidate.instruction.programId, this.programId) ||
+        !same(sponsor, new PublicKey(candidate.instruction.keys[12]?.pubkey ??
+          PublicKey.default)) ||
+        same(sponsor, this.owner) || same(sponsor, this.delegate) ||
+        candidate.route.kind !== "source-only-v4-account-preflight" ||
+        candidate.route.programId !== this.programId.toBase58() ||
+        candidate.route.programDataSha256 !== review.reviewedProgramDataSha256 ||
+        candidate.route.idlSha256 !== review.reviewedIdlSha256 ||
+        candidate.observedSlot > observedSlot ||
+        candidate.validBeforeSlot > roundStartSlot ||
+        candidate.validBeforeSlot <= observedSlot + lead ||
+        observedSlot >= roundStartSlot ||
+        roundEndSlot <= roundStartSlot ||
+        input.grant.expiresAtSlot < roundEndSlot ||
+        stake < 10_000_000n || stake > 10_000_000_000n ||
+        stake > input.grant.maxStake ||
+        stake > input.grant.maxCumulativeStake - input.grant.usedStake ||
+        !Number.isSafeInteger(maxCashoutBps) ||
+        maxCashoutBps < 10_103 || maxCashoutBps > 1_000_000 ||
+        maxCashoutBps > multiplierAtSlot(String(roundStartSlot),
+          String(roundEndSlot), String(roundEndSlot)) ||
+        !Number.isSafeInteger(input.lastValidBlockHeight) ||
+        input.lastValidBlockHeight <= 0) {
+      throw new Error("V4 wager candidate or session window differs from the reviewed route.");
+    }
+    let blockhash: string;
+    try {
+      blockhash = new PublicKey(input.blockhash).toBase58();
+      if (blockhash !== input.blockhash ||
+          blockhash === PublicKey.default.toBase58()) throw new Error("noncanonical");
+    } catch { throw new Error("V4 wager blockhash is invalid."); }
+    const [idlDigest, discriminator] = await Promise.all([
+      crypto.subtle.digest("SHA-256", Uint8Array.from(review.idlBytes)),
+      crypto.subtle.digest("SHA-256",
+        encoder.encode("global:place_referral_play_bet_v4")),
+    ]);
+    if (hex(new Uint8Array(idlDigest)) !== review.reviewedIdlSha256) {
+      throw new Error("V4 wager IDL differs from the reviewed bytes.");
+    }
+    const seed = new Uint8Array(8);
+    new DataView(seed.buffer).setBigUint64(0, roundId, true);
+    const pda = (name: string, ...parts: Uint8Array[]) =>
+      PublicKey.findProgramAddressSync([encoder.encode(name), ...parts],
+        this.programId)[0];
+    const routeKey = (value: string): PublicKey => {
+      const parsed = new PublicKey(value);
+      if (parsed.toBase58() !== value || same(parsed, PublicKey.default)) {
+        throw new Error("V4 wager route contains an invalid address.");
+      }
+      return parsed;
+    };
+    const vault = pda("vault");
+    const round = pda("round", seed);
+    const escrow = pda("referral_escrow_v4", review.campaignIdHash);
+    const epochIndex = BigInt(candidate.route.epochIndex);
+    assertU64(epochIndex, "Referral epoch");
+    const epochSeed = new Uint8Array(8);
+    new DataView(epochSeed.buffer).setBigUint64(0, epochIndex, true);
+    const epoch = pda("referral_epoch_v4", escrow.toBytes(), epochSeed);
+    const playBet = pda("play_bet_v4", round.toBytes(), this.owner.toBytes());
+    const referrer = routeKey(candidate.route.referrer);
+    const expected = [
+      [vault, true, false], [round, true, false],
+      [playAccountPda(this.programId, this.owner), true, false],
+      [playSessionPda(this.programId, this.owner), true, false],
+      [pda("referral_router_v4", vault.toBytes()), false, false],
+      [escrow, true, false], [epoch, true, false],
+      [pda("referral_binding", this.owner.toBytes()), false, false],
+      [referrer, false, false],
+      [pda("referral_owner_epoch_v4", escrow.toBytes(), epochSeed,
+        this.owner.toBytes()), true, false],
+      [playBet, true, false], [this.delegate, false, true],
+      [sponsor, true, true], [SystemProgram.programId, false, false],
+    ] as const;
+    const keys = candidate.instruction.keys;
+    const data = candidate.instruction.data;
+    if (!same(candidate.positionAddress, playBet) ||
+        !same(routeKey(candidate.route.router), expected[4][0]) ||
+        !same(routeKey(candidate.route.escrow), escrow) ||
+        !same(routeKey(candidate.route.epoch), epoch) ||
+        !same(routeKey(candidate.route.binding), expected[7][0]) ||
+        !same(routeKey(candidate.route.ownerVolume), expected[9][0]) ||
+        same(referrer, this.owner) || same(referrer, sponsor) ||
+        data.length !== 20 ||
+        !data.subarray(0, 8).equals(Buffer.from(discriminator).subarray(0, 8)) ||
+        readU64(data, 8) !== stake || readU32(data, 16) !== maxCashoutBps ||
+        keys.length !== expected.length ||
+        keys.some((actual, index) => {
+          const [address, writable, signer] = expected[index]!;
+          return !same(actual.pubkey, address) ||
+            actual.isWritable !== writable || actual.isSigner !== signer;
+        })) {
+      throw new Error("V4 wager instruction differs from the reviewed route.");
+    }
+    const tx = new Transaction({ feePayer: sponsor,
+      recentBlockhash: blockhash });
+    tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }));
+    tx.add(new TransactionInstruction({ programId: this.programId,
+      keys: keys.map((key) => ({ ...key })), data: Buffer.from(data) }));
+    tx.partialSign(this.signer);
+    if (tx.signatures.length !== 2 ||
+        !same(tx.signatures[0]!.publicKey, sponsor) ||
+        tx.signatures[0]!.signature !== null ||
+        !same(tx.signatures[1]!.publicKey, this.delegate) ||
+        !tx.verifySignatures(false)) {
+      throw new Error("V4 wager delegate signature is invalid.");
+    }
+    const serializedTransaction = Uint8Array.from(tx.serialize({
+      requireAllSignatures: false, verifySignatures: true }));
+    if (serializedTransaction.length > 1_232) {
+      throw new Error("V4 wager transaction is too large.");
+    }
+    return { kind: "source-only-v4-placement-candidate",
+      serializedTransaction,
+      transactionBase64: Buffer.from(serializedTransaction).toString("base64"),
+      owner: this.owner, delegate: this.delegate, sponsor, round, roundId,
+      playBet, escrow, stake, maxCashoutBps,
+      programDataSha256: review.reviewedProgramDataSha256,
+      idlSha256: review.reviewedIdlSha256,
+      lastValidBlockHeight: input.lastValidBlockHeight };
   }
 
   /** Sign only the exact domain-separated challenge for a locally verified

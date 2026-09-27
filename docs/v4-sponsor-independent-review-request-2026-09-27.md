@@ -69,7 +69,10 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-close-proof.test.ts` | `d659c6707b4c3bafdbc3b31c05f4cf734c25a490ae4d8d53cd7ebce974c061db` |
 | `apps/engine/test/referral-v4-cashout-quote.test.ts` | `a6685d75e4dbd9c94af217b74a1299e395dbeef9c09816fa3aeea1d435d02915` |
 | `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `102a2f9b0926c627caa8abb766a59efeb62237fb1ba4405d02f33a849950ea76` |
-| `apps/web/src/lib/play-session.ts` | `2d124a12d806c1371826c820b118f581be09f83d89a3639876c9c53a7b104a1d` |
+| `apps/web/src/lib/play-session.ts` | `286851fa5055a35683cedeb7a11801e328a07b8eac9fcff42a04331e11d4a583` |
+| `apps/web/src/lib/v4-placement-session.test.ts` | `d76b98000a1318a8707be0b70a130022259676348857e87701f3aa3bd6f35eea` |
+| `apps/web/src/lib/v4-placement-client.ts` | `0c6d50311e1b18b859fd2b4d2d02fbcb303ebc4646eead13e08edfedf239ae47` |
+| `apps/web/src/lib/v4-placement-client.test.ts` | `dfd8e54ec3b370c85f753bfad4d20125cd16c0ca7fc6d21f05a16c6d90d93dab` |
 | `apps/web/src/lib/play-session.test.ts` | `3ded77fa3b3fd78356abcce6dc0177e33e8eda11c1c4ab98f77fccb8b0a34c88` |
 | `apps/web/src/lib/v4-cashout-ticket-client.ts` | `65444fb31d6a207a8a614611e5d5236c39b9458bd8f04bcc578e71d1c05674ac` |
 | `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `cc1ac750815a474daddecb5755240a3ecc15e82ad1137d7a6a85038976991bb4` |
@@ -177,7 +180,9 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
    delegate-signed bytes are rejected before sponsor work. Check that an
    ambiguous send remains journaled, that the read-only placement status does
    not represent a chain receipt, and that the optional gateway is absent
-   from the live V2 entry point.
+   from the live V2 entry point. Check that the browser session signer refuses
+   altered account metas, stake, cap, route, IDL, and betting cutoff, and that
+   the browser's one-shot client does not retry after an ambiguous response.
 
 ## Local evidence and remaining gates
 
