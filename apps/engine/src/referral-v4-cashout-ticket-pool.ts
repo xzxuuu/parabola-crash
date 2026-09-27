@@ -32,7 +32,7 @@ export type V4CashoutAttemptStatus = Readonly<
       cashoutKey: string; signature: string | null }
 >;
 export type V4CashoutCapabilities = Readonly<{
-  version: 4; enabled: true; programId: string; genesisHash: string;
+  version: 4; enabled: boolean; programId: string; genesisHash: string;
   sponsor: string; programDataSha256: string; idlSha256: string;
 }>;
 

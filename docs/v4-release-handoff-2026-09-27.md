@@ -71,8 +71,12 @@ Archival RPC genesis and endpoint independence are checked at startup, while
 the source-only runtime now also requires both providers' first available
 blocks and finalized heads to pass the retention policy before creating its
 journal or gateways. This checks available lookback, not every intermediate
-block or future pruning. Continuous coverage remains an operational release
-gate.
+block or future pruning. It now refreshes that policy every 30 seconds and
+pauses **new placement** if the result is unhealthy, the journal is halted,
+or the last successful check is more than 60 seconds old. Placement
+capabilities report disabled while paused; existing cashout and close work
+can continue. Continuous block
+coverage and a monitored production archive remain release gates.
 The normal V2 entry point does not call this composition root.
 The [dependency audit](dependency-audit-2026-09-27.md) found no RustSec
 vulnerability advisory in the root lockfile, one informational unmaintained
@@ -278,8 +282,11 @@ latency drill yet.
   final snapshot test; the four focused runtime tests passed afterward.
 - Two more focused runtime tests reject a shallow archival endpoint before
   journal creation and redact an archival transport error containing a private
-  URL. The startup result exposes the sampled retention report to the trusted
-  caller; it is not live monitoring or an absence proof.
+  URL. The startup result exposes its sampled retention report to the trusted
+  caller; that snapshot is not an absence proof.
+- Focused retention refresh tests pause and resume new placement as a provider
+  window changes; ingress refuses admission before witness or sponsorship when
+  paused. Cashout and close paths are not gated by this placement policy.
 - Web tests passed 105/105, fairness tests passed 4/4, web and engine
   typechecks passed, and the optimized Next.js build completed with the
   live V2 IDL. The current staged V4 governance candidate still matches

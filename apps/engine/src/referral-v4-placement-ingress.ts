@@ -69,12 +69,14 @@ export class SourceOnlyV4PlacementIngress {
   private readonly policyHash: Uint8Array;
   private readonly worker: PlacementWorker;
   private readonly resolveWitness: V4PlacementResolver;
+  private readonly canAdmit: () => boolean;
   private readonly inflight = new Set<string>();
 
   constructor(input: {
     ledger: V4SponsorLedger; worker: PlacementWorker;
     pins: V4SponsorPlacementPins; campaignIdHash: Uint8Array;
     policyHash: Uint8Array; resolveWitness: V4PlacementResolver;
+    canAdmit: () => boolean;
   }) {
     const { ledger, pins, campaignIdHash, policyHash } = input;
     if (!ledger.journalPath ||
@@ -96,6 +98,7 @@ export class SourceOnlyV4PlacementIngress {
         policyHash.length !== 32 ||
         policyHash.every((byte) => byte === 0) ||
         typeof input.resolveWitness !== "function" ||
+        typeof input.canAdmit !== "function" ||
         typeof input.worker?.place !== "function") {
       throw new Error("V4 placement ingress configuration is invalid");
     }
@@ -114,10 +117,11 @@ export class SourceOnlyV4PlacementIngress {
     this.policyHash = Uint8Array.from(policyHash);
     this.worker = input.worker;
     this.resolveWitness = input.resolveWitness;
+    this.canAdmit = input.canAdmit;
   }
 
   capabilities(): V4CashoutCapabilities {
-    return Object.freeze({ version: 4, enabled: true,
+    return Object.freeze({ version: 4, enabled: this.canAdmit(),
       programId: this.pins.programId.toBase58(),
       genesisHash: this.pins.genesisHash,
       sponsor: this.sponsor.toBase58(),
@@ -194,6 +198,9 @@ export class SourceOnlyV4PlacementIngress {
     }
     this.inflight.add(intentKey);
     try {
+      if (!this.canAdmit()) {
+        throw new Error("V4 placement admission is paused by archival retention");
+      }
       const witness = await this.resolveWitness(owner, roundId);
       if (!(witness.referrer instanceof PublicKey) ||
           witness.referrer.equals(PublicKey.default) ||
@@ -221,6 +228,9 @@ export class SourceOnlyV4PlacementIngress {
         roundEndSlot: witness.roundEndSlot,
         seedCommitment: Uint8Array.from(witness.seedCommitment),
       });
+      if (!this.canAdmit()) {
+        throw new Error("V4 placement admission is paused by archival retention");
+      }
       // The worker inspects the exact delegate signature, independently quotes
       // both RPCs, journals the fee/rent, signs, then broadcasts saved bytes.
       const result = await this.worker.place(raw, {

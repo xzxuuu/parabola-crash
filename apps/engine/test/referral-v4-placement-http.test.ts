@@ -81,7 +81,8 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
       signature: "2".repeat(87) };
   } } as unknown as Pick<V4SponsorSerialWorker, "place">;
   const placement = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
-    campaignIdHash, policyHash, resolveWitness: async (key, roundId) => {
+    campaignIdHash, policyHash, canAdmit: () => true,
+    resolveWitness: async (key, roundId) => {
       assert.equal(key.toBase58(), owner.toBase58());
       assert.equal(roundId, 8n);
       return { referrer, epochIndex: 0n,

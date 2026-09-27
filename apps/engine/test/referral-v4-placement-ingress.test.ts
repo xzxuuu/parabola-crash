@@ -101,7 +101,8 @@ test("placement ingress derives server-owned campaign and chain witness", async 
         escrow, round, owner.toBase58()), signature: "2".repeat(87) };
     } } as unknown as Pick<V4SponsorSerialWorker, "place">;
     const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
-      campaignIdHash, policyHash, resolveWitness: async (key, roundId) => {
+      campaignIdHash, policyHash, canAdmit: () => true,
+      resolveWitness: async (key, roundId) => {
         assert.equal(key.toBase58(), owner.toBase58());
         assert.equal(roundId, 8n);
         return witness;
@@ -130,7 +131,8 @@ test("placement ingress reports in-flight submission and clears it after failure
       throw new Error("RPC submission unknown");
     } } as unknown as Pick<V4SponsorSerialWorker, "place">;
     const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
-      campaignIdHash, policyHash, resolveWitness: async () => witness });
+      campaignIdHash, policyHash, canAdmit: () => true,
+      resolveWitness: async () => witness });
     const send = ingress.submit(request);
     assert.deepEqual(ingress.status(request.owner, request.roundId),
       { kind: "processing" });
@@ -147,7 +149,8 @@ test("placement status uses the exact campaign and round journal key", () => {
   try {
     const worker = { place() {} } as unknown as Pick<V4SponsorSerialWorker, "place">;
     const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
-      campaignIdHash, policyHash, resolveWitness: async () => witness });
+      campaignIdHash, policyHash, canAdmit: () => true,
+      resolveWitness: async () => witness });
     const roundBytes = Buffer.alloc(8);
     roundBytes.writeBigUInt64LE(8n);
     const round = PublicKey.findProgramAddressSync([
@@ -177,7 +180,8 @@ test("placement ingress refuses a worker result for another intent", async () =>
       intentKey: "another-owner", signature: "2".repeat(87) }; } };
     const worker = workerImpl as unknown as Pick<V4SponsorSerialWorker, "place">;
     const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
-      campaignIdHash, policyHash, resolveWitness: async () => witness });
+      campaignIdHash, policyHash, canAdmit: () => true,
+      resolveWitness: async () => witness });
     await assert.rejects(ingress.submit(request), /different intent/);
   } finally { cleanup(); }
 });
@@ -190,6 +194,7 @@ test("placement ingress rejects malformed requests and witnesses before sponsors
     const worker = workerImpl as unknown as Pick<V4SponsorSerialWorker, "place">;
     const make = (resolved = witness) => new SourceOnlyV4PlacementIngress({
       ledger, worker, pins, campaignIdHash, policyHash,
+      canAdmit: () => true,
       resolveWitness: async () => resolved,
     });
     const ingress = make();
@@ -219,10 +224,27 @@ test("placement ingress requires a matching persistent sponsor journal and IDL p
   try {
     const worker = { place() {} } as unknown as Pick<V4SponsorSerialWorker, "place">;
     const base = { ledger, worker, pins, campaignIdHash, policyHash,
+      canAdmit: () => true,
       resolveWitness: async () => witness };
     assert.throws(() => new SourceOnlyV4PlacementIngress({ ...base,
       pins: { ...pins, idlSha256: "f".repeat(64) } }), /configuration/);
     assert.throws(() => new SourceOnlyV4PlacementIngress({ ...base,
       campaignIdHash: hash("unfunded campaign") }), /budget/);
+  } finally { cleanup(); }
+});
+
+test("placement ingress stops before chain witness when archival admission is paused", async () => {
+  const { ledger, request, cleanup } = fixture();
+  try {
+    let calls = 0;
+    const worker = { place: async () => { calls++; throw new Error("unexpected send"); } } as Pick<V4SponsorSerialWorker, "place">;
+    const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
+      campaignIdHash, policyHash, canAdmit: () => false,
+      resolveWitness: async () => { calls++; return witness; } });
+    assert.equal(ingress.capabilities().enabled, false);
+    await assert.rejects(ingress.submit(request), /paused by archival retention/);
+    assert.equal(calls, 0);
+    assert.deepEqual(ingress.status(request.owner, request.roundId),
+      { kind: "none" });
   } finally { cleanup(); }
 });

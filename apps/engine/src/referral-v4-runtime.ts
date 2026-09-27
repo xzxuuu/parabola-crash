@@ -1,4 +1,5 @@
 import { PublicKey, type Connection } from "@solana/web3.js";
+import { performance } from "node:perf_hooks";
 import { DEVNET_GENESIS_HASH } from "./cluster.ts";
 import { assertIndependentReferralRpc } from "./referral-campaign-chain.ts";
 import { verifySourceOnlyV4DeploymentPair }
@@ -13,7 +14,7 @@ import type { V4CashoutReview } from "./referral-v4-cashout-quote.ts";
 import { V4SponsorLedger, type V4SponsorLedgerLimits }
   from "./referral-v4-sponsor-ledger.ts";
 import { evaluateV4SponsorRetention,
-  type V4SponsorRetentionResult }
+  readV4SponsorRetentionJournal, type V4SponsorRetentionResult }
   from "./referral-v4-sponsor-retention.ts";
 import { verifyLocalV4SponsorKey }
   from "./referral-v4-sponsor-local-signer.ts";
@@ -41,6 +42,8 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   placement: SourceOnlyV4PlacementIngress;
   cashout: SourceOnlyV4CashoutTicketPool;
   retentionAtStartup: V4SponsorRetentionResult;
+  admissionOpen(): boolean;
+  refreshRetention(): Promise<V4SponsorRetentionResult>;
   close(): void;
 }>> {
   // Pin caller-owned objects before the first await. An async RPC read must
@@ -125,14 +128,55 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
         providers[0].sendRawTransaction(Buffer.from(bytes), options) });
     const witness = createSourceOnlyV4PlacementWitnessResolver({
       rpc: providers[0], campaignIdHash, policyHash });
+    let retentionHealthy = true;
+    let lastRetentionCheckMs = performance.now();
+    let closed = false;
+    let pendingRefresh: Promise<V4SponsorRetentionResult> | null = null;
+    const admissionOpen = () => !closed && ledger.haltReason() === null &&
+      retentionHealthy &&
+      performance.now() - lastRetentionCheckMs <= 60_000;
+    const refreshRetention = (): Promise<V4SponsorRetentionResult> => {
+      if (closed) throw new Error("V4 runtime is closed");
+      if (pendingRefresh) return pendingRefresh;
+      const run = async () => {
+        try {
+          const floors = readV4SponsorRetentionJournal(ledger.db,
+            deployment.genesisHash, deployment.programId);
+          const [currentHeads, currentFirst] = await Promise.all([
+            Promise.all(archival.map((rpc) => rpc.getSlot("finalized"))),
+            Promise.all(archival.map((rpc) => rpc.getFirstAvailableBlock())),
+          ]) as [[number, number], [number, number]];
+          const report = evaluateV4SponsorRetention({
+            finalizedHeads: currentHeads,
+            firstAvailableBlocks: currentFirst,
+            ...floors, warningMarginSlots: 50_000,
+          });
+          retentionHealthy = report.status === "healthy";
+          lastRetentionCheckMs = performance.now();
+          return report;
+        } catch {
+          retentionHealthy = false;
+          throw new Error("V4 runtime archival retention evidence is unavailable");
+        }
+      };
+      pendingRefresh = run().finally(() => { pendingRefresh = null; });
+      return pendingRefresh;
+    };
     const placement = new SourceOnlyV4PlacementIngress({ ledger, worker,
-      pins, campaignIdHash, policyHash, resolveWitness: witness });
+      pins, campaignIdHash, policyHash, resolveWitness: witness,
+      canAdmit: admissionOpen });
     const cashout = new SourceOnlyV4CashoutTicketPool(ledger, worker,
       pins, cashoutReview);
-    return Object.freeze({ placement, cashout, retentionAtStartup, close: () => {
-      lock!.close();
-      ledger.close();
-    } });
+    const timer = setInterval(() => { void refreshRetention().catch(() => {}); },
+      30_000);
+    timer.unref();
+    return Object.freeze({ placement, cashout, retentionAtStartup,
+      admissionOpen, refreshRetention, close: () => {
+        lock!.close();
+        clearInterval(timer);
+        closed = true;
+        ledger.close();
+      } });
   } catch (error) {
     try { lock?.close(); } finally { ledger.close(); }
     throw error;

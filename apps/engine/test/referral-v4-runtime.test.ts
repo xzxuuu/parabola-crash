@@ -165,3 +165,26 @@ test("source-only V4 runtime redacts archival transport errors", async () => {
     assert.equal(existsSync(f.input.journalPath), false);
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
+
+test("source-only V4 runtime pauses and resumes new admission as retention changes", async () => {
+  const f = fixture();
+  try {
+    let first = 100_000;
+    (f.input.archivalProviders[1] as unknown as {
+      getFirstAvailableBlock: () => Promise<number>;
+    }).getFirstAvailableBlock = async () => first;
+    const runtime = await createSourceOnlyV4SponsorRuntime(f.input);
+    try {
+      assert.equal(runtime.admissionOpen(), true);
+      first = 499_000;
+      assert.equal((await runtime.refreshRetention()).status, "blocked");
+      assert.equal(runtime.admissionOpen(), false);
+      assert.equal(runtime.placement.capabilities().enabled, false);
+      first = 100_000;
+      assert.equal((await runtime.refreshRetention()).status, "healthy");
+      assert.equal(runtime.admissionOpen(), true);
+      assert.equal(runtime.placement.capabilities().enabled, true);
+    } finally { runtime.close(); }
+    assert.equal(runtime.admissionOpen(), false);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
