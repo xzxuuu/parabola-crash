@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import * as anchor from '@coral-xyz/anchor';
-import { ComputeBudgetProgram, Keypair, LAMPORTS_PER_SOL, PublicKey,
+import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey,
   SYSVAR_SLOT_HASHES_PUBKEY, SystemProgram, Transaction } from '@solana/web3.js';
+import { SourceOnlyMixedV4SettlementExecutor } from
+  '../apps/engine/src/mixed-v4-settlement-executor.ts';
 import { SourceOnlyMixedV4SettlementGateway } from
   '../apps/engine/src/mixed-v4-settlement.ts';
+import { EngineStore } from '../apps/engine/src/store.ts';
 
 const idl = JSON.parse(readFileSync(process.env.CONTRACT_TEST_IDL_PATH ??
   new URL('../target/idl/crash_bankroll.json', import.meta.url)));
@@ -473,12 +478,61 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
         assert.ok(kinds.has('wallet') && kinds.has('play') &&
           kinds.has('referral-v4') && kinds.has('referral-play-v4'));
         assert.ok(remaining.every((bet) => bet.expectedPayoutLamports === 0n));
-        await provider.sendAndConfirm(new Transaction().add(
-          ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }),
-          ...remaining.map((bet) => bet.instruction)));
+        const auditUrl = new URL(connection.rpcEndpoint);
+        auditUrl.hostname = auditUrl.hostname === '127.0.0.1'
+          ? 'localhost' : '127.0.0.1';
+        const receiptRpcs = [connection,
+          new Connection(auditUrl.toString(), 'finalized')];
+        const directory = mkdtempSync(join(tmpdir(), 'parabola-v4-mixed-journal-'));
+        const journalPath = join(directory, 'settlement.sqlite');
+        const journalKey = randomBytes(32);
+        const leaseHolder = randomBytes(16).toString('hex');
+        const executor = (store) => new SourceOnlyMixedV4SettlementExecutor({
+          planner: mixedGateway, store, operator,
+          assertLease: () => store.ownsLease('operator', leaseHolder),
+          receiptRpcs,
+        });
+        try {
+          const firstStore = new EngineStore(journalPath, journalKey);
+          let first;
+          try {
+            firstStore.acquireLease('operator', leaseHolder, 30_000);
+            first = await executor(firstStore).runOnce(String(roundId));
+            assert.ok(['submitted', 'submission_unknown'].includes(first.kind));
+            const pending = firstStore.db.prepare(`SELECT signature,status,action
+              FROM mixed_v4_settlement_attempts`).get();
+            assert.equal(pending.signature, first.signature);
+            assert.equal(pending.status, 'pending');
+            assert.equal(pending.action, 'settle');
+          } finally {
+            firstStore.releaseLease('operator', leaseHolder);
+            firstStore.close();
+          }
+          const secondStore = new EngineStore(journalPath, journalKey);
+          try {
+            secondStore.acquireLease('operator', leaseHolder, 30_000);
+            const restarted = executor(secondStore);
+            let receipt;
+            for (let attempt = 0; attempt < 40; attempt += 1) {
+              secondStore.renewLease('operator', leaseHolder, 30_000);
+              receipt = await restarted.runOnce(String(roundId));
+              if (receipt.kind === 'finalized_success') break;
+              assert.ok(['pending', 'submitted', 'submission_unknown']
+                .includes(receipt.kind));
+              assert.equal(receipt.signature, first.signature);
+              await delay(500);
+            }
+            assert.equal(receipt?.kind, 'finalized_success');
+            assert.equal(receipt.signature, first.signature,
+              'restart must reconcile the same signed settlement attempt');
+          } finally {
+            secondStore.releaseLease('operator', leaseHolder);
+            secondStore.close();
+          }
+        } finally { rmSync(directory, { recursive: true, force: true }); }
         assert.equal((await program.account.round.fetch(current.round))
           .outstandingBets.toString(), '0',
-        'one checked mixed batch must settle all four bet generations');
+        'the durable mixed sender must settle all four bet generations');
       }
       assert.equal((await program.account.referralEscrowV4.fetch(escrow)).pendingBets.toNumber(), 0);
     }

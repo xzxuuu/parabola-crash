@@ -164,8 +164,16 @@ The source-only mixed settlement sender durably records one signed batch
 before broadcast and reuses its exact bytes after an ambiguous send and
 SQLite restart. Its focused test covered all four bet generations, finalized
 reconciliation, expired-unknown halt, and wrong-signature halt. It is not
-imported by the live V2 controller, and archival resolution of an expired
-unknown settlement has not been implemented.
+imported by the live V2 controller. Checked archival resolution of an expired
+unknown settlement exists in source and fixture tests, but has not been
+drilled against a deployed V4 program.
+The localnet V4 Play contract test now creates real accounts across all four
+bet generations, runs the mixed planner, and broadcasts its four-instruction
+batch through the durable sender. The test reopens the journal and reconciles
+the same finalized signature before checking that no bets remain. Its two
+receipt URLs reach one local validator, so this checks the end-to-end account
+and journal path without proving independent Devnet receipts or an archive
+recovery drill.
 The retry also rechecks the operator lease after the asynchronous ProgramData
 read; a focused race test loses the lease during that read and confirms no
 broadcast until the lease is held again.

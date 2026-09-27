@@ -117,12 +117,15 @@ service, checked absence recovery, live route, or V4 latency drill yet.
   wallet, legacy Play Balance, direct V4 referral, and V4 referral Play Balance.
   The source-only mixed planner matched the on-chain Round count and its
   four-instruction batch limit. After one V4 Play settlement, its next four
-  prepared instructions were submitted together and settled all four remaining
-  generations in one transaction; Round.outstanding_bets became zero. The
-  same test prepared the checked V4 Play refund from a cancelled round before
-  executing it. This proves the planner's account and instruction ABI against
-  the localnet candidate, but not the durable operator sender or a Devnet V4
-  deployment. The extended test passed 1/1 in 126 seconds.
+  prepared instructions were submitted together by the journaled mixed V4
+  executor. It persisted the signed bytes before broadcast, reopened the
+  SQLite journal, and reconciled a finalized receipt for the same signature;
+  Round.outstanding_bets became zero. The same test prepared the checked V4
+  Play refund from a cancelled round before executing it. This proves the
+  planner, instruction ABI, and basic sender restart path against the localnet
+  candidate. Both receipt URLs reach the same local validator, so this does
+  not prove independent Devnet receipts, archival absence recovery, or a live
+  V4 engine cutover. The extended test passed 1/1 in 125 seconds.
 - `npm run test:engine`: 315/315 passed after checked cashout absence recovery
   and mandatory startup replay of placement, close, and cashout absence proofs.
   Startup also rejects orphaned transcript tables.
