@@ -132,6 +132,37 @@ test("asynchronous worker actions serialize and cannot release the process lock 
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("worker shutdown drains accepted actions and rejects new ones", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "v4-worker-drain-"));
+  try {
+    const journal = join(directory, "sponsor.sqlite");
+    journalAt(journal);
+    const worker = V4SponsorWorkerLock.acquire(journal);
+    const events: string[] = [];
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const firstStarted = new Promise<void>((resolve) => { started = resolve; });
+    const first = worker.runExclusive(journal, async () => {
+      events.push("first started");
+      started();
+      assert.throws(() => worker.drainAndClose(), /cannot drain from an active operation/);
+      await gate;
+      events.push("first finished");
+    });
+    await firstStarted;
+    const second = worker.runExclusive(journal, () => { events.push("second finished"); });
+    const shutdown = worker.drainAndClose();
+    assert.equal(worker.drainAndClose(), shutdown);
+    await assert.rejects(worker.runExclusive(journal, () => {}), /is draining/);
+    assert.throws(() => V4SponsorWorkerLock.acquire(journal), /already active/);
+    release();
+    await Promise.all([first, second, shutdown]);
+    assert.deepEqual(events, ["first started", "first finished", "second finished"]);
+    V4SponsorWorkerLock.acquire(journal).close();
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("worker detects a replaced lock file before another action", async () => {
   const directory = mkdtempSync(join(tmpdir(), "v4-worker-replace-"));
   try {

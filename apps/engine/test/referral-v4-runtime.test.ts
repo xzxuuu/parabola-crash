@@ -99,7 +99,8 @@ test("source-only V4 runtime assembles one journal and matched gateways after de
         /already active or lock is unavailable/);
     } finally { runtime.close(); }
     const reopened = await createSourceOnlyV4SponsorRuntime(f.input);
-    reopened.close();
+    await reopened.shutdown();
+    assert.equal(reopened.admissionOpen(), false);
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 

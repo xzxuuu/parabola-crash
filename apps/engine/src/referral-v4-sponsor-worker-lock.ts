@@ -22,6 +22,8 @@ export class V4SponsorWorkerLock {
   private readonly journalIdentity: Readonly<{ dev: number; ino: number }>;
   private readonly lockIdentity: Readonly<{ dev: number; ino: number }>;
   private closed = false;
+  private draining = false;
+  private drainPromise: Promise<void> | null = null;
   private pendingOperations = 0;
   private tail: Promise<void> = Promise.resolve();
 
@@ -123,6 +125,9 @@ export class V4SponsorWorkerLock {
   async runExclusive<T>(journalPath: string,
     action: () => Promise<T> | T): Promise<T> {
     this.assertHeld(journalPath);
+    if (this.draining) {
+      throw new Error("V4 sponsor worker is draining");
+    }
     const current = V4SponsorWorkerLock.operationContext.getStore();
     if (current?.lock === this && current.active) {
       throw new Error("V4 sponsor worker cannot nest an exclusive operation");
@@ -158,6 +163,19 @@ export class V4SponsorWorkerLock {
       try { this.db.close(); }
       finally { V4SponsorWorkerLock.active.delete(this); }
     }
+  }
+
+  /** Reject new actions, finish every already accepted queue entry, then
+   * release the process lock. A shutdown must not cut off a signed-byte send. */
+  drainAndClose(): Promise<void> {
+    if (this.drainPromise) return this.drainPromise;
+    const current = V4SponsorWorkerLock.operationContext.getStore();
+    if (current?.lock === this && current.active) {
+      throw new Error("V4 sponsor worker cannot drain from an active operation");
+    }
+    this.draining = true;
+    this.drainPromise = this.tail.then(() => { this.close(); });
+    return this.drainPromise;
   }
 }
 

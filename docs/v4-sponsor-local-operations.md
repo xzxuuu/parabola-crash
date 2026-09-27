@@ -26,7 +26,12 @@ are safe.
 The lock now also queues up to 32 asynchronous actions in one process and
 refuses to close while an action is active or waiting. Each action rechecks
 the journal and lock file identities before it starts; an accidentally
-replaced file fails the check. The source-only `V4SponsorSerialWorker` holds
+replaced file fails the check. The lock also offers `drainAndClose()` for
+graceful shutdown: it rejects new
+actions, waits for already accepted queue entries, then releases the SQLite
+lock. The source-only runtime's `shutdown()` stops new admission before using
+that path. A forced process death still relies on restart reconciliation.
+The source-only `V4SponsorSerialWorker` holds
 one queue entry across placement quote, signing, persistence, and send, or
 across a close or checked absence scan. Its transport checks ownership again
 immediately before broadcast. A focused test exercised a placement send and

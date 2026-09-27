@@ -47,6 +47,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   admissionOpen(): boolean;
   refreshRetention(): Promise<V4SponsorRetentionResult>;
   close(): void;
+  shutdown(): Promise<void>;
 }>> {
   // Pin caller-owned objects before the first await. An async RPC read must
   // not certify one IDL/provider pair and instantiate gateways with another.
@@ -195,11 +196,18 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     const timer = setInterval(() => { void refreshRetention().catch(() => {}); },
       30_000);
     timer.unref();
+    const stopAdmission = () => {
+      closed = true;
+      clearInterval(timer);
+    };
     return Object.freeze({ placement, cashout, retentionAtStartup,
       admissionOpen, refreshRetention, close: () => {
+        stopAdmission();
         lock!.close();
-        clearInterval(timer);
-        closed = true;
+        ledger.close();
+      }, shutdown: async () => {
+        stopAdmission();
+        await lock!.drainAndClose();
         ledger.close();
       } });
   } catch (error) {

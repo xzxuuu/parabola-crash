@@ -65,6 +65,8 @@ The source-only [V4 runtime composition root](../apps/engine/src/referral-v4-run
 now opens one persistent sponsor journal and exclusive worker lock only after
 that deployment preflight. It checks the sponsor key under the lock and gives
 placement and cashout gateways the same worker, pins, and budget journal.
+Its shutdown path now stops admission and drains accepted sponsor operations
+before closing the journal; immediate close still rejects active work.
 Caller-owned IDL bytes, provider references, and campaign policy are copied
 before asynchronous reads so the gateways use the reviewed snapshot.
 Archival RPC genesis and endpoint independence are checked at startup, while
