@@ -2,9 +2,17 @@ import { multiplierAtSlot, verifyRoundProof } from "../../../packages/fairness/s
 import type { ApiState, EngineSnapshot, PublicRound, VaultSnapshot } from "./api.ts";
 import { publicRound } from "./api.ts";
 import type { ChainBet, ChainGateway, ChainRound, ChainVault } from "./chain.ts";
+import type { MixedV4SettlementResult } from "./mixed-v4-settlement-executor.ts";
 import type { EngineStore, RoundRecord } from "./store.ts";
 
 type Broadcast = (type: "round" | "tick" | "reveal" | "status", data: unknown) => void;
+
+/** Optional reviewed V4 runtime boundary. The live V2 entry point does not
+ * instantiate this path until the complete V4 cutover is approved. */
+export interface MixedV4SettlementRuntime {
+  assertUnopenedRoundScans(roundId: string, minContextSlot: string): Promise<void>;
+  runOnce(roundId: string, minContextSlot?: string): Promise<MixedV4SettlementResult>;
+}
 
 export interface EngineSettings {
   leadSlots: number;
@@ -83,6 +91,7 @@ export class EngineController implements ApiState {
   private readonly store: EngineStore;
   private readonly gateway: ChainGateway;
   private readonly settings: EngineSettings;
+  private readonly mixedSettlement: MixedV4SettlementRuntime | null;
   private currentSlot: string | null = null;
   private status: "ok" | "degraded" = "degraded";
   private lastError: string | undefined = "Awaiting first confirmed RPC read";
@@ -116,10 +125,12 @@ export class EngineController implements ApiState {
     store: EngineStore,
     gateway: ChainGateway,
     settings: EngineSettings = DEFAULT_SETTINGS,
+    mixedSettlement: MixedV4SettlementRuntime | null = null,
   ) {
     this.store = store;
     this.gateway = gateway;
     this.settings = settings;
+    this.mixedSettlement = mixedSettlement;
     if (settings.leadSlots < 10 || settings.leadSlots > 140 || settings.durationSlots < 10 || settings.durationSlots > 300 || settings.pollMs < 100 || settings.interRoundPauseMs < 0 ||
         !Number.isSafeInteger(settings.maxRoundOpensPer24h) || settings.maxRoundOpensPer24h < 1 || settings.maxRoundOpensPer24h > 100_000 ||
         !Number.isSafeInteger(settings.emptyRoundPauseMs) || settings.emptyRoundPauseMs < 0 || settings.emptyRoundPauseMs > 86_400_000 ||
@@ -283,6 +294,32 @@ export class EngineController implements ApiState {
       if (!onChain || onChain.status !== requiredStatus) throw new Error(`closed round ${round.id} differs from on-chain state`);
       this.settlementBacklogBets = onChain.outstandingBets;
       this.settlementRoundId = round.id;
+      if (this.mixedSettlement) {
+        // Reconcile a persisted signed attempt even when a confirmed Round
+        // already reports zero. Never bypass its paired finalized receipt.
+        this.assertLease();
+        const result = await this.mixedSettlement.runOnce(round.id, onChain.contextSlot);
+        if (result.roundId !== round.id) throw new Error("mixed settlement returned another round");
+        if (result.kind === "finalized_failure") {
+          throw new Error(`mixed V4 settlement finalized failure: ${result.signature}`);
+        }
+        if (result.kind === "empty") {
+          const latest = await this.gateway.readRound(round.id);
+          if (!latest || latest.status !== requiredStatus) {
+            throw new Error(`closed round ${round.id} changed during mixed settlement`);
+          }
+          this.settlementBacklogBets = latest.outstandingBets;
+          if (latest.outstandingBets === "0") {
+            this.store.markSettlementComplete(round.id);
+            this.settlementBacklogBets = "0";
+            this.settlementRoundId = null;
+          }
+        }
+        this.settlementQueue = null;
+        this.settlementError = null;
+        processedBatch = result.kind === "finalized_success";
+        return;
+      }
       if (onChain.outstandingBets === "0") {
         this.settlementQueue = null;
         this.store.markSettlementComplete(round.id);
@@ -343,9 +380,13 @@ export class EngineController implements ApiState {
     try {
       // The next Round PDA has never been opened. This exercises both wallet
       // Bet and PlayBet filtered scans before accepting any player wagers.
-      const bets = await this.gateway.listUnsettledBets(roundId, 1, minContextSlot);
-      if (!Array.isArray(bets) || bets.length !== 0) {
-        throw new BetScanPreflightError("unexpected accounts for an unopened round");
+      if (this.mixedSettlement) {
+        await this.mixedSettlement.assertUnopenedRoundScans(roundId, minContextSlot);
+      } else {
+        const bets = await this.gateway.listUnsettledBets(roundId, 1, minContextSlot);
+        if (!Array.isArray(bets) || bets.length !== 0) {
+          throw new BetScanPreflightError("unexpected accounts for an unopened round");
+        }
       }
       this.betScanRetryRoundId = null;
       this.betScanRetryNotBefore = 0;

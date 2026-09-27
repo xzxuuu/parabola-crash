@@ -34,7 +34,10 @@ SQLite transaction. Startup replays that transcript before admitting work.
 The replay checks internal commitments; it cannot prove the providers'
 historical truth after their blocks are pruned.
 
-The source-only sender is not imported by the live V2 engine. Its mixed
+The controller has an optional V4 settlement runtime boundary that checks all
+four account scans before round opening and waits for this journal before
+marking a closed round settled. The live V2 entry point does not instantiate
+that boundary. Its mixed
 four-generation batch and journal restart path passed against a local validator
 running the V4 candidate, with two URLs to that one validator. Independent
 review, live operator lease integration, archival retention, and a Devnet V4

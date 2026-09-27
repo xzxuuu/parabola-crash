@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { crashPointBps } from "../../../packages/fairness/src/index.ts";
 import type { ChainBet, ChainGateway, ChainRound, ChainVault } from "../src/chain.ts";
-import { EngineController, DEFAULT_SETTINGS as PRODUCTION_SETTINGS } from "../src/controller.ts";
+import { EngineController, DEFAULT_SETTINGS as PRODUCTION_SETTINGS,
+  type MixedV4SettlementRuntime } from "../src/controller.ts";
 import { EngineStore } from "../src/store.ts";
 
 // Legacy timing tests exercise the state machine without waiting for the
@@ -116,6 +117,83 @@ class FakeChain implements ChainGateway {
   async settleBets(id: string, _bets?: ChainBet[]) { return this.settleBet(id); }
   async refundBets(id: string, _bets?: ChainBet[]) { return this.refundBet(id); }
 }
+
+test("V4 round opening requires the four-generation scan preflight", async () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  try {
+    const chain = new FakeChain(store.provisionChain(2).anchor);
+    const checked: Array<[string, string]> = [];
+    const mixed: MixedV4SettlementRuntime = {
+      async assertUnopenedRoundScans(id, minimum) {
+        checked.push([id, minimum]);
+        throw new Error("provider rejected PlayBetV4 scan");
+      },
+      async runOnce() { throw new Error("settlement should not start"); },
+    };
+    const controller = new EngineController(store, chain, DEFAULT_SETTINGS, mixed);
+    await controller.poll();
+    assert.deepEqual(checked, [["0", "100"]]);
+    assert.equal(chain.rounds.size, 0);
+    assert.equal(chain.scanCalls, 0, "the V2-only scanner must not stand in for V4 preflight");
+    assert.match(controller.snapshot().error ?? "", /settlement account scans are unavailable/);
+  } finally { store.close(); }
+});
+
+test("V4 settlement retains a zero-count round until its journal is reconciled", async () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  try {
+    const chain = new FakeChain(store.provisionChain(2).anchor);
+    const calls: Array<[string, string | undefined]> = [];
+    const results: Array<Awaited<ReturnType<MixedV4SettlementRuntime["runOnce"]>>> = [
+      { kind: "pending", roundId: "0", signature: "pending-signature" },
+      { kind: "finalized_success", roundId: "0", signature: "pending-signature" },
+      { kind: "empty", roundId: "0" },
+    ];
+    const mixed: MixedV4SettlementRuntime = {
+      async assertUnopenedRoundScans() {},
+      async runOnce(id, minimum) {
+        calls.push([id, minimum]);
+        return results.shift() ?? { kind: "empty", roundId: id };
+      },
+    };
+    const controller = new EngineController(store, chain, DEFAULT_SETTINGS, mixed);
+    await controller.poll();
+    chain.slot = 252n;
+    await controller.poll();
+    assert.equal(store.getRound("0")?.phase, "revealed");
+    // Confirmed Round zero does not prove a persisted signature finalized.
+    assert.equal(chain.rounds.get("0")?.outstandingBets, "0");
+    await controller.pollSettlement();
+    assert.equal(store.getRound("0")?.settlementComplete, false);
+    await controller.pollSettlement();
+    assert.equal(store.getRound("0")?.settlementComplete, false);
+    await controller.pollSettlement();
+    assert.equal(store.getRound("0")?.settlementComplete, true);
+    assert.deepEqual(calls, [["0", "252"], ["0", "252"], ["0", "252"]]);
+    assert.equal(chain.scanCalls, 0, "the V2-only settlement path must remain unused");
+  } finally { store.close(); }
+});
+
+test("V4 finalized settlement failure does not advance the round", async () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  try {
+    const chain = new FakeChain(store.provisionChain(2).anchor);
+    const mixed: MixedV4SettlementRuntime = {
+      async assertUnopenedRoundScans() {},
+      async runOnce(id) { return { kind: "finalized_failure" as const,
+        roundId: id, signature: "failed-signature" }; },
+    };
+    const controller = new EngineController(store, chain, DEFAULT_SETTINGS, mixed);
+    await controller.poll();
+    chain.slot = 252n;
+    await controller.poll();
+    await controller.pollSettlement();
+    assert.equal(store.getRound("0")?.settlementComplete, false);
+    assert.equal(controller.snapshot().status, "degraded");
+    await controller.poll();
+    assert.equal(store.getRound("1"), null);
+  } finally { store.close(); }
+});
 
 test("idle rotation backs off RPC reads while a prepared round always bypasses the gate", async () => {
   const store = new EngineStore(":memory:", randomBytes(32));

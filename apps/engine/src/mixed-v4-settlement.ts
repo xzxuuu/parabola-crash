@@ -338,6 +338,24 @@ export class SourceOnlyMixedV4SettlementGateway {
     return rows;
   }
 
+  /** Exercise every account generation before opening an empty Round. A
+   * rejected filtered scan must stop round creation before players can bet. */
+  async assertUnopenedRoundScans(roundId: string, minContextSlot: string): Promise<void> {
+    await this.assertDeployment();
+    const minimum = slot(minContextSlot);
+    if (minimum === undefined) throw new Error("mixed settlement preflight needs a context slot");
+    const [wallet, play, directV4, playV4] = await Promise.all([
+      this.scanLegacy(roundId, "wallet", minimum),
+      this.scanLegacy(roundId, "play", minimum),
+      this.v4.scanUnsettled(roundId, MAX_ROUND_BETS, minContextSlot),
+      this.v4.scanUnsettledPlay(roundId, MAX_ROUND_BETS, minContextSlot),
+    ]);
+    if (wallet.length + play.length + directV4.length + playV4.length !== 0) {
+      throw new Error("mixed settlement preflight found accounts for an unopened round");
+    }
+    await this.assertDeployment();
+  }
+
   async scanRound(roundId: string, minContextSlot?: string): Promise<MixedSettlementScan> {
     await this.assertDeployment();
     const start = await this.readRound(roundId, slot(minContextSlot));

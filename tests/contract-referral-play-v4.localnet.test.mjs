@@ -310,6 +310,8 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
       connection, programId, { network: 'localnet', allowLocalnet: true,
         programDataSha256: sha(programDataInfo.data).toString('hex'),
         idlSha256: sha(idlBytes).toString('hex'), candidateIdlBytes: idlBytes });
+    await mixedGateway.assertUnopenedRoundScans('0',
+      String(await connection.getSlot('confirmed')));
 
     const openRound = async (id, duration = 80) => {
       if (id > 0) {

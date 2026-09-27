@@ -42,7 +42,9 @@ that the binary implements the IDL or is approved for deployment.
 | `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `fa4512f7d6b21a0ecd780c9985a0742ec19c55417a995bea0be1638c2052a5e7` |
 | `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
-| `apps/engine/src/mixed-v4-settlement.ts` | `3fb50126354d4f6c26e90c7ca5b3068e6944ff67d25af3b3db72e892b47550de` |
+| `apps/engine/src/controller.ts` | `1567c2da669145de406a4cabe2ea6cb9990af92acb5ed54df8c4640a5b27b4c5` |
+| `apps/engine/test/controller.test.ts` | `5ca6ae9c643f10e7b5c6a4dcaee4c4f41ae74c2741749a8ab9bb3a6085c76c81` |
+| `apps/engine/src/mixed-v4-settlement.ts` | `6036e489d1ffb6b1ae56261eca890a1af2be4120e7456a2e518b063914a90739` |
 | `apps/engine/src/mixed-v4-settlement-executor.ts` | `cbbb665b6f96b8e9f99c5126fd436eaa25ba9c186ed6448b44fdfd37b20fd366` |
 | `apps/engine/src/mixed-v4-settlement-receipt.ts` | `dc595691249cf01365ea385a4edfe9bcf0a85ce72b6811d51b8815711f2dea12` |
 | `apps/engine/src/mixed-v4-settlement-absence.ts` | `c6ffb9d6001c48e6804bfd33050b2e9e86d5d8f487d0d22043b48057b196e6e1` |
@@ -112,6 +114,10 @@ that the binary implements the IDL or is approved for deployment.
    failed transaction must not cause an automatic fee-spending retry, and
    clearing the halt must require the same paired finalized receipt, current
    ProgramData, and operator lease.
+   Review the optional controller boundary: all four filtered account scans
+   must succeed before a round opens; a confirmed zero outstanding count must
+   not mark settlement complete while a signed journal attempt is unresolved;
+   and a finalized failed attempt must block the next round.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet
@@ -128,9 +134,10 @@ that the binary implements the IDL or is approved for deployment.
 
 ## Local evidence and remaining gates
 
-The engine suite passed 316/316 after checked cashout absence recovery, the
+The engine suite passed 319/319 after checked cashout absence recovery, the
 mixed-settlement finalized-failure halt and acknowledgment test, and startup
-replay of all three absence transcripts. Startup rejects missing or
+replay of all three absence transcripts, including the three optional V4
+controller boundary tests. Startup rejects missing or
 orphaned transcript tables before sponsorship can resume. The
 cashout absence file passed 5/5, the cashout quote file passed 5/5, the
 close/cashout receipt file passed 17/17, and engine typecheck passed on this source
@@ -169,9 +176,14 @@ The source-only mixed settlement sender durably records one signed batch
 before broadcast and reuses its exact bytes after an ambiguous send and
 SQLite restart. Its focused test covered all four bet generations, finalized
 reconciliation, expired-unknown halt, and wrong-signature halt. It is not
-imported by the live V2 controller. Checked archival resolution of an expired
+instantiated by the live V2 entry point. Checked archival resolution of an expired
 unknown settlement exists in source and fixture tests, but has not been
-drilled against a deployed V4 program.
+drilled against a deployed V4 program. The controller accepts an optional mixed
+settlement runtime and calls it before completing a closed round, even when a
+confirmed Round reads zero outstanding bets. This is a source-only seam: the
+live V2 entry point passes no V4 runtime and still rejects V4 ProgramData.
+Focused controller tests cover unopened-round scan failure, pending-signature
+reconciliation, and a finalized failure that blocks the next round.
 The localnet V4 Play contract test now creates real accounts across all four
 bet generations, runs the mixed planner, and broadcasts its four-instruction
 batch through the durable sender. The test reopens the journal and reconciles

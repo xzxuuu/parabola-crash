@@ -65,7 +65,13 @@ signature absent from a saved pre-signing floor through blockhash expiry.
   A mismatched transport signature, stale status, or damaged journal also halts.
   The journal identity
   binds program, operator, network, ProgramData, and IDL pins. This sender is
-  not imported by the live controller; it has no production operator wiring yet.
+  available through an optional controller seam, but not instantiated by the
+  live V2 entry point; it has no production operator wiring yet. The seam
+  preflights all four filtered account scans before round opening and runs the
+  durable sender before declaring a closed Round fully settled, even when a
+  confirmed read already reports zero outstanding bets. A finalized failed
+  attempt keeps the next round closed. Focused controller tests exercise these
+  gates, and the localnet V4 Play test exercises the unopened scan preflight.
 Journal replay also binds each saved terminal instruction to its recorded
 round PDA and settle/refund action.
 The sender now persists the exact finalized receipt digest, slot, and fee.
