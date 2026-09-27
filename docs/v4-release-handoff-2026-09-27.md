@@ -104,6 +104,15 @@ service, checked absence recovery, live route, or V4 latency drill yet.
 
 ## Evidence produced locally
 
+- A fresh Anchor 0.32.1 localnet build produced the 1,300,104-byte fixture ELF
+  with SHA-256 `04d795fe6ccc13ea40fc87e858fedeff9c5d9e8d86249efbda677d7ff43c6bd8`.
+  The contract harness now waits until the upgradeable Program and ProgramData
+  are finalized and the deployed bytes match that exact ELF before submitting
+  an instruction. Before this barrier, two immediate V4 test runs failed at
+  initialization with `Program is not deployed`; after it, both the V4 Play
+  Balance test (1/1, 138 seconds) and direct V4 referral test (1/1, 24 seconds)
+  passed with eight ticks per local slot. These are localnet contract checks,
+  not a deployed Devnet V4 smoke test.
 - `npm run test:engine`: 315/315 passed after checked cashout absence recovery
   and mandatory startup replay of placement, close, and cashout absence proofs.
   Startup also rejects orphaned transcript tables.

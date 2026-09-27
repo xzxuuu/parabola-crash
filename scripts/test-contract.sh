@@ -132,6 +132,46 @@ wait_for_validator() {
 }
 wait_for_validator
 
+# An RPC slot can appear before the upgradeable genesis program is usable by
+# transaction simulation. Check the finalized Program and ProgramData bytes,
+# including the exact ELF under test, before submitting the first instruction.
+node --input-type=module - "$rpc_url" "$expected_program_id" \
+  "$PWD/target/deploy/crash_bankroll.so" <<'NODE'
+import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Connection, PublicKey } from '@solana/web3.js';
+
+const [, , rpcUrl, programIdText, elfPath] = process.argv;
+const connection = new Connection(rpcUrl, 'finalized');
+const programId = new PublicKey(programIdText);
+const loader = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
+const programDataAddress = PublicKey.findProgramAddressSync(
+  [programId.toBuffer()], loader)[0];
+const elf = readFileSync(elfPath);
+const deadline = Date.now() + 45_000;
+while (Date.now() < deadline) {
+  try {
+    const [slot, accounts] = await Promise.all([
+      connection.getSlot('finalized'),
+      connection.getMultipleAccountsInfo([programId, programDataAddress], 'finalized'),
+    ]);
+    const [program, data] = accounts;
+    if (slot >= 16 && program?.executable && program.owner.equals(loader) &&
+        program.data.length === 36 && program.data.readUInt32LE(0) === 2 &&
+        program.data.subarray(4, 36).equals(programDataAddress.toBuffer()) &&
+        data && !data.executable && data.owner.equals(loader) &&
+        data.data.length >= 45 + elf.length && data.data.readUInt32LE(0) === 3 &&
+        data.data.subarray(45, 45 + elf.length).equals(elf) &&
+        data.data.subarray(45 + elf.length).every((byte) => byte === 0)) {
+      console.log(`Finalized localnet program and ${elf.length}-byte ELF ready at slot ${slot}`);
+      process.exit(0);
+    }
+  } catch { /* The validator may still be initializing. */ }
+  await delay(250);
+}
+throw new Error('local validator did not finalize the exact upgradeable test program');
+NODE
+
 contract_test_file="${CONTRACT_TEST_FILE:-tests/contract.localnet.test.mjs}"
 warp_rent_test="${CONTRACT_TEST_WARP_RENT:-0}"
 litesvm_rent_test="${CONTRACT_TEST_LITESVM_RENT:-0}"
