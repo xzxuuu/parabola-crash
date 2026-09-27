@@ -19,6 +19,10 @@ The exact ELF, Devnet/localnet IDLs, and source-hash manifest are now in the
 private repository's [V4 review bundle](../review-candidates/v4-devnet-2026-09-27/README.md).
 CI verifies the artifact hashes, source hashes, and sole IDL root-address
 substitution. The bundle deliberately excludes the Devnet program keypair.
+The [archival-provider evidence review](v4-archival-provider-evidence-2026-09-27.md)
+records the gap between current RPC samples and a written Devnet retention
+commitment; reviewers should not infer continuous coverage from a recent
+header match.
 
 ## Source pins for recovery, settlement, and local backup review
 

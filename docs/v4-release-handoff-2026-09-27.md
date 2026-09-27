@@ -389,6 +389,9 @@ and LiteSVM contract evidence and exact candidate hashes are in
    retention and disagreement during operation with the source-only retention
    monitor and an actual journal. A one-time sample is insufficient; the CLI
    does not yet have scheduling, alert routing, or an archive response plan.
+   The [public provider evidence review](v4-archival-provider-evidence-2026-09-27.md)
+   found no Devnet-specific written promise for gap-free full-block retention;
+   Alchemy's Account Archive is a separate historical account-state product.
 2. **Independent security review:** review the contract candidate against its
    exact ELF/IDL hashes and the source-only placement, journal, absence,
    sender, close-fee, and recovery boundaries. In particular, review whether

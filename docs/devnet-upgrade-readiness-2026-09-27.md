@@ -468,6 +468,19 @@ to 503617335. These two samples do not prove continuous archival coverage.
   controller, treasury policy, and migration for the existing fixed Devnet
   vault admin remain open. See the [custody migration note](v4-custody-migration.md).
 
+## Fresh read-only quote at finalized slot 504929073
+
+The pinned staged V4 ELF and Devnet IDL again matched their exact review
+hashes. The live program remained V2. The admin held **8.473789480 Devnet
+SOL**, while the temporary buffer, extension, and fee requirement was
+**9.725385720 Devnet SOL**, leaving a **1.251596240 SOL shortfall**. The vault
+had no active round or unsettled exposure but was unpaused, so `budgetReady`
+and `quiescent` were both false. No transaction or state change was made.
+The distinct archival providers agreed on a recent finalized header at slot
+504927108 and reported a 1,294,958-slot common lookback. The
+[provider evidence review](v4-archival-provider-evidence-2026-09-27.md)
+explains why this does not establish a Devnet retention commitment.
+
 The planned upgrade order is: review exact source and generated IDL; back up
 V2 ELF, IDL, keys, engine environment, and database together; pause and drain;
 verify finalized zero exposure; stop the engine; upload the fresh buffer and
