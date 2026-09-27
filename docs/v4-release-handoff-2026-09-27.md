@@ -446,6 +446,13 @@ and LiteSVM contract evidence and exact candidate hashes are in
    A source-only paired deployment preflight now checks both providers' exact
    finalized candidate code and IDL before the source-only runtime assembles
    one sponsor journal, worker lock, placement gateway, and cashout gateway.
+   The [source-only cutover assembly](../apps/engine/src/v4-cutover-runtime.ts)
+   now joins that sponsor runtime to the checked mixed settlement planner and
+   durable operator sender. It requires a held operator lease, distinct
+   operator and sponsor signers, the same ProgramData and IDL identity on
+   settlement and both sponsor gateways, and drains the sponsor worker if
+   assembly fails. Its focused tests cover assembly, signer mismatch, and
+   lease loss. It does not start an HTTP server or attach to the live process.
    The live V2 entry point does not instantiate this runtime or expose V4
    paid routes; independent review and a deployed Devnet drill remain.
    Build/review a final Devnet-key ELF and matching

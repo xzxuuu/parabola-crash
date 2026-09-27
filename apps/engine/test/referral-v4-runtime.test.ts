@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,9 @@ import { type AccountInfo, type Connection, Keypair, PublicKey }
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { createSourceOnlyV4SponsorRuntime }
   from "../src/referral-v4-runtime.ts";
+import { EngineStore } from "../src/store.ts";
+import { createSourceOnlyV4CutoverRuntime }
+  from "../src/v4-cutover-runtime.ts";
 
 const bundle = new URL("../../../review-candidates/v4-devnet-2026-09-27/",
   import.meta.url);
@@ -237,4 +240,72 @@ test("source-only V4 runtime pauses and resumes new admission as retention chang
     } finally { runtime.close(); }
     assert.equal(runtime.admissionOpen(), false);
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("V4 cutover assembles matched settlement and sponsor under one operator lease", async () => {
+  const f = fixture();
+  const store = new EngineStore(":memory:", randomBytes(32));
+  const operator = Keypair.generate();
+  try {
+    const runtime = await createSourceOnlyV4CutoverRuntime({
+      ...f.input, store, operator,
+      expectedOperatorAddress: operator.publicKey.toBase58(),
+      assertLease: () => true,
+    });
+    try {
+      assert.equal(runtime.admissionOpen(), true);
+      assert.equal(typeof runtime.settlement.runOnce, "function");
+      assert.deepEqual(runtime.placement.capabilities(),
+        runtime.cashout.capabilities());
+    } finally { await runtime.shutdown(); }
+    const reopened = await createSourceOnlyV4SponsorRuntime(f.input);
+    await reopened.shutdown();
+  } finally {
+    store.close();
+    rmSync(f.directory, { recursive: true, force: true });
+  }
+});
+
+test("V4 cutover rejects signer mismatch before creating a sponsor journal", async () => {
+  const f = fixture();
+  const store = new EngineStore(":memory:", randomBytes(32));
+  const operator = Keypair.generate();
+  try {
+    await assert.rejects(createSourceOnlyV4CutoverRuntime({
+      ...f.input, store, operator,
+      expectedOperatorAddress: f.input.sponsor,
+      assertLease: () => true,
+    }), /distinct verified signers/);
+    assert.equal(existsSync(f.input.journalPath), false);
+  } finally {
+    store.close();
+    rmSync(f.directory, { recursive: true, force: true });
+  }
+});
+
+test("V4 cutover drains and releases sponsor worker if operator lease is lost", async () => {
+  const f = fixture();
+  const store = new EngineStore(":memory:", randomBytes(32));
+  const operator = Keypair.generate();
+  let leaseHeld = true;
+  let reads = 0;
+  (f.input.archivalProviders[1] as unknown as {
+    getFirstAvailableBlock: () => Promise<number>;
+  }).getFirstAvailableBlock = async () => {
+    if (++reads === 2) leaseHeld = false;
+    return 100_000;
+  };
+  try {
+    await assert.rejects(createSourceOnlyV4CutoverRuntime({
+      ...f.input, store, operator,
+      expectedOperatorAddress: operator.publicKey.toBase58(),
+      assertLease: () => leaseHeld,
+    }), /operator lease was lost/);
+    assert.equal(reads, 2);
+    const recovered = await createSourceOnlyV4SponsorRuntime(f.input);
+    await recovered.shutdown();
+  } finally {
+    store.close();
+    rmSync(f.directory, { recursive: true, force: true });
+  }
 });
