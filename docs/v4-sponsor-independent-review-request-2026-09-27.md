@@ -46,6 +46,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `fa4512f7d6b21a0ecd780c9985a0742ec19c55417a995bea0be1638c2052a5e7` |
 | `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
+| `apps/engine/src/api.ts` | `8f45623687b2ad0656dd2b9ba7f844fd5d2702e3aeeb480d213a1cb70e298117` |
+| `apps/engine/test/api.test.ts` | `2a6554c745c8aae52d56acec4df3fdb0fc07424abc6293bb0f273025aecd0f67` |
 | `apps/engine/src/controller.ts` | `1567c2da669145de406a4cabe2ea6cb9990af92acb5ed54df8c4640a5b27b4c5` |
 | `apps/engine/test/controller.test.ts` | `5ca6ae9c643f10e7b5c6a4dcaee4c4f41ae74c2741749a8ab9bb3a6085c76c81` |
 | `apps/engine/src/mixed-v4-settlement.ts` | `b58e47344f463498d167b667695ec6209b6913c709c04cf020375a0285b1cc7b` |
@@ -58,12 +60,12 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-cashout-quote.ts` | `0f35cdecf3bb0997de6e2b02b0bf0b57fd889b65c45774e8701776691f0ff330` |
 | `apps/engine/src/referral-v4-cashout-ticket.ts` | `ed6b19cef6122e41c9a986d8c84101408f0806b3fd448ceedf628ddfbfc9d89d` |
 | `apps/engine/src/referral-v4-cashout-click-auth.ts` | `921174b9969e6761713d7f51503cd1b8a2cd682d79f26b813866d8d05476a21b` |
-| `apps/engine/src/referral-v4-cashout-ticket-pool.ts` | `c00b8760688cef74a5c6d19c9a6c89246abce06abe3b998c0287dfcdebb75c87` |
+| `apps/engine/src/referral-v4-cashout-ticket-pool.ts` | `0c5f0eadd6a475a881f3d3d787d282572abbfeeabc6ee3b508cc54bd4045f897` |
 | `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `be381b5df1e3967ccafec3bd63f8369bbe3ec6c8ca0752074a7103366235f94f` |
 | `apps/engine/src/referral-v4-cashout-proof.ts` | `acde1bc62f009436a061e210ad53325f8576a8bbffac1a60c001fb7a4692d3fc` |
 | `apps/engine/src/referral-v4-cashout-retry.ts` | `edf2a51c925ef43a6825a3dfe2a170dc685dd497c436043a36c78649f7b0ad16` |
 | `apps/engine/test/referral-v4-close-proof.test.ts` | `d659c6707b4c3bafdbc3b31c05f4cf734c25a490ae4d8d53cd7ebce974c061db` |
-| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `50b8afdc3f4ab1bf2bd13dd90a23d4652614193a00290e7163c3aa5040ebef1f` |
+| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `3739ba84860761e17f180697c76c71634583fe214b9a10630c9d01d6d542f482` |
 | `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `35eac2ff25c23c2956f26468fd59b39cf8faa8a4a824ea65a28a64017a058040` |
 | `apps/web/src/lib/play-session.ts` | `5b24e4b15f37791f57b463cd3533cf742dd16dc1543f14a3c48c27b9ff59fb22` |
 | `apps/web/src/lib/play-session.test.ts` | `e2166f2eef6264679fe744e8d0cd8833633af5908c361d5aea9508b3baabba85` |
@@ -271,9 +273,11 @@ The source-only ticket pool binds a quoted transaction to a finalized journal
 placement and issues a one-use, position-scoped challenge. The browser's
 in-memory session delegate signs that message locally at click time. The
 engine verifies the signature before removing the cached ticket and entering
-the sponsor worker. These modules are not wired to a live HTTP route; origin,
-rate, body-size, status, refresh scheduling, and shutdown behavior still need
-review as part of that adapter.
+the sponsor worker. The optional HTTP adapter enforces browser origin, request
+size, strict fields, and rate limits, and returns journal attempt status after
+an uncertain click. It is not injected by the live V2 startup. Review its
+status and error semantics, rate policy, refresh scheduling, and shutdown
+behavior before a live V4 route is enabled.
 A local certified quote fixture now exercises ticket claim, persistent fee
 reservation under the worker lock, owner-only sponsor key, and durable
 two-signature bytes in one operation. The backup snapshot count now includes

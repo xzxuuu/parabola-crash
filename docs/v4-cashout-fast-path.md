@@ -101,7 +101,11 @@ ticket later cannot revive an old snapshot.
 The source-only [cashout absence path](referral-v4-cashout-recovery.md) now
 retains the fee through a two-provider checked expiry scan and durably replays
 the proof before releasing it. There is still no scheduled ticket refresh
-service, live HTTP gateway, or UI cashout route. The source-only click path reads
+service or UI cashout route. A bounded, origin-scoped HTTP adapter is now in
+source, but the live V2 engine does not inject the V4 gateway, so its V4
+capability remains disabled. The adapter exposes read-only request status for
+timeout recovery; a recorded cashout request is not a settled payout. The
+source-only click path reads
 full ProgramData from both RPCs in the same processed-bank batch as the
 sponsor balance. Its latency has not been measured against live V4 RPCs, so a
 tight flight window may still be missed. Independent review must assess the

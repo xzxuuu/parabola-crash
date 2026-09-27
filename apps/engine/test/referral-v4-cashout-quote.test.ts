@@ -325,6 +325,7 @@ test("certified ticket reserves one fee and local signer durably saves both sign
             signature: "test-only" } as const;
         },
       }, f.pins, f.review);
+      assert.deepEqual(pool.status(placed.key), { kind: "none" });
       await assert.rejects(pool.offer("not-a-placement", 12n, f.raw),
         /finalized sponsored placement/);
       const oldClick = await pool.offer(placed.key, 12n, f.raw);
@@ -371,10 +372,12 @@ test("certified ticket reserves one fee and local signer durably saves both sign
       assert.equal(newer.playBet, f.bet.toBase58());
       const pendingClick = racingPool.click(placed.key, newer.nonce,
         clickSignature(newer.message));
+      assert.deepEqual(racingPool.status(placed.key), { kind: "processing" });
       await assert.rejects(racingPool.offer(placed.key, 12n, f.raw),
         /preparation is unavailable/);
       releaseClick();
       assert.equal((await pendingClick).kind, "submitted");
+      assert.deepEqual(racingPool.status(placed.key), { kind: "none" });
       const balanceRpc = (host: string, lamports = 1_900_000,
         wrongCode = false, slot = 553) => ({
         rpcEndpoint: `https://${host}/private-key`,
@@ -410,6 +413,7 @@ test("certified ticket reserves one fee and local signer durably saves both sign
       const bytes = signClaimedV4CashoutWithLocalKey(ledger, worker!,
         prepared, keyPath, { nowMs: 1_000_003,
           observedBlockHeight: 802n });
+      assert.equal(pool.status(placed.key).kind, "signed");
       await assert.rejects(pool.offer(placed.key, 12n, f.raw),
         /unresolved attempt/);
       const key = prepared.admission.key;

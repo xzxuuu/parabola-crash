@@ -127,8 +127,11 @@ requires an exact, single-use Ed25519 signature from the on-chain session
 delegate before the cached ticket enters the sponsor worker. The browser's
 [in-memory session key](../apps/web/src/lib/play-session.ts) signs only a
 challenge matching its local position, network, and ticket digest, without a
-wallet popup. Neither a live V4 HTTP route nor ticket refresh scheduling is
-wired yet; the V2 relay remains the active path.
+wallet popup. An optional HTTP adapter now parses bounded, origin-scoped
+ticket and click requests and exposes the journal attempt status after a
+timeout. The live V2 startup does not inject that gateway; its V4 capability
+is disabled. Browser ticket refresh, V4 transaction preparation, and a
+coordinated route rollout remain. The V2 relay remains the active path.
 The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
 unknown attempt through a checked two-provider archive scan and records a
 durable transcript before releasing its unused fee.

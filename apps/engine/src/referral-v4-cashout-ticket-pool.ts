@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { PublicKey, Transaction } from "@solana/web3.js";
+import { base58 } from "./referral-v4-sponsor-absence.ts";
 import type { V4CashoutReview } from "./referral-v4-cashout-quote.ts";
 import type { V4SponsorPlacementPins } from "./referral-v4-sponsor-gateway.ts";
 import type { V4SponsorLedger } from "./referral-v4-sponsor-ledger.ts";
@@ -24,6 +25,12 @@ export type V4PreparedCashout = V4CashoutClickChallenge & Readonly<{
   round: string; playBet: string; owner: string; delegate: string;
   signedTransactionSha256: string;
 }>;
+export type V4CashoutAttemptStatus = Readonly<
+  | { kind: "none" | "processing" }
+  | { kind: "reserved_unsigned" | "signed" | "finalized_success" |
+      "finalized_failure" | "proven_absent";
+      cashoutKey: string; signature: string | null }
+>;
 
 const MAX_ENTRIES = 4_096;
 const MAX_INFLIGHT_QUOTES = 32;
@@ -165,6 +172,34 @@ export class SourceOnlyV4CashoutTicketPool {
     this.inflightClicks.add(placementKey);
     try { return await this.worker.cashout(placementKey, entry.ticket); }
     finally { this.inflightClicks.delete(placementKey); }
+  }
+
+  /** A cashout request being finalized is not a paid win. The PlayBet and
+   * round settlement must still be checked on-chain by the client. */
+  status(placementKey: string): V4CashoutAttemptStatus {
+    if (typeof placementKey !== "string" || placementKey.length === 0 ||
+        placementKey.length > 512) {
+      throw new Error("V4 cashout placement key is invalid");
+    }
+    if (this.inflightClicks.has(placementKey)) {
+      return Object.freeze({ kind: "processing" });
+    }
+    const row = this.ledger.db.prepare(`SELECT cashout_key,status,signature_hex
+      FROM v4_sponsor_cashout_intents WHERE placement_key=?
+      ORDER BY attempt DESC LIMIT 1`).get(placementKey) as
+      { cashout_key: string; status: string; signature_hex: string | null } | undefined;
+    if (!row) return Object.freeze({ kind: "none" });
+    if (!["reserved_unsigned", "signed", "finalized_success",
+      "finalized_failure", "proven_absent"].includes(row.status) ||
+        (row.signature_hex !== null &&
+          !/^[0-9a-f]{128}$/.test(row.signature_hex))) {
+      throw new Error("V4 cashout journal status is inconsistent");
+    }
+    return Object.freeze({ kind: row.status as Exclude<
+      V4CashoutAttemptStatus["kind"], "none" | "processing">,
+      cashoutKey: row.cashout_key,
+      signature: row.signature_hex
+        ? base58(Buffer.from(row.signature_hex, "hex")) : null });
   }
 
   discard(placementKey: string): void { this.remove(placementKey); }

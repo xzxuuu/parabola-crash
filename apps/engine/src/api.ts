@@ -4,6 +4,10 @@ import { BankrollRpcRateLimitedError, type BankrollSnapshot } from "./bankroll.t
 import { ReferralError, type ReferralService } from "./referrals.ts";
 import type { ReferralCampaignService } from "./referral-campaign.ts";
 import { PlayRelayError, type PlayRelay, type PlayRelayCapabilities } from "./play-relay.ts";
+import type { V4PreparedCashout, V4CashoutAttemptStatus }
+  from "./referral-v4-cashout-ticket-pool.ts";
+import type { V4CashoutSendResult }
+  from "./referral-v4-cashout-retry.ts";
 import type { EngineStore, RoundRecord } from "./store.ts";
 
 export interface VaultSnapshot {
@@ -65,6 +69,24 @@ export interface BankrollMetricsSource {
   snapshot(): Promise<BankrollSnapshot>;
 }
 
+/** Inject only after the coordinated V4 deployment and release review. The
+ * normal V2 engine does not construct or pass this gateway. */
+export interface V4CashoutGateway {
+  offer(placementKey: string, roundId: bigint,
+    delegateSignedTransaction: Uint8Array): Promise<V4PreparedCashout>;
+  click(placementKey: string, nonce: string,
+    delegateSignatureBase64url: string): Promise<V4CashoutSendResult>;
+  status(placementKey: string): V4CashoutAttemptStatus;
+}
+
+class V4CashoutHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export function publicRound(round: RoundRecord | null): PublicRound | null {
   if (!round || round.phase === "prepared") return null;
   const revealed = round.phase === "revealed";
@@ -111,6 +133,7 @@ export class EngineApi {
   private readonly referrals: ReferralService | null;
   private readonly referralCampaign: { service: ReferralCampaignService; id: string } | null;
   private readonly playRelay: PlayRelay | null;
+  private readonly v4Cashout: V4CashoutGateway | null;
   private readonly playIdentity: Pick<PlayRelayCapabilities, "programId" | "genesisHash">;
   private readonly referralBindingEnabled: boolean;
   private readonly http;
@@ -121,18 +144,21 @@ export class EngineApi {
   private firstViewerHandler: () => void = () => {};
   private readonly referralRate = new Map<string, { resetAt: number; count: number }>();
   private readonly playRate = new Map<string, { resetAt: number; count: number }>();
+  private readonly v4Rate = new Map<string, { resetAt: number; count: number }>();
 
   constructor(store: EngineStore, state: ApiState, allowedOrigins: string[], bankroll: BankrollMetricsSource | null = null,
     referrals: ReferralService | null = null, playRelay: PlayRelay | null = null,
     playIdentity: Pick<PlayRelayCapabilities, "programId" | "genesisHash"> = { programId: "", genesisHash: "" },
     referralCampaign: { service: ReferralCampaignService; id: string } | null = null,
-    referralBindingEnabled = false) {
+    referralBindingEnabled = false,
+    v4Cashout: V4CashoutGateway | null = null) {
     this.store = store;
     this.state = state;
     this.bankroll = bankroll;
     this.referrals = referrals;
     this.referralCampaign = referralCampaign;
     this.playRelay = playRelay;
+    this.v4Cashout = v4Cashout;
     this.playIdentity = playIdentity;
     this.referralBindingEnabled = referralBindingEnabled && referrals !== null;
     this.origins = new Set(allowedOrigins);
@@ -381,6 +407,137 @@ export class EngineApi {
     throw new PlayRelayError(404, "play endpoint not found");
   }
 
+  private checkV4Rate(request: IncomingMessage, action: string): void {
+    const key = `${request.socket.remoteAddress ?? "unknown"}:${action}`;
+    const now = Date.now();
+    if (this.v4Rate.size > 10_000) {
+      for (const [address, entry] of this.v4Rate) {
+        if (entry.resetAt <= now) this.v4Rate.delete(address);
+      }
+    }
+    if (this.v4Rate.size >= 10_000 && !this.v4Rate.has(key)) {
+      throw new V4CashoutHttpError(429, "V4 cashout rate limit exceeded");
+    }
+    const limit = action === "ticket" ? 12 : action === "click" ? 30 : 60;
+    const entry = this.v4Rate.get(key);
+    if (!entry || entry.resetAt <= now) {
+      this.v4Rate.set(key, { resetAt: now + 60_000, count: 1 });
+    } else if (++entry.count > limit) {
+      throw new V4CashoutHttpError(429, "V4 cashout rate limit exceeded");
+    }
+  }
+
+  private async readV4Body(request: IncomingMessage,
+    keys: string): Promise<Record<string, unknown>> {
+    if (!/^application\/json(?:\s*;|$)/.test(
+      request.headers["content-type"]?.toLowerCase() ?? "")) {
+      throw new V4CashoutHttpError(415, "content type must be application/json");
+    }
+    const length = Number(request.headers["content-length"] ?? 0);
+    if (!Number.isSafeInteger(length) || length < 0 || length > 3_072) {
+      throw new V4CashoutHttpError(413, "V4 cashout request is too large");
+    }
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const chunk of request) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      bytes += buffer.length;
+      if (bytes > 3_072) {
+        throw new V4CashoutHttpError(413, "V4 cashout request is too large");
+      }
+      chunks.push(buffer);
+    }
+    let body: unknown;
+    try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+    catch { throw new V4CashoutHttpError(400, "invalid V4 cashout JSON"); }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",") !== keys) {
+      throw new V4CashoutHttpError(400, "invalid V4 cashout request fields");
+    }
+    return body as Record<string, unknown>;
+  }
+
+  private async handleV4Cashout(request: IncomingMessage,
+    response: ServerResponse, url: URL): Promise<void> {
+    if (request.method === "GET" && url.pathname === "/api/play-v4/capabilities") {
+      json(response, 200, this.v4Cashout
+        ? { version: 4, enabled: true }
+        : { version: 4, enabled: false,
+          reason: "V4 cashout has not been enabled on this deployment" });
+      return;
+    }
+    if (!this.v4Cashout) {
+      throw new V4CashoutHttpError(503, "V4 cashout is disabled");
+    }
+    if (request.method === "GET" && url.pathname === "/api/play-v4/cashout-status") {
+      this.checkV4Rate(request, "status");
+      const key = url.searchParams.get("placementKey");
+      if (!key || key.length > 512 || url.searchParams.size !== 1) {
+        throw new V4CashoutHttpError(400, "invalid V4 placement key");
+      }
+      json(response, 200, this.v4Cashout.status(key));
+      return;
+    }
+    if (request.method !== "POST" ||
+        !["/api/play-v4/cashout-ticket", "/api/play-v4/cashout-click"]
+          .includes(url.pathname) || url.searchParams.size !== 0) {
+      throw new V4CashoutHttpError(404, "V4 cashout endpoint not found");
+    }
+    if (!request.headers.origin || !this.origins.has(request.headers.origin)) {
+      throw new V4CashoutHttpError(403, "V4 cashout requires an allowed browser origin");
+    }
+    const ticket = url.pathname.endsWith("cashout-ticket");
+    this.checkV4Rate(request, ticket ? "ticket" : "click");
+    const body = await this.readV4Body(request, ticket
+      ? "placementKey,roundId,transactionBase64"
+      : "delegateSignatureBase64url,nonce,placementKey");
+    const placementKey = body.placementKey;
+    if (typeof placementKey !== "string" ||
+        placementKey.length === 0 || placementKey.length > 512) {
+      throw new V4CashoutHttpError(400, "invalid V4 placement key");
+    }
+    if (ticket) {
+      const roundId = body.roundId;
+      const encoded = body.transactionBase64;
+      if (typeof roundId !== "string" ||
+          !/^[1-9][0-9]{0,19}$/.test(roundId) ||
+          BigInt(roundId) > 0xffff_ffff_ffff_ffffn ||
+          typeof encoded !== "string" || encoded.length === 0 ||
+          encoded.length > 1_644 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+        throw new V4CashoutHttpError(400, "invalid V4 cashout ticket input");
+      }
+      const bytes = Buffer.from(encoded, "base64");
+      if (bytes.length === 0 || bytes.length > 1_232 ||
+          bytes.toString("base64") !== encoded) {
+        throw new V4CashoutHttpError(400, "invalid V4 cashout transaction encoding");
+      }
+      try {
+        json(response, 200, await this.v4Cashout.offer(placementKey,
+          BigInt(roundId), bytes));
+      } catch {
+        json(response, 503, { error: "V4 cashout ticket preparation unavailable" });
+      }
+      return;
+    }
+    if (typeof body.nonce !== "string" ||
+        !/^[A-Za-z0-9_-]{43}$/.test(body.nonce) ||
+        typeof body.delegateSignatureBase64url !== "string" ||
+        !/^[A-Za-z0-9_-]{86}$/.test(body.delegateSignatureBase64url)) {
+      throw new V4CashoutHttpError(400, "invalid V4 cashout click proof");
+    }
+    try {
+      const result = await this.v4Cashout.click(placementKey, body.nonce,
+        body.delegateSignatureBase64url);
+      json(response, 202, result);
+    } catch {
+      const attempt = this.v4Cashout.status(placementKey);
+      json(response, attempt.kind === "none" ? 409 : 202, {
+        error: "V4 cashout click unresolved; check the on-chain bet and request status",
+        attempt,
+      });
+    }
+  }
+
   private async handleHttp(request: IncomingMessage, response: ServerResponse) {
     const origin = request.headers.origin;
     if (origin && !allowedOrigin(origin, this.origins)) {
@@ -404,6 +561,10 @@ export class EngineApi {
       }
       if (url.pathname.startsWith("/api/play/")) {
         await this.handlePlay(request, response, url);
+        return;
+      }
+      if (url.pathname.startsWith("/api/play-v4/")) {
+        await this.handleV4Cashout(request, response, url);
         return;
       }
       if (request.method !== "GET") { json(response, 405, { error: "method not allowed" }); return; }
@@ -442,6 +603,10 @@ export class EngineApi {
       }
       if (error instanceof PlayRelayError) {
         json(response, error.status, { error: error.message, ...(error.signature ? { signature: error.signature } : {}) });
+        return;
+      }
+      if (error instanceof V4CashoutHttpError) {
+        json(response, error.status, { error: error.message });
         return;
       }
       if (error instanceof ReferralError) { json(response, error.status, { error: error.message }); return; }

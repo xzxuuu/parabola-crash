@@ -65,6 +65,11 @@ test("HTTP and WebSocket publish confirmed round references and reject disallowe
     assert.equal((await fetch(`http://127.0.0.1:${port}/api/play/submit`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
     })).status, 503);
+    assert.deepEqual(await (await fetch(`http://127.0.0.1:${port}/api/play-v4/capabilities`)).json(), {
+      version: 4, enabled: false,
+      reason: "V4 cashout has not been enabled on this deployment",
+    });
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/play-v4/cashout-status?placementKey=test`)).status, 503);
     state.vault = async () => { throw new Error("RPC failure https://rpc.example/?api-key=PRIVATE_TOKEN"); };
     const failedVault = await fetch(`http://127.0.0.1:${port}/api/vault`);
     assert.equal(failedVault.status, 503);
@@ -86,6 +91,78 @@ test("HTTP and WebSocket publish confirmed round references and reject disallowe
       const [code] = await closed;
       assert.equal(code, 1008, "the live feed must reject client commands");
     } finally { ws.terminate(); }
+  } finally {
+    await api.close();
+    store.close();
+  }
+});
+
+test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies", async () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  const state: ApiState = {
+    snapshot: () => ({ status: "ok", serverTime: new Date().toISOString(),
+      currentSlot: "1", round: null, multiplierBps: null }),
+    vault: async () => ({ address: "vault", nextSeedCommitment: "0".repeat(64),
+      activeRoundId: null, vaultLamports: "0", shareSupply: "0", slot: "1" }),
+  };
+  const calls: string[] = [];
+  const api = new EngineApi(store, state, ["http://localhost:3000"],
+    null, null, null, { programId: "", genesisHash: "" }, null, false, {
+      async offer(key, roundId, bytes) {
+        calls.push(`offer:${key}:${roundId}:${bytes.toString()}`);
+        if (key === "fail") throw new Error("private RPC credential");
+        return { nonce: "A".repeat(43), message: "[]",
+          expiresAtMs: Date.now() + 20_000,
+          round: "round", playBet: "bet", owner: "owner",
+          delegate: "delegate", signedTransactionSha256: "ab".repeat(32) };
+      },
+      async click(key, nonce, signature) {
+        calls.push(`click:${key}:${nonce}:${signature}`);
+        return { kind: "submitted", cashoutKey: key,
+          signature: "test-signature" };
+      },
+      status() { return { kind: "none" }; },
+    });
+  await api.listen("127.0.0.1", 0);
+  const base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+  const ticket = { placementKey: "placed", roundId: "12",
+    transactionBase64: Buffer.from("signed-by-delegate").toString("base64") };
+  const post = (path: string, body: unknown, origin = "http://localhost:3000",
+    contentType = "application/json") => fetch(`${base}${path}`, {
+      method: "POST", headers: { Origin: origin, "Content-Type": contentType },
+      body: JSON.stringify(body),
+    });
+  try {
+    assert.deepEqual(await (await fetch(`${base}/api/play-v4/capabilities`)).json(),
+      { version: 4, enabled: true });
+    assert.equal((await post("/api/play-v4/cashout-ticket", ticket,
+      "https://evil.example")).status, 403);
+    assert.equal((await fetch(`${base}/api/play-v4/cashout-ticket`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ticket),
+    })).status, 403);
+    assert.equal((await post("/api/play-v4/cashout-ticket", ticket,
+      "http://localhost:3000", "text/plain")).status, 415);
+    assert.equal((await post("/api/play-v4/cashout-ticket",
+      { ...ticket, extra: "x" })).status, 400);
+    assert.equal((await post("/api/play-v4/cashout-ticket",
+      { ...ticket, transactionBase64: "not-base64" })).status, 400);
+    const offered = await post("/api/play-v4/cashout-ticket", ticket);
+    assert.equal(offered.status, 200);
+    assert.equal((await offered.json()).playBet, "bet");
+    assert.deepEqual(calls, ["offer:placed:12:signed-by-delegate"]);
+    const failed = await post("/api/play-v4/cashout-ticket",
+      { ...ticket, placementKey: "fail" });
+    assert.equal(failed.status, 503);
+    assert.equal(JSON.stringify(await failed.json()).includes("credential"), false);
+    const clicked = await post("/api/play-v4/cashout-click", {
+      placementKey: "placed", nonce: "A".repeat(43),
+      delegateSignatureBase64url: "B".repeat(86),
+    });
+    assert.equal(clicked.status, 202);
+    assert.equal((await clicked.json()).kind, "submitted");
+    assert.deepEqual(await (await fetch(`${base}/api/play-v4/cashout-status?placementKey=placed`)).json(),
+      { kind: "none" });
   } finally {
     await api.close();
     store.close();
