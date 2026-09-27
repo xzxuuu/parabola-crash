@@ -9,6 +9,7 @@ import {
   type PlaySessionAction, type PlaySessionGrant,
 } from "./play-session.ts";
 import { inspectV4SponsoredCashout } from "../../../engine/src/referral-v4-cashout-inspector.ts";
+import { readV4CashoutSnapshot } from "./v4-cashout-snapshot.ts";
 
 const programId = Keypair.generate().publicKey;
 const owner = Keypair.generate().publicKey;
@@ -314,6 +315,69 @@ test("browser V4 cashout bytes pass the engine inspector with the reviewed candi
   assert.equal(inspected.maximumFeeLamports, 10_000n);
   assert.throws(() => inspectV4SponsoredCashout(prepared.serializedTransaction,
     pins, { ...expected, roundId: input.roundId + 1n }), /cashout account 0 differs/);
+  client.dispose();
+});
+
+test("V4 browser reads round, bet, and program-owned grant in one RPC bank", async () => {
+  const client = session();
+  const f = v4CashoutInput(client);
+  const idl = JSON.parse(readFileSync(new URL(
+    "../../../../review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json",
+    import.meta.url), "utf8")) as Idl;
+  idl.address = programId.toBase58();
+  const sessionAddress = playSessionPda(programId, owner);
+  const [, bump] = PublicKey.findProgramAddressSync([
+    Buffer.from("play_session"), owner.toBuffer(),
+  ], programId);
+  const sessionData = await new BorshAccountsCoder(idl).encode("PlaySession", {
+    owner, delegate: client.delegate,
+    expires_at_slot: new BN(300), max_stake: new BN(20_000_000),
+    max_cumulative_stake: new BN(100_000_000),
+    used_stake: new BN(10_000_000), active: true, bump,
+  });
+  const sessionInfo: AccountInfo<Buffer> = {
+    data: sessionData, owner: programId, executable: false,
+    lamports: 1_000_000, rentEpoch: 0,
+  };
+  const addresses: PublicKey[] = [];
+  const rpc = {
+    getGenesisHash: async () => genesisHash,
+    getMultipleAccountsInfoAndContext: async (keys: PublicKey[]) => {
+      addresses.push(...keys);
+      return { context: { slot: 120 },
+        value: [f.roundAccount, f.playBetAccount, sessionInfo] };
+    },
+    getSlot: async () => 121,
+    getBlockHeight: async () => 800,
+    getLatestBlockhash: async () => ({ blockhash,
+      lastValidBlockHeight: 1_000 }),
+  } as unknown as Pick<Connection,
+    "getGenesisHash" | "getMultipleAccountsInfoAndContext" |
+    "getSlot" | "getBlockHeight" | "getLatestBlockhash">;
+  const input = { connection: rpc, idl, programId, owner,
+    sponsor: sponsor.publicKey, roundId: 12n,
+    expectedGenesisHash: genesisHash };
+  const snapshot = await readV4CashoutSnapshot(input);
+  assert.deepEqual(addresses.map((key) => key.toBase58()), [
+    f.roundAddress.toBase58(), f.betAddress.toBase58(),
+    sessionAddress.toBase58(),
+  ]);
+  assert.equal(snapshot.accountContextSlot, 120);
+  assert.equal(snapshot.observedSlot, 121n);
+  client.activate(snapshot.grant, snapshot.observedSlot);
+  assert.equal((await client.prepareV4SponsoredCashout(snapshot)).round
+    .toBase58(), f.roundAddress.toBase58());
+  await assert.rejects(readV4CashoutSnapshot({
+    ...input, expectedGenesisHash: "wrong-chain",
+  }), /network differs/);
+  const regressed = { ...rpc, getSlot: async () => 119 };
+  await assert.rejects(readV4CashoutSnapshot({
+    ...input, connection: regressed,
+  }), /incomplete or regressed/);
+  const stale = { ...rpc, getSlot: async () => 124 };
+  await assert.rejects(readV4CashoutSnapshot({
+    ...input, connection: stale,
+  }), /incomplete or regressed/);
   client.dispose();
 });
 

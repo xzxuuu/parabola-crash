@@ -344,8 +344,9 @@ and LiteSVM contract evidence and exact candidate hashes are in
    fault drills, and independent review before it can run on Devnet.
    The V4 Play cashout quote, shared fee journal, exact-byte sender, checked
    absence recovery, and exclusive worker entry point now exist in source.
-   The live gateway still needs ticket refresh and a UI click route, followed
-   by a real V4 latency drill.
+   The source-only browser controller refreshes tickets; the live game still
+   needs a V4 placement path and click route, followed by a real V4 latency
+   drill.
    Build/review a final Devnet-key ELF and matching
    IDL; rerun the read-only upgrade budget and quiescence preflight against
    the exact hashes. Pause/drain the V2 game before the coordinated program,

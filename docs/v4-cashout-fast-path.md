@@ -78,6 +78,9 @@ cashout instruction with the in-memory delegate key. A cross-boundary test
 passes those browser bytes through the engine's candidate-ABI inspector. The
 browser snapshot alone cannot establish independent chain agreement; the
 engine's dual-RPC quote is still required before a ticket exists.
+The [snapshot reader](../apps/web/src/lib/v4-cashout-snapshot.ts) fetches
+Round, PlayBetV4, and PlaySession in one processed RPC account batch and
+rejects a lagging or regressed tip before passing the accounts to the builder.
 The source-only [browser ticket controller](../apps/web/src/lib/v4-cashout-ticket-client.ts)
 checks the V4 capability before preparing a ticket, refreshes in the
 background, and accepts a challenge only when the in-memory delegate can
