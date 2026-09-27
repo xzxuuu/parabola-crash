@@ -21,6 +21,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - run: node scripts/check-tracked-private-files.mjs
       - run: npm ci
       - run: npm run test:dependency-audit
       - run: node --test scripts/run-v4-sponsor-backup-cycle.test.mjs
