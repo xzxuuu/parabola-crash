@@ -39,6 +39,7 @@ header match.
 | `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d8c2365219ca2b6cfd06eb763066720b31fbc70f459c1d98bb9e2ae57c18dcf2` |
 | `apps/engine/src/referral-v4-close-proof.ts` | `19db21aade43316c391538e481d0c5b15f9258944a39b608f4630f41e1c0e812` |
 | `apps/engine/src/referral-v4-close-maintenance.ts` | `692859d962230b66296b5fd30cae17c1c39f0ff2c3703ed58493db1042669c0d` |
+| `apps/engine/src/run-v4-close-maintenance.ts` | `30dcba86fd823c1e5ab7fcde6d0068e20236ca784685aba8201f98f9b69545f5` |
 | `apps/engine/test/referral-v4-close-maintenance.test.ts` | `400baa2c6268c4f7ba47b3a9f27cc8e553b1dfbb4d9a31d25f5637b3e0a30870` |
 | `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
 | `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |

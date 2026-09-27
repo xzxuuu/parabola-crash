@@ -475,7 +475,10 @@ and LiteSVM contract evidence and exact candidate hashes are in
    now retries saved signed closes before proposing new ones. It is exposed by
    the sponsor and cutover runtimes, but is not scheduled in the candidate
    engine: slow dual-RPC close proofs must not delay a live cashout click.
-   Restart reconciliation, scheduling during a reviewed maintenance window,
+   A [one-shot maintenance command](../apps/engine/src/run-v4-close-maintenance.ts)
+   can run this pass with the game engine stopped and the same private V4
+   configuration; it cannot pass the deployment gate on the live V2 binary.
+   Restart reconciliation and any recurring maintenance schedule,
    and a deployed Devnet rehearsal remain open release work. The engine suite
    passed 357/357 before this close-maintenance addition.
    The live V2 entry point does not instantiate this runtime or expose V4

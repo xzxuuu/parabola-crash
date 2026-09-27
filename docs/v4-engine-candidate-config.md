@@ -70,3 +70,23 @@ providers, check the sponsor journal/backup and archival retention gates, and
 record a rollback plan. The candidate closes its HTTP API and accepted sponsor
 work before releasing the operator lease on shutdown. A failed config or
 deployment check releases the lease and cannot expose a V4 route.
+
+## One-shot rent close maintenance
+
+After a reviewed V4 deployment, stop the candidate engine and keep its HTTP
+routes offline. With the same private config and two independent Devnet RPC
+URLs in the environment, run:
+
+```sh
+node --experimental-strip-types apps/engine/src/run-v4-close-maintenance.ts
+```
+
+The command acquires the sponsor journal lock, verifies the deployed
+ProgramData and archival window, then makes one bounded pass. It retries a
+saved signed close before proposing any new transaction. A `waiting` result
+can mean an in-flight or not-yet-retainable bet; run a later pass after chain
+state advances. An unresolved intent after a process restart prevents startup
+and requires the separate finalized receipt or archival absence recovery
+procedure. The command does not clear a journal halt, start game rounds, or
+install a recurring schedule. It cannot pass the deployment gate while the
+live Devnet program is still V2.
