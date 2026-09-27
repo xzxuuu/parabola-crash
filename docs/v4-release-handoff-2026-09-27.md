@@ -352,7 +352,9 @@ and LiteSVM contract evidence and exact candidate hashes are in
    neither V4 gateway. Journal status is a recovery hint; clients must verify
    position and settlement on-chain. The browser now has a source-only V4
    Play Balance signer for a reviewed placement candidate and a one-shot HTTP
-   client with deployment-capability checks. The live game still needs the
+   client with deployment-capability checks. A cross-boundary test passes the
+   browser's signed bytes through the engine's exact placement inspector and
+   candidate IDL. The live game still needs the
    actual V4 route integration, an integrated V4 engine configuration, and a
    real V4 latency drill.
    Build/review a final Devnet-key ELF and matching

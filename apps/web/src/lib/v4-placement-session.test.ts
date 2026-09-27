@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Keypair, PublicKey, SystemProgram, Transaction,
   TransactionInstruction } from "@solana/web3.js";
 import { InMemoryPlaySession,
   type V4SponsoredPlacementInput } from "./play-session.ts";
+import { inspectV4SponsorPlacement }
+  from "../../../engine/src/referral-v4-sponsor-gateway.ts";
 import type { V4WagerCandidate } from "./referral-v4-wager-candidate.ts";
 
 const hash = (value: string | Uint8Array) =>
@@ -21,7 +24,11 @@ function fixture() {
   const sponsor = Keypair.generate().publicKey;
   const referrer = Keypair.generate().publicKey;
   const campaignIdHash = hash("placement campaign");
-  const idlBytes = Buffer.from("reviewed candidate IDL");
+  const candidateIdl = JSON.parse(readFileSync(new URL(
+    "../../../../review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json",
+    import.meta.url), "utf8")) as Record<string, unknown>;
+  candidateIdl.address = programId.toBase58();
+  const idlBytes = Buffer.from(JSON.stringify(candidateIdl));
   const review = { programId, genesisHash: "placement-test-genesis",
     reviewedProgramDataSha256: "ab".repeat(32),
     reviewedIdlSha256: hash(idlBytes).toString("hex"),
@@ -83,11 +90,12 @@ function fixture() {
     observedSlot: 101n, observedGenesisHash: review.genesisHash,
     blockhash: Keypair.generate().publicKey.toBase58(),
     lastValidBlockHeight: 400 };
-  return { session, input, round, playBet, sponsor };
+  return { session, input, round, playBet, sponsor, referrer, campaignIdHash };
 }
 
 test("V4 session signs only the reviewed Play Balance placement", async () => {
-  const { session, input, round, playBet, sponsor } = fixture();
+  const { session, input, round, playBet, sponsor,
+    referrer, campaignIdHash } = fixture();
   try {
     const prepared = await session.prepareV4SponsoredPlacement(input);
     assert.equal(prepared.kind, "source-only-v4-placement-candidate");
@@ -103,6 +111,18 @@ test("V4 session signs only the reviewed Play Balance placement", async () => {
     assert.equal(tx.signatures[0]!.signature, null);
     assert.equal(tx.signatures[1]!.publicKey.toBase58(), session.delegate.toBase58());
     assert.equal(tx.verifySignatures(false), true);
+    const inspected = inspectV4SponsorPlacement(prepared.serializedTransaction,
+      { genesisHash: input.review.genesisHash,
+        programId: input.review.programId,
+        programDataSha256: input.review.reviewedProgramDataSha256,
+        idlSha256: input.review.reviewedIdlSha256,
+        idlBytes: input.review.idlBytes },
+      { sponsor, owner: session.owner, referrer,
+        delegate: session.delegate, roundId: input.roundId,
+        campaignIdHash, epochIndex: 0n,
+        stake: input.stake, maxCashoutBps: input.maxCashoutBps });
+    assert.equal(inspected.playBet, playBet.toBase58());
+    assert.equal(inspected.maximumFeeLamports, 10_000n);
   } finally { session.dispose(); }
 });
 

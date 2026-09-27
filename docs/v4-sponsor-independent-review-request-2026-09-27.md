@@ -70,7 +70,7 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-cashout-quote.test.ts` | `a6685d75e4dbd9c94af217b74a1299e395dbeef9c09816fa3aeea1d435d02915` |
 | `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `102a2f9b0926c627caa8abb766a59efeb62237fb1ba4405d02f33a849950ea76` |
 | `apps/web/src/lib/play-session.ts` | `286851fa5055a35683cedeb7a11801e328a07b8eac9fcff42a04331e11d4a583` |
-| `apps/web/src/lib/v4-placement-session.test.ts` | `d76b98000a1318a8707be0b70a130022259676348857e87701f3aa3bd6f35eea` |
+| `apps/web/src/lib/v4-placement-session.test.ts` | `b4a64a718ae548068ea6880efee37e7f76d09a307c9dd2dffd0abc6d7bb8e294` |
 | `apps/web/src/lib/v4-placement-client.ts` | `0c6d50311e1b18b859fd2b4d2d02fbcb303ebc4646eead13e08edfedf239ae47` |
 | `apps/web/src/lib/v4-placement-client.test.ts` | `dfd8e54ec3b370c85f753bfad4d20125cd16c0ca7fc6d21f05a16c6d90d93dab` |
 | `apps/web/src/lib/play-session.test.ts` | `3ded77fa3b3fd78356abcce6dc0177e33e8eda11c1c4ab98f77fccb8b0a34c88` |
