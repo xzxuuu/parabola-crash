@@ -3,7 +3,7 @@ import { multiplierAtSlot } from "@crash/fairness";
 import { ed25519 } from "@noble/curves/ed25519";
 import {
   ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction,
-  type AccountInfo, type Connection, type TransactionInstruction,
+  TransactionInstruction, type AccountInfo, type Connection,
 } from "@solana/web3.js";
 
 const U64_MAX = 0xffff_ffff_ffff_ffffn;
@@ -71,6 +71,33 @@ export type V4CashoutClickExpected = Readonly<{
   placementKey: string; round: PublicKey; playBet: PublicKey;
   signedTransactionSha256: string;
 }>;
+export type V4SponsoredCashoutInput = Readonly<{
+  sponsor: PublicKey;
+  roundId: bigint;
+  roundAccount: AccountInfo<Buffer> | null;
+  playBetAccount: AccountInfo<Buffer> | null;
+  accountContextSlot: number;
+  grant: PlaySessionGrant;
+  observedSlot: bigint;
+  observedBlockHeight: number;
+  observedGenesisHash: string;
+  blockhash: string;
+  lastValidBlockHeight: number;
+  /** Leave time for quote, click, relay, and inclusion. */
+  minRemainingSlots?: bigint;
+}>;
+export type V4PreparedSponsoredCashout = Readonly<{
+  kind: "source-only-v4-cashout-candidate";
+  serializedTransaction: Uint8Array;
+  transactionBase64: string;
+  signedTransactionSha256: string;
+  round: PublicKey;
+  playBet: PublicKey;
+  sponsor: PublicKey;
+  owner: PublicKey;
+  delegate: PublicKey;
+  lastValidBlockHeight: number;
+}>;
 
 function assertU64(value: bigint, label: string, positive = false): void {
   if (typeof value !== "bigint" || value < (positive ? 1n : 0n) || value > U64_MAX) {
@@ -88,6 +115,22 @@ function base64url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function readU64(data: Uint8Array, at: number): bigint {
+  return new DataView(data.buffer, data.byteOffset + at, 8).getBigUint64(0, true);
+}
+function readU32(data: Uint8Array, at: number): number {
+  return new DataView(data.buffer, data.byteOffset + at, 4).getUint32(0, true);
+}
+function readKey(data: Uint8Array, at: number): PublicKey {
+  return new PublicKey(data.slice(at, at + 32));
 }
 
 export function playAccountPda(programId: PublicKey, owner: PublicKey): PublicKey {
@@ -362,6 +405,129 @@ export class InMemoryPlaySession {
       this.signer.secretKey.subarray(0, 32));
     return Object.freeze({ nonce: challenge.nonce,
       delegateSignatureBase64url: base64url(signature) });
+  }
+
+  /** Source-only V4 candidate preparation. `roundAccount` and
+   * `playBetAccount` must come from one RPC account snapshot. The server's
+   * independent dual-RPC quote remains mandatory before this is a ticket. */
+  async prepareV4SponsoredCashout(input: V4SponsoredCashoutInput):
+      Promise<V4PreparedSponsoredCashout> {
+    if (!this.activated || !this.signer) {
+      throw new Error("Authorize and verify the play session before preparing a V4 cashout.");
+    }
+    if (input.observedGenesisHash !== this.genesisHash) {
+      throw new Error("V4 cashout network differs from the authorized session.");
+    }
+    assertU64(input.roundId, "V4 round id");
+    assertU64(input.observedSlot, "V4 observed slot");
+    const lead = input.minRemainingSlots ?? 3n;
+    assertU64(lead, "V4 remaining slots", true);
+    if (lead < 2n || !Number.isSafeInteger(input.accountContextSlot) ||
+        input.accountContextSlot < 0 ||
+        BigInt(input.accountContextSlot) > input.observedSlot ||
+        !Number.isSafeInteger(input.observedBlockHeight) ||
+        input.observedBlockHeight < 0 ||
+        !Number.isSafeInteger(input.lastValidBlockHeight) ||
+        input.lastValidBlockHeight <= input.observedBlockHeight + 20) {
+      throw new Error("V4 cashout account or blockhash observation is stale.");
+    }
+    this.assertGrant(input.grant, input.observedSlot, lead);
+    if (!(input.sponsor instanceof PublicKey) ||
+        input.sponsor.equals(PublicKey.default) ||
+        input.sponsor.equals(this.owner) ||
+        input.sponsor.equals(this.delegate)) {
+      throw new Error("V4 cashout sponsor differs from the authorized session.");
+    }
+    try {
+      if (new PublicKey(input.blockhash).toBase58() !== input.blockhash) {
+        throw new Error("noncanonical");
+      }
+    } catch { throw new Error("V4 cashout blockhash is invalid."); }
+    const roundSeed = new Uint8Array(8);
+    new DataView(roundSeed.buffer).setBigUint64(0, input.roundId, true);
+    const [round, roundBump] = PublicKey.findProgramAddressSync([
+      encoder.encode("round"), roundSeed,
+    ], this.programId);
+    const [playBet, betBump] = PublicKey.findProgramAddressSync([
+      encoder.encode("play_bet_v4"), round.toBytes(), this.owner.toBytes(),
+    ], this.programId);
+    const vault = PublicKey.findProgramAddressSync([
+      encoder.encode("vault"),
+    ], this.programId)[0];
+    const r = input.roundAccount;
+    const b = input.playBetAccount;
+    const [roundDisc, betDisc] = await Promise.all([
+      crypto.subtle.digest("SHA-256", encoder.encode("account:Round")),
+      crypto.subtle.digest("SHA-256", encoder.encode("account:PlayBetV4")),
+    ]);
+    if (!r || r.executable || !r.owner.equals(this.programId) ||
+        r.data.length !== 191 || r.data[190] !== roundBump ||
+        !r.data.subarray(0, 8).every((byte, i) =>
+          byte === new Uint8Array(roundDisc)[i]) ||
+        !b || b.executable || !b.owner.equals(this.programId) ||
+        b.data.length !== 298 || b.data[297] !== betBump ||
+        !b.data.subarray(0, 8).every((byte, i) =>
+          byte === new Uint8Array(betDisc)[i])) {
+      throw new Error("V4 cashout round or PlayBet account is not verified.");
+    }
+    const startSlot = readU64(r.data, 48);
+    const endSlot = readU64(r.data, 56);
+    const cap = readU32(b.data, 240);
+    const stake = readU64(b.data, 232);
+    if (!readKey(r.data, 8).equals(vault) ||
+        readU64(r.data, 40) !== input.roundId ||
+        r.data[189] !== 0 || startSlot === 0n ||
+        endSlot <= startSlot ||
+        !readKey(b.data, 8).equals(round) ||
+        !readKey(b.data, 40).equals(this.owner) ||
+        !readKey(b.data, 72).equals(this.delegate) ||
+        !readKey(b.data, 104).equals(input.sponsor) ||
+        [136, 168, 200].some((at) =>
+          readKey(b.data, at).equals(PublicKey.default)) ||
+        readKey(b.data, 136).equals(this.owner) ||
+        stake < 10_000_000n || stake > 10_000_000_000n ||
+        cap < 10_103 || cap > 1_000_000 ||
+        readU64(b.data, 244) !== stake * BigInt(cap) / 10_000n ||
+        readU32(b.data, 252) !== 0 ||
+        readU64(b.data, 256) !== 0n ||
+        readU64(b.data, 264) === 0n ||
+        readU64(b.data, 264) > input.observedSlot ||
+        readU64(b.data, 272) !== 0n ||
+        readU64(b.data, 280) === 0n ||
+        readU64(b.data, 288) !== 0n || b.data[296] !== 0) {
+      throw new Error("V4 cashout position is not an open delegated wager.");
+    }
+    const projected = input.observedSlot + lead;
+    if (input.observedSlot <= startSlot || projected > endSlot ||
+        multiplierAtSlot(String(startSlot), String(projected),
+          String(endSlot)) > cap) {
+      throw new Error("V4 cashout is too near its on-chain cap or round end.");
+    }
+    const discriminator = new Uint8Array(await crypto.subtle.digest("SHA-256",
+      encoder.encode("global:request_referral_play_cashout_v4"))).slice(0, 8);
+    const tx = new Transaction({ feePayer: input.sponsor,
+      recentBlockhash: input.blockhash });
+    tx.add(new TransactionInstruction({ programId: this.programId,
+      data: Buffer.from(discriminator),
+      keys: [
+        { pubkey: round, isWritable: false, isSigner: false },
+        { pubkey: playBet, isWritable: true, isSigner: false },
+        { pubkey: playSessionPda(this.programId, this.owner),
+          isWritable: false, isSigner: false },
+        { pubkey: this.delegate, isWritable: false, isSigner: true },
+        { pubkey: input.sponsor, isWritable: true, isSigner: true },
+      ] }));
+    tx.partialSign(this.signer);
+    const serializedTransaction = Uint8Array.from(tx.serialize({
+      requireAllSignatures: false, verifySignatures: true,
+    }));
+    const signedTransactionSha256 = hex(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", serializedTransaction)));
+    return Object.freeze({ kind: "source-only-v4-cashout-candidate",
+      serializedTransaction, transactionBase64: base64(serializedTransaction),
+      signedTransactionSha256, round, playBet,
+      sponsor: input.sponsor, owner: this.owner, delegate: this.delegate,
+      lastValidBlockHeight: input.lastValidBlockHeight });
   }
 
   async prepareSponsoredTransaction(input: SponsoredPlayTransactionInput): Promise<PreparedSponsoredPlayTransaction> {

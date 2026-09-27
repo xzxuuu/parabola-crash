@@ -129,9 +129,12 @@ delegate before the cached ticket enters the sponsor worker. The browser's
 challenge matching its local position, network, and ticket digest, without a
 wallet popup. An optional HTTP adapter now parses bounded, origin-scoped
 ticket and click requests and exposes the journal attempt status after a
-timeout. The live V2 startup does not inject that gateway; its V4 capability
-is disabled. Browser ticket refresh, V4 transaction preparation, and a
-coordinated route rollout remain. The V2 relay remains the active path.
+timeout. The browser now has a source-only V4 cashout builder that checks the
+Round and PlayBetV4 account bytes and signs with the in-memory delegate. Its
+output passes the engine's exact candidate-ABI inspector in a cross-boundary
+test. The live V2 startup does not inject the gateway; its V4 capability is
+disabled. Browser ticket refresh, UI wiring, and a coordinated route rollout
+remain. The V2 relay remains the active path.
 The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
 unknown attempt through a checked two-provider archive scan and records a
 durable transcript before releasing its unused fee.
@@ -142,7 +145,7 @@ reservation on the click path; the source-only quote now overlaps independent
 reads. A source-only single-use ticket now binds the delegate-signed bytes
 to the certified quote and checks a trusted click-time slot/height against
 the curve, round, session, and blockhash limits. It has no background refresh
-service, checked absence recovery, live route, or V4 latency drill yet.
+service, live route, or V4 latency drill yet.
 
 ## Evidence produced locally
 

@@ -3,11 +3,12 @@ import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { BN, BorshAccountsCoder, type Idl } from "@coral-xyz/anchor";
-import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, type Connection } from "@solana/web3.js";
+import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, type AccountInfo, type Connection } from "@solana/web3.js";
 import {
   InMemoryPlaySession, decodePlaySessionGrant, playAccountPda, playBetPda, playSessionPda, readVerifiedPlaySessionGrant,
   type PlaySessionAction, type PlaySessionGrant,
 } from "./play-session.ts";
+import { inspectV4SponsoredCashout } from "../../../engine/src/referral-v4-cashout-inspector.ts";
 
 const programId = Keypair.generate().publicKey;
 const owner = Keypair.generate().publicKey;
@@ -85,6 +86,49 @@ function request(client: InMemoryPlaySession, transaction: Transaction, action: 
     lastValidBlockHeight: 10_000, observedSlot: 110n, observedGenesisHash: genesisHash,
     grant: grant(client), ...changes,
   };
+}
+
+function v4CashoutInput(client: InMemoryPlaySession) {
+  const id = Buffer.alloc(8); id.writeBigUInt64LE(12n);
+  const [roundAddress, roundBump] = PublicKey.findProgramAddressSync([
+    Buffer.from("round"), id,
+  ], programId);
+  const [betAddress, betBump] = PublicKey.findProgramAddressSync([
+    Buffer.from("play_bet_v4"), roundAddress.toBuffer(), owner.toBuffer(),
+  ], programId);
+  const account = (bytes: Buffer): AccountInfo<Buffer> => ({
+    data: bytes, owner: programId, executable: false,
+    lamports: 1_000_000, rentEpoch: 0,
+  });
+  const roundData = Buffer.alloc(191);
+  createHash("sha256").update("account:Round").digest().copy(roundData, 0, 0, 8);
+  PublicKey.findProgramAddressSync([Buffer.from("vault")], programId)[0]
+    .toBuffer().copy(roundData, 8);
+  roundData.writeBigUInt64LE(12n, 40);
+  roundData.writeBigUInt64LE(100n, 48);
+  roundData.writeBigUInt64LE(260n, 56);
+  roundData[189] = 0;
+  roundData[190] = roundBump;
+  const betData = Buffer.alloc(298);
+  createHash("sha256").update("account:PlayBetV4").digest().copy(betData, 0, 0, 8);
+  roundAddress.toBuffer().copy(betData, 8);
+  owner.toBuffer().copy(betData, 40);
+  client.delegate.toBuffer().copy(betData, 72);
+  sponsor.publicKey.toBuffer().copy(betData, 104);
+  Keypair.generate().publicKey.toBuffer().copy(betData, 136);
+  Keypair.generate().publicKey.toBuffer().copy(betData, 168);
+  Keypair.generate().publicKey.toBuffer().copy(betData, 200);
+  betData.writeBigUInt64LE(10_000_000n, 232);
+  betData.writeUInt32LE(20_000, 240);
+  betData.writeBigUInt64LE(20_000_000n, 244);
+  betData.writeBigUInt64LE(110n, 264);
+  betData.writeBigUInt64LE(1_000n, 280);
+  betData[297] = betBump;
+  return { sponsor: sponsor.publicKey, roundId: 12n,
+    roundAccount: account(roundData), playBetAccount: account(betData),
+    accountContextSlot: 120, grant: grant(client), observedSlot: 120n,
+    observedBlockHeight: 800, observedGenesisHash: genesisHash,
+    blockhash, lastValidBlockHeight: 1_000, roundAddress, betAddress };
 }
 
 test("session exposes only public authorization arguments and deterministic owner PDAs", () => {
@@ -178,6 +222,98 @@ test("V4 click proof signs only the exact prepared bet and ticket", () => {
   client.deactivate();
   assert.throws(() => client.signV4CashoutClick(challenge, expected),
     /Authorize and verify/);
+  client.dispose();
+});
+
+test("V4 cashout candidate signs only an open account at the canonical PDA", async () => {
+  const client = session();
+  client.activate(grant(client), 110n);
+  const input = v4CashoutInput(client);
+  const prepared = await client.prepareV4SponsoredCashout(input);
+  assert.equal(prepared.kind, "source-only-v4-cashout-candidate");
+  assert.equal(prepared.playBet.toBase58(), input.betAddress.toBase58());
+  assert.equal(prepared.round.toBase58(), input.roundAddress.toBase58());
+  assert.equal(Buffer.from(prepared.transactionBase64, "base64")
+    .equals(Buffer.from(prepared.serializedTransaction)), true);
+  assert.equal(createHash("sha256").update(prepared.serializedTransaction)
+    .digest("hex"), prepared.signedTransactionSha256);
+  const tx = Transaction.from(prepared.serializedTransaction);
+  assert.equal(tx.feePayer?.toBase58(), sponsor.publicKey.toBase58());
+  assert.equal(tx.instructions.length, 1);
+  assert.equal(tx.instructions[0]!.programId.toBase58(), programId.toBase58());
+  assert.equal(tx.instructions[0]!.data.toString("hex"),
+    data("request_referral_play_cashout_v4").toString("hex"));
+  assert.deepEqual(tx.instructions[0]!.keys.map((key) => [
+    key.pubkey.toBase58(), key.isWritable, key.isSigner,
+  ]), [
+    [input.roundAddress.toBase58(), false, false],
+    [input.betAddress.toBase58(), true, false],
+    [playSessionPda(programId, owner).toBase58(), false, false],
+    [client.delegate.toBase58(), false, true],
+    [sponsor.publicKey.toBase58(), true, true],
+  ]);
+  assert.equal(tx.signatures[0]?.signature, null);
+  assert.ok(tx.signatures[1]?.signature);
+  assert.equal(tx.verifySignatures(false), true);
+  const wrongOwner = { ...input.playBetAccount!,
+    data: Buffer.from(input.playBetAccount!.data) };
+  Keypair.generate().publicKey.toBuffer().copy(wrongOwner.data, 40);
+  await assert.rejects(client.prepareV4SponsoredCashout({
+    ...input, playBetAccount: wrongOwner,
+  }), /open delegated wager/);
+  const requested = { ...input.playBetAccount!,
+    data: Buffer.from(input.playBetAccount!.data) };
+  requested.data.writeUInt32LE(11_000, 252);
+  requested.data.writeBigUInt64LE(120n, 256);
+  await assert.rejects(client.prepareV4SponsoredCashout({
+    ...input, playBetAccount: requested,
+  }), /open delegated wager/);
+  const closedRound = { ...input.roundAccount!,
+    data: Buffer.from(input.roundAccount!.data) };
+  closedRound.data[189] = 1;
+  await assert.rejects(client.prepareV4SponsoredCashout({
+    ...input, roundAccount: closedRound,
+  }), /not an open delegated wager/);
+  await assert.rejects(client.prepareV4SponsoredCashout({
+    ...input, observedSlot: 250n,
+  }), /too near its on-chain cap/);
+  await assert.rejects(client.prepareV4SponsoredCashout({
+    ...input, grant: grant(client, { active: false }),
+  }), /inactive or belongs/);
+  await assert.rejects(client.prepareV4SponsoredCashout({
+    ...input, lastValidBlockHeight: 820,
+  }), /observation is stale/);
+  await assert.rejects(client.prepareV4SponsoredCashout({
+    ...input, observedGenesisHash: "wrong-chain",
+  }), /network differs/);
+  client.dispose();
+  await assert.rejects(client.prepareV4SponsoredCashout(input),
+    /Authorize and verify/);
+});
+
+test("browser V4 cashout bytes pass the engine inspector with the reviewed candidate ABI", async () => {
+  const client = session();
+  client.activate(grant(client), 110n);
+  const input = v4CashoutInput(client);
+  const prepared = await client.prepareV4SponsoredCashout(input);
+  const candidateIdl = JSON.parse(readFileSync(new URL(
+    "../../../../review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json",
+    import.meta.url), "utf8")) as Record<string, unknown>;
+  candidateIdl.address = programId.toBase58();
+  const idlBytes = Buffer.from(JSON.stringify(candidateIdl));
+  const pins = { genesisHash, programId, idlBytes,
+    idlSha256: createHash("sha256").update(idlBytes).digest("hex"),
+    programDataSha256: "ab".repeat(32) };
+  const expected = { sponsor: sponsor.publicKey, owner,
+    delegate: client.delegate, roundId: input.roundId };
+  const inspected = inspectV4SponsoredCashout(prepared.serializedTransaction,
+    pins, expected);
+  assert.equal(inspected.round, prepared.round.toBase58());
+  assert.equal(inspected.playBet, prepared.playBet.toBase58());
+  assert.equal(inspected.delegate, client.delegate.toBase58());
+  assert.equal(inspected.maximumFeeLamports, 10_000n);
+  assert.throws(() => inspectV4SponsoredCashout(prepared.serializedTransaction,
+    pins, { ...expected, roundId: input.roundId + 1n }), /cashout account 0 differs/);
   client.dispose();
 });
 

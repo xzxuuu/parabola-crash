@@ -67,8 +67,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-close-proof.test.ts` | `d659c6707b4c3bafdbc3b31c05f4cf734c25a490ae4d8d53cd7ebce974c061db` |
 | `apps/engine/test/referral-v4-cashout-quote.test.ts` | `3739ba84860761e17f180697c76c71634583fe214b9a10630c9d01d6d542f482` |
 | `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `35eac2ff25c23c2956f26468fd59b39cf8faa8a4a824ea65a28a64017a058040` |
-| `apps/web/src/lib/play-session.ts` | `5b24e4b15f37791f57b463cd3533cf742dd16dc1543f14a3c48c27b9ff59fb22` |
-| `apps/web/src/lib/play-session.test.ts` | `e2166f2eef6264679fe744e8d0cd8833633af5908c361d5aea9508b3baabba85` |
+| `apps/web/src/lib/play-session.ts` | `2d124a12d806c1371826c820b118f581be09f83d89a3639876c9c53a7b104a1d` |
+| `apps/web/src/lib/play-session.test.ts` | `d61907f9f3987d4cb0365f44952cb82fdf29c1ae96430da44c61177e16844bff` |
 | `apps/web/package.json` | `40aa6f44cc49b6eb8fad6716026b94cfa2de13f35c64c9c4b35d629eaebfdbae` |
 | `package-lock.json` | `d435d76f67fe72adf66a219d4e0fc05503dc3c9fe8462e320df65c4a82e19010` |
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |

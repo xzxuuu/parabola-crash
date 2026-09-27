@@ -68,6 +68,14 @@ broadcast, expired blockhash, and two RPCs disagreeing.
 
 ## Current source boundary
 
+The browser's source-only [V4 transaction builder](../apps/web/src/lib/play-session.ts)
+checks one RPC snapshot of the open Round and PlayBetV4, the verified session
+grant, the projected cap, and a fresh blockhash before signing exactly one
+cashout instruction with the in-memory delegate key. A cross-boundary test
+passes those browser bytes through the engine's candidate-ABI inspector. The
+browser snapshot alone cannot establish independent chain agreement; the
+engine's dual-RPC quote is still required before a ticket exists.
+
 The inspector, dual-RPC quote, short-lived
 [single-use ticket](../apps/engine/src/referral-v4-cashout-ticket.ts),
 [shared fee journal](../apps/engine/src/referral-v4-sponsor-ledger.ts),
