@@ -28,7 +28,7 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-sponsor-absence.ts` | `868987f46e654cdaf1dd653c6f75fc1e719e081c6dcc9f7904452adbc064007b` |
 | `apps/engine/src/referral-v4-sponsor-ledger.ts` | `175d0d51fefcca777090c20b86d6d176feddbf3c0456519fd4c9deaebd44b3d5` |
 | `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `463aaeeae3db1e6808e05c6a7bbeca03015d3844ac5a5fe081a32f8db21c4c12` |
-| `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `6772ebc1d2a2043f24ea4373f677105eb2ea77f8bcb8084357b6479880212f14` |
+| `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `08661506f9e825fa3b298b73522d05fa576614bba0d6dfff1e514bde4796cb77` |
 | `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `423bcad2ad6ef4adb4f769c07e6a00e24181e3e3430cf5b39f2b45d499cf7d69` |
 | `apps/engine/src/referral-v4-sponsor-sender.ts` | `af0c0f6fa0ea03507046351bede7ca885fb43e0812521149998d77e390388153` |
 | `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d8c2365219ca2b6cfd06eb763066720b31fbc70f459c1d98bb9e2ae57c18dcf2` |
@@ -61,7 +61,7 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-cashout-proof.ts` | `acde1bc62f009436a061e210ad53325f8576a8bbffac1a60c001fb7a4692d3fc` |
 | `apps/engine/src/referral-v4-cashout-retry.ts` | `edf2a51c925ef43a6825a3dfe2a170dc685dd497c436043a36c78649f7b0ad16` |
 | `apps/engine/test/referral-v4-close-proof.test.ts` | `d659c6707b4c3bafdbc3b31c05f4cf734c25a490ae4d8d53cd7ebce974c061db` |
-| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `fd8e3bf896bb309f42e50d39933c6aac4fa20d8cec184d14442fca043e7f53e8` |
+| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `8b8d3d17aa508b0a81f88f0facecbe2c560b2e7a23ee14a7c8fd54779ae10c62` |
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |
 | `scripts/monitor-v4-sponsor-retention.mjs` | `eb4908e3546131616c2fc7ab6af546ab54741755411baa418838fccf4d5d946c` |
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
@@ -245,8 +245,9 @@ two-provider finalized receipt checker charges only the actual fee and keeps
 ambiguous or pruned history reserved. Focused tests cover shared campaign
 cap, restart halt, delegate signature preservation, finalized success, and
 divergent/pruned receipts. The source-only serial worker now prepares tickets
-and owns one click operation through trusted tips, paired processed-bank
-sponsor and full ProgramData checks, reservation, durable signer, and a
+outside the sponsor signing queue and owns one click operation through trusted
+tips, paired processed-bank sponsor and full ProgramData checks, reservation,
+durable signer, and a
 one-use first broadcast. Retry or restart requires the complete two-provider
 finalized receipt and deployment review before rebroadcast. Scheduled ticket
 refresh and the live gateway remain unimplemented. Checked cashout absence is

@@ -18,6 +18,8 @@ import { reserveClaimedV4CashoutFee, sponsorSignableV4Cashout,
   from "../src/referral-v4-cashout-lifecycle.ts";
 import { V4SponsorLedger } from "../src/referral-v4-sponsor-ledger.ts";
 import { V4SponsorWorkerLock } from "../src/referral-v4-sponsor-worker-lock.ts";
+import { V4SponsorSerialWorker }
+  from "../src/referral-v4-sponsor-serial-worker.ts";
 import { signClaimedV4CashoutWithLocalKey }
   from "../src/referral-v4-sponsor-local-signer.ts";
 import { sendFreshlySignedV4Cashout }
@@ -298,6 +300,17 @@ test("certified ticket reserves one fee and local signer durably saves both sign
     const ticket = new SourceOnlyV4CashoutTicket(quote, f.raw);
     const claim = ticket.claim(553n, 801n);
     const result = await worker.runExclusive(journal, async () => {
+      const serial = new V4SponsorSerialWorker(ledger, worker!, keyPath,
+        f.rpcs as unknown as ConstructorParameters<typeof V4SponsorSerialWorker>[3],
+        f.rpcs as unknown as ConstructorParameters<typeof V4SponsorSerialWorker>[4],
+        f.rpcs as unknown as ConstructorParameters<typeof V4SponsorSerialWorker>[5],
+        { async sendRawTransaction() { throw new Error("unused"); } });
+      const mutable = Buffer.from(f.raw);
+      const background = serial.prepareCashoutTicket(mutable,
+        f.pins, f.expected, f.review);
+      mutable[0] ^= 1;
+      assert.equal((await background).identity.playBet,
+        quote.inspected.playBet);
       const balanceRpc = (host: string, lamports = 1_900_000,
         wrongCode = false, slot = 553) => ({
         rpcEndpoint: `https://${host}/private-key`,

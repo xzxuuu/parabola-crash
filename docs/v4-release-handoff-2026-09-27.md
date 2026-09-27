@@ -110,8 +110,9 @@ matching finalized receipts from both providers before charging the actual
 fee. A pruned or disagreeing receipt holds the reservation and halts.
 The source-only [cashout retry](../apps/engine/src/referral-v4-cashout-retry.ts)
 reviews the saved signed bytes, finalized receipt, and current code on both
-providers before rebroadcast. The serial worker now owns ticket preparation
-and the click path; it reads trusted tips, claims the ticket, rechecks sponsor
+providers before rebroadcast. The serial worker prepares read-only tickets
+outside its sponsor signing queue, then owns the click path; it reads trusted
+tips, claims the ticket, rechecks sponsor
 balance and full ProgramData in a paired processed-bank read, reserves the
 fee, persists the sponsor signature, and sends inside one exclusive operation.
 Before the fee reservation it rechecks the claim at the later account context

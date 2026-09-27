@@ -161,15 +161,14 @@ export class V4SponsorSerialWorker {
       closeKey, this.closeRpcs[0], this.closeRpcs[1], "devnet"));
   }
 
-  /** Background preparation of an exact delegate-signed cashout. The
-   * background owner must refresh tickets before their blockhash gets old. */
+  /** Background read-only preparation must not occupy the sponsor signing
+   * queue and delay another player's cashout click. The background owner must
+   * refresh tickets before their blockhash gets old. */
   prepareCashoutTicket(raw: Uint8Array, pins: V4SponsorPlacementPins,
     expected: V4CashoutExpected, review: V4CashoutReview) {
-    return this.exclusive(async () => {
-      const quote = await quoteV4PlayCashout(raw, pins, expected,
-        review, this.closeRpcs);
-      return new SourceOnlyV4CashoutTicket(quote, raw);
-    });
+    const candidate = Buffer.from(raw);
+    return quoteV4PlayCashout(candidate, pins, expected, review, this.closeRpcs)
+      .then((quote) => new SourceOnlyV4CashoutTicket(quote, candidate));
   }
 
   /** One click stays inside the queue through trusted tip read, ticket claim,

@@ -66,7 +66,8 @@ persistence. Placement, close, and cashout fees use the same campaign, daily,
 wallet, and action limits. Restart with an unsigned or signed cashout halts
 admission until reconciliation. Missing receipts after expiry do not release
 the reservation. The [serial worker](../apps/engine/src/referral-v4-sponsor-serial-worker.ts)
-now prepares tickets in the background and keeps a click in one exclusive
+prepares read-only tickets outside the sponsor signing queue, so a slow quote
+cannot block another player's click. It keeps a click in one exclusive
 queue entry through trusted tip and two-provider processed-bank sponsor,
 Program, and full ProgramData reads, fee reservation, signing, and first
 broadcast. A one-use process-local handle permits that first send only for
