@@ -44,6 +44,8 @@ dependency. Replacing that serialization library inside the current Anchor
 version would require a separately reviewed framework upgrade.
 
 CI now runs the npm regression gate and `cargo audit --file Cargo.lock` after
-installing the pinned audit tool version. A green lockfile audit is one input
+installing the pinned audit tool version. The workflow caches that exact
+`cargo-audit` binary and cancels superseded runs on the same branch, while
+still running the audit on each completed run. A green lockfile audit is one input
 to release review; it does not evaluate contract logic, RPC trust, sponsor
 key custody, or live deployment behavior.
