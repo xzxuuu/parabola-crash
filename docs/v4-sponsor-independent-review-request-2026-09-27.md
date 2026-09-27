@@ -37,7 +37,9 @@ header match.
 | `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `e04fe4eac4a81f53c1c57074b270a1735c6266ba797eda2bfdc00711c6d83e8a` |
 | `apps/engine/src/referral-v4-sponsor-sender.ts` | `af0c0f6fa0ea03507046351bede7ca885fb43e0812521149998d77e390388153` |
 | `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d8c2365219ca2b6cfd06eb763066720b31fbc70f459c1d98bb9e2ae57c18dcf2` |
-| `apps/engine/src/referral-v4-close-proof.ts` | `62275334946679d3a5c5af21b1526bf2dfe4bb79baae39021a7f3137d1aba945` |
+| `apps/engine/src/referral-v4-close-proof.ts` | `19db21aade43316c391538e481d0c5b15f9258944a39b608f4630f41e1c0e812` |
+| `apps/engine/src/referral-v4-close-maintenance.ts` | `692859d962230b66296b5fd30cae17c1c39f0ff2c3703ed58493db1042669c0d` |
+| `apps/engine/test/referral-v4-close-maintenance.test.ts` | `400baa2c6268c4f7ba47b3a9f27cc8e553b1dfbb4d9a31d25f5637b3e0a30870` |
 | `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
 | `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |
 | `apps/engine/src/referral-v4-placement-ingress.ts` | `5ea3d97cddb57ba633dc17199381ae0ef87b3ce37ac369602cbf501d1c6178f1` |
@@ -49,9 +51,9 @@ header match.
 | `apps/engine/test/referral-v4-deployment-gate.test.ts` | `f6446647ecb7f826ae5cd7a581dc50dd0645fc54e6dd9b9ab4a65657576f3532` |
 | `apps/engine/src/referral-v4-archival-header.ts` | `df85c45a16e9054b27bbfc1a13610b3617922ed0f0dca1823efcb9dfc3f4bc70` |
 | `apps/engine/test/referral-v4-archival-header.test.ts` | `6d1622a70140c0cdb769862b4a34593ff466274fb51051b23fc01a543cce1f8c` |
-| `apps/engine/src/referral-v4-runtime.ts` | `98ff5bf43c593e7b1222257b63ed983aaed96b4a6925eb6103514d58b6aca6e7` |
-| `apps/engine/src/v4-cutover-runtime.ts` | `c7ab0ebd6ee4251cbe95567a4b8f8176ad0a4a809730b3cb73fc84d28f67ca42` |
-| `apps/engine/test/referral-v4-runtime.test.ts` | `90183cad16cc72fa53cd65b7083f1cf68eeb0573a7165d8198e0f5d163b90d54` |
+| `apps/engine/src/referral-v4-runtime.ts` | `1f9b87bb6c6c81ad2d8c24905404ce8dc03f93236393062a667477b1ff52a6fd` |
+| `apps/engine/src/v4-cutover-runtime.ts` | `4056e2698e3a8131eed14ab228c081f216306b9f6d054d5ef3b9c5568f41123e` |
+| `apps/engine/test/referral-v4-runtime.test.ts` | `0a618d495ac85b89b540cb943fa640ec5a243fea4f872ff1330c7005aa551fa2` |
 | `apps/engine/src/v4-engine-config.ts` | `521e64c74cb34f171e22d87241b62894a8b4e63a657b5afad0c355262cf1b1b7` |
 | `apps/engine/src/main-v4-candidate.ts` | `ba1c4a86ff4390e1d50e224a22f53e22f7e54078cd2328b50480bd7a889a03b7` |
 | `apps/engine/test/v4-engine-config.test.ts` | `84d37784e054a81410ac713ab1306f5b298a35259ee1cccc59911adad87d6f31` |
@@ -84,7 +86,7 @@ header match.
 | `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `be381b5df1e3967ccafec3bd63f8369bbe3ec6c8ca0752074a7103366235f94f` |
 | `apps/engine/src/referral-v4-cashout-proof.ts` | `acde1bc62f009436a061e210ad53325f8576a8bbffac1a60c001fb7a4692d3fc` |
 | `apps/engine/src/referral-v4-cashout-retry.ts` | `edf2a51c925ef43a6825a3dfe2a170dc685dd497c436043a36c78649f7b0ad16` |
-| `apps/engine/test/referral-v4-close-proof.test.ts` | `d659c6707b4c3bafdbc3b31c05f4cf734c25a490ae4d8d53cd7ebce974c061db` |
+| `apps/engine/test/referral-v4-close-proof.test.ts` | `45b41705d1e2da4d7873d7c5c1ef28e0f68a10aacf45daa900b64597ec9326c2` |
 | `apps/engine/test/referral-v4-cashout-quote.test.ts` | `a6685d75e4dbd9c94af217b74a1299e395dbeef9c09816fa3aeea1d435d02915` |
 | `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `102a2f9b0926c627caa8abb766a59efeb62237fb1ba4405d02f33a849950ea76` |
 | `apps/web/src/lib/play-session.ts` | `286851fa5055a35683cedeb7a11801e328a07b8eac9fcff42a04331e11d4a583` |
@@ -120,7 +122,10 @@ header match.
    first remains uncertain?
    Does the dedicated worker hold the process lock throughout review, signing,
    persistence, broadcast, and absence recovery? Can any direct journal or
-   sender route bypass it, or can lock release race a broadcast?
+   sender route bypass it, or can lock release race a broadcast? Check the
+   new bounded close-maintenance pass: it retries saved signed bytes first,
+   skips in-flight unsigned reservations, pages past unready bets, and must
+   never run in the live cashout request path.
 2. Does the checked archive interval cover every possible inclusion of a
    signed or unsigned close, including a dropped processed quote fork, failed
    transactions, skipped slots, CPI, loaded addresses, and blockhash expiry?

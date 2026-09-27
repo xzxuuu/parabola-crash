@@ -108,6 +108,7 @@ test("source-only V4 runtime assembles one journal and matched gateways after de
         runtime.cashout.capabilities());
       assert.equal(runtime.placement.capabilities().sponsor, f.input.sponsor);
       assert.equal(runtime.retentionAtStartup.status, "healthy");
+      assert.equal((await runtime.closeMaintenance.runOnce()).kind, "idle");
       await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
         /already active or lock is unavailable/);
     } finally { runtime.close(); }

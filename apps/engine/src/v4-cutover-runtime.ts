@@ -109,7 +109,12 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
     });
     if (!assertLease()) throw new Error("V4 cutover operator lease was lost");
     return Object.freeze({ settlement: executor, placement: sponsor.placement,
-      cashout: sponsor.cashout, admissionOpen: sponsor.admissionOpen,
+      cashout: sponsor.cashout,
+      runCloseMaintenanceOnce: () => {
+        if (!assertLease()) throw new Error("V4 close maintenance requires operator lease");
+        return sponsor.closeMaintenance.runOnce();
+      },
+      admissionOpen: sponsor.admissionOpen,
       refreshRetention: sponsor.refreshRetention,
       primaryConnection: providers[0],
       programId: programId.toBase58(), genesisHash: DEVNET_GENESIS_HASH,

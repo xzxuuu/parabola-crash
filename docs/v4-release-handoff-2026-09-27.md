@@ -470,9 +470,14 @@ and LiteSVM contract evidence and exact candidate hashes are in
    private config custody and bounded fee policies, and rejects unknown
    fields. Its startup test proves configuration failure releases the operator
    lease before listening. The [candidate configuration guide](v4-engine-candidate-config.md)
-   states the required inputs and makes clear that a sponsor close keeper and
-   deployed Devnet rehearsal are still missing. The engine suite passed
-   357/357 after this addition.
+   states the required inputs. A source-only bounded
+   [close maintenance pass](../apps/engine/src/referral-v4-close-maintenance.ts)
+   now retries saved signed closes before proposing new ones. It is exposed by
+   the sponsor and cutover runtimes, but is not scheduled in the candidate
+   engine: slow dual-RPC close proofs must not delay a live cashout click.
+   Restart reconciliation, scheduling during a reviewed maintenance window,
+   and a deployed Devnet rehearsal remain open release work. The engine suite
+   passed 357/357 before this close-maintenance addition.
    The live V2 entry point does not instantiate this runtime or expose V4
    paid routes; independent review and a deployed Devnet drill remain.
    Build/review a final Devnet-key ELF and matching

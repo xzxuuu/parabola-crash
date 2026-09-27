@@ -608,6 +608,22 @@ test("ordinary pre-retention close denial leaves sponsorship usable", async () =
   f.ledger.close();
 });
 
+test("a finalized blockhash advancing before the close quote can be retried", async () => {
+  const f = makeFixture();
+  const advanced = {
+    ...rpc(f.closeTx),
+    getLatestBlockhashAndContext: async () => ({ context: { slot: 216_601 },
+      value: { blockhash: random(), lastValidBlockHeight: 500 } }),
+  } as V4CloseRpc;
+  await assert.rejects(reserveVerifiedV4CloseFee(f.ledger, f.placed.key,
+    f.closeTx.serializeMessage(), advanced,
+    { ...advanced, rpcEndpoint: "http://127.0.0.1:8898" },
+    "localnet", 1_000_002), /blockhash advanced/);
+  assert.equal(f.ledger.haltReason(), null);
+  assert.equal(f.ledger.pendingWalletCommitmentLamports(), 0n);
+  f.ledger.close();
+});
+
 test("a stale second RPC block height cannot approve a close fee quote", async () => {
   const f = makeFixture();
   await assert.rejects(reserveVerifiedV4CloseFee(f.ledger, f.placed.key,

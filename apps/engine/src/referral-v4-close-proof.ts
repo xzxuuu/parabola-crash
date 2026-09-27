@@ -193,8 +193,13 @@ export async function reserveVerifiedV4CloseFee(ledger: V4SponsorLedger,
     ]);
     const latestSlots = latest.map((value) => safe(value.context.slot, "blockhash slot"));
     const checkedHeights = heights.map((value) => safe(value, "height"));
-    if (latest.some((value, index) => value.value.blockhash !== tx.recentBlockhash ||
-          latestSlots[index]! < slots[index]!) ||
+    // A finalized hash can advance while the caller builds the message and
+    // this quote reads both RPCs. No reservation exists yet, so this is an
+    // ordinary retry condition rather than a journal halt.
+    if (latest.some((value) => value.value.blockhash !== tx.recentBlockhash)) {
+      notReady("finalized blockhash advanced before the close quote");
+    }
+    if (latest.some((value, index) => latestSlots[index]! < slots[index]!) ||
         latestSlots[0]! > latestSlots[1]! + 2n ||
         latestSlots[1]! > latestSlots[0]! + 2n ||
         checkedHeights[0]! > checkedHeights[1]! + 2n ||

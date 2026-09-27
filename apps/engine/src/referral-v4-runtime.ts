@@ -22,6 +22,8 @@ import { verifyLocalV4SponsorKey }
   from "./referral-v4-sponsor-local-signer.ts";
 import { V4SponsorSerialWorker }
   from "./referral-v4-sponsor-serial-worker.ts";
+import { V4SponsorCloseMaintenance }
+  from "./referral-v4-close-maintenance.ts";
 import { V4SponsorWorkerLock }
   from "./referral-v4-sponsor-worker-lock.ts";
 
@@ -43,6 +45,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
 }): Promise<Readonly<{
   placement: SourceOnlyV4PlacementIngress;
   cashout: SourceOnlyV4CashoutTicketPool;
+  closeMaintenance: V4SponsorCloseMaintenance;
   retentionAtStartup: V4SponsorRetentionResult;
   admissionOpen(): boolean;
   refreshRetention(): Promise<V4SponsorRetentionResult>;
@@ -153,6 +156,8 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
       sponsorKeyPath, providers, providers, archival,
       { sendRawTransaction: (bytes, options) =>
         providers[0].sendRawTransaction(Buffer.from(bytes), options) });
+    const closeMaintenance = new V4SponsorCloseMaintenance(ledger, worker,
+      providers[0]);
     const witness = createSourceOnlyV4PlacementWitnessResolver({
       rpc: providers[0], campaignIdHash, policyHash });
     let retentionHealthy = true;
@@ -200,7 +205,8 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
       closed = true;
       clearInterval(timer);
     };
-    return Object.freeze({ placement, cashout, retentionAtStartup,
+    return Object.freeze({ placement, cashout, closeMaintenance,
+      retentionAtStartup,
       admissionOpen, refreshRetention, close: () => {
         stopAdmission();
         lock!.close();

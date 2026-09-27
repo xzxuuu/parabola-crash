@@ -4,8 +4,13 @@
 entry point. The default `npm run dev:engine` and `npm run start -w @crash/engine`
 still execute the V2 process. Do not run this candidate against the live V2
 program: its exact V4 executable and IDL checks must fail before listening.
-The candidate has no scheduled sponsor close worker and is not a sustained
-paid-routing configuration.
+The sponsor runtime now exposes a bounded `closeMaintenance.runOnce()` pass
+through its serial worker, and the cutover runtime wraps it in an operator
+lease check. The candidate entry point does not schedule that
+pass. It must run only during a reviewed maintenance window, outside live
+cashout traffic. A restart with an unresolved intent still requires explicit
+archival reconciliation before the runtime can start, so this is not yet a
+sustained paid-routing configuration.
 
 Create one owner-only JSON file in an owner-only directory outside Git, such
 as `target/devnet/v4-engine.json`. The candidate IDL path must point to the
