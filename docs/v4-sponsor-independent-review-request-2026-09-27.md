@@ -1,0 +1,222 @@
+# V4 sponsor independent review request — 27 September 2026
+
+## Status and review boundary
+
+This is a source-only review packet, not an audit result. The live Devnet
+program and served IDL are V2. Paid V4 routing, the live sponsor signer, sender,
+close worker, archival ingestion, and off-host backup transport are disabled.
+An external reviewer must inspect the exact source and candidate binary before
+any paid route is enabled. New source changes require a new hash manifest and
+retest.
+
+The staged Devnet-key V4 contract ELF is 1,300,104 bytes with SHA-256
+`e8ad8cc923cff7f47ceb2aa852d292114c31cf93eb49e6b5d492d4521fd0ffd8`.
+The staged Devnet IDL is 190,796 bytes with SHA-256
+`7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea`.
+These are **candidate** hashes from the upgrade readiness record, not a claim
+that the binary implements the IDL or is approved for deployment.
+
+## Source pins for recovery, settlement, and local backup review
+
+| File | SHA-256 |
+| --- | --- |
+| `apps/engine/src/referral-v4-sponsor-close-absence.ts` | `98632a684953cfcd0af49ea881a0189b63de6dad24c2cfcc33916df5552842e2` |
+| `apps/engine/src/referral-v4-sponsor-absence.ts` | `868987f46e654cdaf1dd653c6f75fc1e719e081c6dcc9f7904452adbc064007b` |
+| `apps/engine/src/referral-v4-sponsor-ledger.ts` | `175d0d51fefcca777090c20b86d6d176feddbf3c0456519fd4c9deaebd44b3d5` |
+| `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `463aaeeae3db1e6808e05c6a7bbeca03015d3844ac5a5fe081a32f8db21c4c12` |
+| `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `e751bc2edb2cff48163f5ac7890590d3ec8cc04ef30b21cab51ebbabdaee4c74` |
+| `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `4cf36c4ecdfe8302d70cb09948bb284c2989faa48f80d4b8aff336c42d9436fb` |
+| `apps/engine/src/referral-v4-sponsor-sender.ts` | `af0c0f6fa0ea03507046351bede7ca885fb43e0812521149998d77e390388153` |
+| `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d8c2365219ca2b6cfd06eb763066720b31fbc70f459c1d98bb9e2ae57c18dcf2` |
+| `apps/engine/src/referral-v4-close-proof.ts` | `62275334946679d3a5c5af21b1526bf2dfe4bb79baae39021a7f3137d1aba945` |
+| `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
+| `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |
+| `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
+| `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
+| `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |
+| `apps/engine/src/referral-v4-sponsor-cashout-absence.ts` | `32d4334c20105e295a2bc765bfc0f5cc97e0ba6213abea819fdd4f08551fccb6` |
+| `apps/engine/test/referral-v4-sponsor-cashout-absence.test.ts` | `f8023351fa82790b6e4235a27b247b9a5c9156df0d279f213e45fcc2a8ad7d20` |
+| `apps/engine/test/referral-v4-sponsor-absence.test.ts` | `b24678e3e016ebe556768d9f001802775adefa6c7b94963f905ad716ce8a1b20` |
+| `apps/engine/test/referral-v4-sponsor-close-absence.test.ts` | `d1bf1f7458ebafe308129c3b61a3ff7ad92a0bf92cb53fa37961f3fc47ac5208` |
+| `apps/engine/test/referral-v4-sponsor-ledger.test.ts` | `90a52de7ed8e48aded0d728fbbb8a704cc10ef076d333fc28c2ce9cce3cbc9e4` |
+| `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `fa4512f7d6b21a0ecd780c9985a0742ec19c55417a995bea0be1638c2052a5e7` |
+| `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
+| `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
+| `apps/engine/src/mixed-v4-settlement.ts` | `3fb50126354d4f6c26e90c7ca5b3068e6944ff67d25af3b3db72e892b47550de` |
+| `apps/engine/src/mixed-v4-settlement-executor.ts` | `99b55f94ff2f00f36933ba03f932ee5b8f860492add647e2695d61cc44a74296` |
+| `apps/engine/src/mixed-v4-settlement-receipt.ts` | `dc595691249cf01365ea385a4edfe9bcf0a85ce72b6811d51b8815711f2dea12` |
+| `apps/engine/src/mixed-v4-settlement-absence.ts` | `c6ffb9d6001c48e6804bfd33050b2e9e86d5d8f487d0d22043b48057b196e6e1` |
+| `apps/engine/test/mixed-v4-settlement.test.ts` | `97e852d8c61f6c4c9b321fdd890e36259ceda67653970b8baa4f0d53288510dd` |
+| `apps/engine/src/referral-v4-cashout-inspector.ts` | `2505589871b285c9f2e427f4400aa453be2eb210e5dd1b4dbc334b3ead3bb318` |
+| `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `96c46ea2045a84f8530861329489eeeae4e51c2ca7658e7ec6ecec0c85a54306` |
+| `apps/engine/src/referral-v4-cashout-quote.ts` | `0f35cdecf3bb0997de6e2b02b0bf0b57fd889b65c45774e8701776691f0ff330` |
+| `apps/engine/src/referral-v4-cashout-ticket.ts` | `fa9245ade582bf9a639c87bbf940ea59c7908422065be62d2845837201eb2f6b` |
+| `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `eddc76f0c602fec5ce10c7b31531dc6a9d6d1ad788d1bd82a920b99fd7784df6` |
+| `apps/engine/src/referral-v4-cashout-proof.ts` | `acde1bc62f009436a061e210ad53325f8576a8bbffac1a60c001fb7a4692d3fc` |
+| `apps/engine/src/referral-v4-cashout-retry.ts` | `2af351450ba10e67ec514a465269546d189d4856faac1cf70842ed33e130f95f` |
+| `apps/engine/test/referral-v4-close-proof.test.ts` | `d659c6707b4c3bafdbc3b31c05f4cf734c25a490ae4d8d53cd7ebce974c061db` |
+| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `0f1829d27feb61909c2369ff59a857b1407aa3004163f0ed3278f0040d6384e1` |
+| `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |
+| `scripts/monitor-v4-sponsor-retention.mjs` | `eb4908e3546131616c2fc7ab6af546ab54741755411baa418838fccf4d5d946c` |
+| `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
+| `scripts/run-v4-sponsor-local-cycle.mjs` | `1487cd7b4c4065803343fe9bf910c82baf77f138c7514f262839a9f6bca46c23` |
+| `scripts/smoke-v4-sponsor-close-absence.mjs` | `640b765d242879b60993de5c48a64d5c7e0d61678b0a3c86c7e2f27f08224fc2` |
+
+## Questions for the independent reviewer
+
+1. Can any close be signed or broadcast before its exact message, fee cap,
+   sponsor wallet liability, and dual-finalized floor are durable? Can a
+   restart or competing process produce a second different close while the
+   first remains uncertain?
+   Does the dedicated worker hold the process lock throughout review, signing,
+   persistence, broadcast, and absence recovery? Can any direct journal or
+   sender route bypass it, or can lock release race a broadcast?
+2. Does the checked archive interval cover every possible inclusion of a
+   signed or unsigned close, including a dropped processed quote fork, failed
+   transactions, skipped slots, CPI, loaded addresses, and blockhash expiry?
+   Is target-PlayBet classification sufficiently conservative?
+   Can an exact placement or close retry race with either absence scan, and
+   what exclusive-worker boundary must surround review and broadcast?
+3. Can provider disagreement, incomplete parsed block data, a pruned floor,
+   a changed ProgramData pin, or a corrupted journal/transcript ever free a
+   fee reservation or permit a new attempt? Does an absence release leave
+   PlayBet rent outstanding?
+4. Are the SQLite migration and `proven_absent` invariants sound for both
+   pre-existing NULL-floor close rows and signed/unsigned new rows? Are backup
+   replay and halt-clear validation mandatory on every recovery path?
+5. Is the encrypted archive format, random key custody, atomic publication,
+   authentication, restore validation, and failure cleanup suitable for the
+   operating environment? What key rotation, off-host copy, and restore drill
+   procedure is required? Check that the combined local cycle cannot claim
+   health from a wrong journal pin, stale live code, failed archive, or failed
+   restore, and that it reports a nonzero exit while preserving any archive
+   already published.
+6. Independently verify the contract ELF against the reviewed Rust source and
+   IDL, rent recipient and retention-slot rules, settlement dependencies,
+   account layout, and cross-generation migration. Review V4 sponsor signer
+   custody and live routing when those components exist. Check that the
+   V2 runtime fails closed on a staged V4 deployment until the served IDL,
+   mixed settlement gateway, Play relay, and close worker are rolled out
+   together.
+7. For the source-only mixed settlement sender, verify that every signed batch
+   came from the complete four-generation scan; that a timeout, restart,
+   changed ProgramData, stale status, wrong signature, or expired blockhash
+   cannot authorize a second different transaction while inclusion remains
+   unknown; that both independent finalized receipts bind the saved signature,
+   message, slot, fee, and outcome; and that the journal's process and lease
+   boundaries are adequate.
+   Review the saved pre-signing floor, complete paired block scan, exact
+   signature classification, atomic `proven_absent` transition, and startup
+   transcript replay before any live operator integration.
+8. Check that the V4 Play cashout inspector accepts only the reviewed
+   candidate instruction and canonical PlayBet/round/session PDAs, then
+   review the separate dual-RPC chain quote, certified ticket, same-wallet
+   sponsor budget journal, local signer, and finalized receipt rule.
+   The signer must never return unjournaled bytes. Check the source-only
+   receipt-first exact-byte send/retry, exclusive worker, and checked cashout
+   absence recovery before live routing.
+   In particular, assess quote latency near a cashout cutoff and whether the
+   finalized floor can be reused safely without delaying the user's click.
+   The [latency plan](v4-cashout-fast-path.md) records an 8.2-second
+   sequential read-only sample against current V2 Devnet RPCs; verify that
+   background preparation and a fresh click-time check preserve the on-chain
+   inclusion-slot rule without exhausting sponsor fee budgets.
+
+## Local evidence and remaining gates
+
+The engine suite passed 315/315 after checked cashout absence recovery and
+startup replay of all three absence transcripts. Startup rejects missing or
+orphaned transcript tables before sponsorship can resume. The
+cashout absence file passed 5/5, the cashout quote file passed 5/5, the
+close/cashout receipt file passed 17/17, and engine typecheck passed on this source
+revision. Close-absence tests cover expiry, failed possible inclusion, exact
+signature, unrelated sponsor activity, missing/pruned blocks, wrong or absent floor,
+replay, and backup tampering. Local encrypted backup tests cover restore,
+wrong key, ciphertext tampering, file modes, and non-overwrite. An encrypted
+restore drill also replayed a real close absence transcript. These are
+self-produced tests, not independent security assurance. A read-only RPC
+retention sample succeeded; it is not continuous archival proof or a service
+retention commitment. A separate synthetic close parser smoke and a disposable
+journal local-cycle smoke passed against the two current Devnet RPCs. Both
+sampled live V2 ProgramData; neither tests a deployed V4 close worker.
+Focused close retry tests now cover saved-byte review, code and blockhash
+drift, ambiguous transport, and signature mismatch. The journal rejects a
+broadly accessible WAL directory and symlinked database path.
+The source-only serial worker coordinates placement, close, retries, and both
+absence scans under one held lock. A focused test confirms signed placement
+bytes are durable before transport and an exact retry waits for an in-flight
+send. Another test removes the lock file during retry review and confirms no
+broadcast, a held reservation, and a halted journal. Persistent-journal signer,
+sender, and absence helpers now require the lock's active serialized async
+context; direct calls without it fail before broadcast or proof. In-memory
+fixtures retain direct helper access for testing. A persistent-journal
+placement or close absence proof must resolve in the same worker operation
+that performed its scan. No live gateway imports this worker, so integration
+and independent bypass review remain release gates.
+The startup guard now requires the exact current V2 ProgramData for the
+served V2 settlement IDL or the exact reviewed V3 ELF for its checked-payout
+IDL. It identifies the staged V4 ELF but refuses to start the V2 runtime on
+it. A child-process test verifies rejection before the engine listens and
+immediate release of the operator lease. The configured private RPC still
+reported the canonical Devnet genesis and current V2 ProgramData pin in a
+read-only sample; this does not verify a future V4 deployment.
+The source-only mixed settlement sender durably records one signed batch
+before broadcast and reuses its exact bytes after an ambiguous send and
+SQLite restart. Its focused test covered all four bet generations, finalized
+reconciliation, expired-unknown halt, and wrong-signature halt. It is not
+imported by the live V2 controller, and archival resolution of an expired
+unknown settlement has not been implemented.
+The retry also rechecks the operator lease after the asynchronous ProgramData
+read; a focused race test loses the lease during that read and confirms no
+broadcast until the lease is held again.
+Journal replay checks the saved round and settle/refund label against the
+signed instruction discriminators and round PDA. A tampered round label
+halts on reopen.
+The source-only V4 Play cashout inspector checks exact account order,
+delegate and sponsor signature positions, an empty sponsor signature, the
+candidate IDL ABI, and bounded compute fees. Its focused tests reject
+altered IDL, wrong PDAs or metas, extra instructions, and a signed sponsor
+slot. No V4 cashout route imports it yet.
+The source-only cashout quote checks both providers' code and account bytes,
+exact fee, blockhash, session, sponsor balance, and cutoff, then obtains a
+paired finalized floor and rechecks the cutoff. Its in-process certification
+rejects object copies and modified message bytes. It is not a sponsor fee
+journal or signer, and its latency has not been measured against live V4 RPCs.
+Its source-only ticket is single use and rejects a click after the checked
+curve, session, round, or blockhash window; the caller must supply a trusted
+current slot and height. The claim and deployment pins now gate a reservation
+in the same SQLite sponsor journal as placement and close. The local Devnet
+signer persists the exact two-signature cashout before returning bytes. A
+two-provider finalized receipt checker charges only the actual fee and keeps
+ambiguous or pruned history reserved. Focused tests cover shared campaign
+cap, restart halt, delegate signature preservation, finalized success, and
+divergent/pruned receipts. The source-only serial worker now prepares tickets
+and owns one click operation through trusted tips, reservation, durable signer,
+receipt-first exact-byte sender, and retry. Scheduled ticket refresh and the
+live gateway remain unimplemented. Checked cashout absence is source only and
+still needs independent review and operational archive coverage. The click
+path's serial RPC review has not met a V4 latency target.
+A local certified quote fixture now exercises ticket claim, persistent fee
+reservation under the worker lock, owner-only sponsor key, and durable
+two-signature bytes in one operation. The backup snapshot count now includes
+pending cashouts, and the retention monitor includes their pre-signing floors;
+focused tests cover both accounting paths.
+The ticket's lifetime now starts at quote certification; a focused clock test
+shows that delaying ticket construction cannot renew an old quote.
+The click path now obtains a fresh, two-provider sponsor balance certificate
+under the serial worker lock and uses the lower of that balance and the quote
+balance. This closes the stale-wallet-reserve gap after another sponsored spend.
+The new cashout absence proof scans from the original finalized floor through
+blockhash expiry, stores a durable checked-block transcript, and releases
+only an unused fee. Focused synthetic tests include signed and unsigned
+attempts, failed possible inclusion, provider gaps, copied proof, worker
+scope, encrypted restore, and tampering. A real Devnet archival recovery
+drill and independent review remain open.
+
+Before paid routing: obtain an independent review report tied to these exact
+hashes and a final candidate ELF/IDL; operate two genuinely independent
+archival sources with monitored complete finalized history; keep encrypted
+journal backups and keys separately off-host; drill restore and reconciliation;
+review and integrate the serial worker as the exclusive signer, sender, and
+absence boundary, complete the live ABI rollout, then run a V4 Devnet smoke
+against the deployed ProgramData pin.

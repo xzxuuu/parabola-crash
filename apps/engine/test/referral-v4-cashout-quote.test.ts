@@ -1,0 +1,331 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+import test from "node:test";
+import { Keypair, PublicKey, SystemProgram, Transaction,
+  TransactionInstruction, type AccountInfo, type Connection }
+  from "@solana/web3.js";
+import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
+import { assertCertifiedV4CashoutQuote,
+  quoteV4PlayCashout } from "../src/referral-v4-cashout-quote.ts";
+import { SourceOnlyV4CashoutTicket }
+  from "../src/referral-v4-cashout-ticket.ts";
+import { reserveClaimedV4CashoutFee, sponsorSignableV4Cashout,
+  verifyV4CashoutClickBalance }
+  from "../src/referral-v4-cashout-lifecycle.ts";
+import { V4SponsorLedger } from "../src/referral-v4-sponsor-ledger.ts";
+import { V4SponsorWorkerLock } from "../src/referral-v4-sponsor-worker-lock.ts";
+import { signClaimedV4CashoutWithLocalKey }
+  from "../src/referral-v4-sponsor-local-signer.ts";
+import { backupV4SponsorJournal }
+  from "../src/referral-v4-sponsor-backup.ts";
+
+const program = new PublicKey(DEVNET_PROGRAM_ID);
+const loader = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+const disc = (scope: string, name: string) => createHash("sha256")
+  .update(`${scope}:${name}`).digest().subarray(0, 8);
+const u64 = (value: bigint) => {
+  const bytes = Buffer.alloc(8); bytes.writeBigUInt64LE(value); return bytes;
+};
+const pda = (seed: string, ...parts: Buffer[]) => PublicKey.findProgramAddressSync([
+  Buffer.from(seed), ...parts,
+], program);
+const programAccount = (data: Buffer, owner = program,
+  executable = false, lamports = 1_000_000): AccountInfo<Buffer> => ({
+  data, owner, executable, lamports, rentEpoch: 0,
+});
+
+function fixture() {
+  const sponsor = Keypair.generate();
+  const delegate = Keypair.generate();
+  const owner = Keypair.generate().publicKey;
+  const roundId = 12n;
+  const round = pda("round", u64(roundId));
+  const bet = pda("play_bet_v4", round[0].toBuffer(), owner.toBuffer());
+  const session = pda("play_session", owner.toBuffer());
+  const blockhash = Keypair.generate().publicKey.toBase58();
+  const floorHash = Keypair.generate().publicKey.toBase58();
+  const previousHash = Keypair.generate().publicKey.toBase58();
+  const abi = [["round", false, false], ["play_bet_v4", true, false],
+    ["session", false, false], ["authority", false, true],
+    ["sponsor", true, true]] as const;
+  const idl = Buffer.from(JSON.stringify({ address: program.toBase58(),
+    metadata: { name: "crash_bankroll" }, instructions: [{
+      name: "request_referral_play_cashout_v4",
+      discriminator: [...disc("global", "request_referral_play_cashout_v4")],
+      accounts: abi.map(([name, writable, signer]) => ({ name, writable, signer })),
+      args: [],
+    }],
+  }));
+  const keys = [round[0], bet[0], session[0], delegate.publicKey, sponsor.publicKey]
+    .map((pubkey, index) => ({ pubkey,
+      isWritable: abi[index]![1], isSigner: abi[index]![2] }));
+  const tx = new Transaction({ feePayer: sponsor.publicKey, recentBlockhash: blockhash });
+  tx.add(new TransactionInstruction({ programId: program, keys,
+    data: disc("global", "request_referral_play_cashout_v4") }));
+  tx.partialSign(delegate);
+  const raw = tx.serialize({ requireAllSignatures: false, verifySignatures: false });
+  const [dataAddress] = PublicKey.findProgramAddressSync([program.toBuffer()], loader);
+  const executable = Buffer.alloc(36);
+  executable.writeUInt32LE(2, 0);
+  dataAddress.toBuffer().copy(executable, 4);
+  const programData = Buffer.alloc(46);
+  programData.writeUInt32LE(3, 0);
+  u64(10n).copy(programData, 4);
+  const programHash = createHash("sha256").update(programData).digest("hex");
+  const roundData = Buffer.alloc(191);
+  disc("account", "Round").copy(roundData);
+  pda("vault")[0].toBuffer().copy(roundData, 8);
+  u64(roundId).copy(roundData, 40);
+  u64(500n).copy(roundData, 48);
+  u64(700n).copy(roundData, 56);
+  roundData[190] = round[1];
+  const betData = Buffer.alloc(298);
+  disc("account", "PlayBetV4").copy(betData);
+  round[0].toBuffer().copy(betData, 8);
+  owner.toBuffer().copy(betData, 40);
+  delegate.publicKey.toBuffer().copy(betData, 72);
+  sponsor.publicKey.toBuffer().copy(betData, 104);
+  Keypair.generate().publicKey.toBuffer().copy(betData, 136);
+  Keypair.generate().publicKey.toBuffer().copy(betData, 168);
+  Keypair.generate().publicKey.toBuffer().copy(betData, 200);
+  u64(10_000_000n).copy(betData, 232);
+  betData.writeUInt32LE(30_000, 240);
+  u64(30_000_000n).copy(betData, 244);
+  u64(520n).copy(betData, 264);
+  u64(100_000n).copy(betData, 280);
+  betData[297] = bet[1];
+  const sessionData = Buffer.alloc(106);
+  disc("account", "PlaySession").copy(sessionData);
+  owner.toBuffer().copy(sessionData, 8);
+  delegate.publicKey.toBuffer().copy(sessionData, 40);
+  u64(700n).copy(sessionData, 72);
+  u64(100_000_000n).copy(sessionData, 80);
+  u64(1_000_000_000n).copy(sessionData, 88);
+  sessionData[104] = 1;
+  sessionData[105] = session[1];
+  const infos = new Map([
+    [program.toBase58(), programAccount(executable, loader, true)],
+    [dataAddress.toBase58(), programAccount(programData, loader)],
+    [round[0].toBase58(), programAccount(roundData)],
+    [bet[0].toBase58(), programAccount(betData)],
+    [session[0].toBase58(), programAccount(sessionData)],
+    [sponsor.publicKey.toBase58(), programAccount(Buffer.alloc(0),
+      SystemProgram.programId, false, 2_000_000)],
+  ]);
+  const pins = { genesisHash: DEVNET_GENESIS_HASH, programId: program,
+    programDataSha256: programHash,
+    idlSha256: createHash("sha256").update(idl).digest("hex"), idlBytes: idl };
+  const expected = { sponsor: sponsor.publicKey, owner,
+    delegate: delegate.publicKey, roundId };
+  const review = { minimumSponsorReserveLamports: 1_000_000n };
+  const state = { finalProcessedSlot: 552, postFloorSlot: 0,
+    processedSlotCalls: 0, auditBetMismatch: false,
+    wrongProgram: false, throwWithSecret: false };
+  function rpc(host: string, audit: boolean): Connection {
+    return {
+      rpcEndpoint: `https://${host}/private-api-key`,
+      async getGenesisHash() {
+        if (state.throwWithSecret) throw new Error("https://secret/private-api-key");
+        return DEVNET_GENESIS_HASH;
+      },
+      async getMultipleAccountsInfoAndContext(addresses: PublicKey[], config: unknown) {
+        const finalized = config === "finalized";
+        return { context: { slot: finalized ? 520 : 550 },
+          value: addresses.map((address) => {
+            const info = infos.get(address.toBase58()) ?? null;
+            if (audit && state.auditBetMismatch && address.equals(bet[0])) {
+              return programAccount(Buffer.from(betData).fill(1, 280, 288));
+            }
+            if (state.wrongProgram && address.equals(dataAddress)) {
+              return programAccount(Buffer.from(programData).fill(9, 45), loader);
+            }
+            return info;
+          }) };
+      },
+      async getFeeForMessage() { return { context: { slot: 551 }, value: 10_000 }; },
+      async getLatestBlockhashAndContext() {
+        return { context: { slot: 551 }, value: {
+          blockhash, lastValidBlockHeight: 1_000,
+        } };
+      },
+      async isBlockhashValid() { return { context: { slot: 551 }, value: true }; },
+      async getSlot(commitment: string) {
+        if (commitment === "finalized") return 540;
+        state.processedSlotCalls += 1;
+        return state.postFloorSlot && state.processedSlotCalls > 2
+          ? state.postFloorSlot : state.finalProcessedSlot;
+      },
+      async getBlockHeight() { return 800; },
+      async getBlocks() { return [540]; },
+      async getBlock() { return { blockhash: floorHash, previousBlockhash: previousHash,
+        parentSlot: 539, blockHeight: 790 }; },
+    } as unknown as Connection;
+  }
+  return { raw, pins, expected, review, state, sponsor, owner,
+    round: round[0], bet: bet[0], rpcs: [rpc("primary.example", false),
+    rpc("audit.example", true)] as const };
+}
+
+test("V4 Play cashout quote binds code, bet, session, fee, and finalized floor across two RPCs", async () => {
+  const f = fixture();
+  const result = await quoteV4PlayCashout(f.raw, f.pins, f.expected, f.review, f.rpcs);
+  assert.equal(result.networkFeeLamports, 10_000n);
+  assert.equal(result.observedSlot, 552n);
+  assert.equal(result.finalizedFloorSlot, 540n);
+  assert.equal(result.maxCashoutBps, 30_000);
+  assert.equal(result.lastValidBlockHeight, 1_000n);
+  assert.doesNotThrow(() => assertCertifiedV4CashoutQuote(result));
+  assert.throws(() => assertCertifiedV4CashoutQuote({ ...result }), /not produced intact/);
+  result.inspected.message[0] ^= 1;
+  assert.throws(() => assertCertifiedV4CashoutQuote(result), /not produced intact/);
+});
+
+test("V4 Play cashout quote refuses provider disagreement, changed code, and lost cutoff", async () => {
+  const f = fixture();
+  f.state.auditBetMismatch = true;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins, f.expected, f.review, f.rpcs),
+    /processed account batches disagree/);
+  f.state.auditBetMismatch = false;
+  f.state.wrongProgram = true;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins, f.expected, f.review, f.rpcs),
+    /ProgramData pin/);
+  f.state.wrongProgram = false;
+  f.state.finalProcessedSlot = 699;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins, f.expected, f.review, f.rpcs),
+    /too near its cutoff/);
+  f.state.finalProcessedSlot = 552;
+  f.state.processedSlotCalls = 0;
+  f.state.postFloorSlot = 699;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins, f.expected, f.review, f.rpcs),
+    /cutoff advanced while proving/);
+  f.state.postFloorSlot = 0;
+  f.state.throwWithSecret = true;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins, f.expected, f.review, f.rpcs),
+    (error: Error) => !error.message.includes("private-api-key") &&
+      /provider.*unavailable/.test(error.message));
+});
+
+test("a prepared V4 cashout ticket is single use and keeps the quoted message", async () => {
+  const f = fixture();
+  const quote = await quoteV4PlayCashout(f.raw, f.pins, f.expected, f.review, f.rpcs);
+  const ticket = new SourceOnlyV4CashoutTicket(quote, f.raw);
+  assert.equal(ticket.identity.playBet, quote.inspected.playBet);
+  const original = Buffer.from(f.raw);
+  const claimed = ticket.claim(553n, 801n);
+  assert.deepEqual(claimed.delegateSignedBytes, f.raw);
+  claimed.delegateSignedBytes[0] ^= 1;
+  assert.deepEqual(f.raw, original);
+  assert.throws(() => ticket.claim(553n, 801n), /already claimed/);
+  const stale = new SourceOnlyV4CashoutTicket(quote, f.raw);
+  assert.throws(() => stale.claim(620n, 802n), /stale or beyond/);
+  assert.throws(() => stale.claim(553n, 801n), /already claimed/);
+  const corrupt = Buffer.from(f.raw);
+  corrupt[corrupt.length - 1] ^= 1;
+  assert.throws(() => new SourceOnlyV4CashoutTicket(quote, corrupt),
+    /delegate signature or message differs/);
+});
+
+test("delaying ticket construction cannot renew an old certified quote", async (t) => {
+  const f = fixture();
+  const quote = await quoteV4PlayCashout(f.raw, f.pins, f.expected,
+    f.review, f.rpcs);
+  const afterIssue = performance.now();
+  t.mock.method(performance, "now", () => afterIssue + 30_001);
+  assert.throws(() => new SourceOnlyV4CashoutTicket(quote, f.raw),
+    /older than the click window/);
+});
+
+test("certified ticket reserves one fee and local signer durably saves both signatures", async () => {
+  const f = fixture();
+  const directory = mkdtempSync(join(tmpdir(), "v4-cashout-certified-"));
+  const journal = join(directory, "sponsor.sqlite");
+  const keyPath = join(directory, "sponsor.json");
+  const campaign = Keypair.generate().publicKey.toBase58();
+  const identity = { genesisHash: DEVNET_GENESIS_HASH,
+    programId: DEVNET_PROGRAM_ID,
+    programDataSha256: f.pins.programDataSha256,
+    sponsor: f.sponsor.publicKey.toBase58() };
+  const limits = { rollingDayPermanentLamports: 100_000n,
+    outstandingPlayBetRentLamports: 100_000n,
+    minimumWalletReserveLamports: 100n,
+    uniqueOwnersPerEpoch: 3, uniqueOwnersPerReferrerEpoch: 3,
+    ownerActionsPerWindow: 5, referrerActionsPerWindow: 5,
+    globalActionsPerWindow: 10, actionWindowMs: 60_000,
+    campaigns: { [campaign]: { permanentLamports: 100_000n } } };
+  const ledger = new V4SponsorLedger(journal, identity, limits);
+  let worker: V4SponsorWorkerLock | null = null;
+  try {
+    const placement = new Transaction({ feePayer: f.sponsor.publicKey,
+      recentBlockhash: Keypair.generate().publicKey.toBase58() });
+    placement.add(SystemProgram.transfer({ fromPubkey: f.sponsor.publicKey,
+      toPubkey: Keypair.generate().publicKey, lamports: 1 }));
+    const placed = ledger.reserve({ campaign, round: f.round.toBase58(),
+      owner: f.owner.toBase58(), referrer: Keypair.generate().publicKey.toBase58(),
+      epochIndex: 1n, playBetAddress: f.bet.toBase58(),
+      ownerVolumeAddress: Keypair.generate().publicKey.toBase58(),
+      message: placement.serializeMessage(), lastValidBlockHeight: 900n,
+      firstOwnerInEpoch: true, ownerRentLamports: 100n,
+      playBetRentLamports: 200n, maximumFeeLamports: 10n,
+      observedSponsorBalanceLamports: 2_000_000n,
+      observedSlot: 520n, observedBlockHeight: 750n }, 1_000_000);
+    placement.sign(f.sponsor);
+    const signedPlacement = ledger.recordSigned(placed.key, placement.serialize(),
+      { nowMs: 1_000_001, observedBlockHeight: 751n });
+    ledger.recordFinalizedSuccess(placed.key, {
+      signatureHex: signedPlacement.signatureHex!, finalizedSlot: 530n,
+      sponsorPreLamports: 2_000_000n, sponsorPostLamports: 1_999_692n,
+      feeLamports: 8n, ownerRentLamports: 100n, playBetRentLamports: 200n });
+    writeFileSync(keyPath, JSON.stringify([...f.sponsor.secretKey]),
+      { flag: "wx", mode: 0o600 });
+    worker = V4SponsorWorkerLock.acquire(journal);
+    const quote = await quoteV4PlayCashout(f.raw, f.pins, f.expected,
+      f.review, f.rpcs);
+    const ticket = new SourceOnlyV4CashoutTicket(quote, f.raw);
+    const claim = ticket.claim(553n, 801n);
+    const result = await worker.runExclusive(journal, async () => {
+      const balanceRpc = (host: string, lamports = 1_900_000) => ({
+        rpcEndpoint: `https://${host}/private-key`,
+        async getMultipleAccountsInfoAndContext() {
+          return { context: { slot: 553 },
+            value: [programAccount(Buffer.alloc(0), SystemProgram.programId,
+              false, lamports)] };
+        },
+      }) as unknown as Connection;
+      await assert.rejects(verifyV4CashoutClickBalance(ledger,
+        [balanceRpc("primary.example"), balanceRpc("audit.example", 1_800_000)],
+        553n, worker!), /providers disagree/);
+      const clickBalance = await verifyV4CashoutClickBalance(ledger,
+        [balanceRpc("primary.example"), balanceRpc("audit.example")],
+        553n, worker!);
+      assert.equal(clickBalance.lamports, 1_900_000n);
+      assert.throws(() => reserveClaimedV4CashoutFee(ledger, placed.key,
+        claim, { ...clickBalance }, 1_000_002, worker!), /not certified/);
+      const prepared = reserveClaimedV4CashoutFee(ledger,
+        placed.key, claim, clickBalance, 1_000_002, worker!);
+      assert.deepEqual(sponsorSignableV4Cashout(prepared, ledger), f.raw);
+      const bytes = signClaimedV4CashoutWithLocalKey(ledger, worker!,
+        prepared, keyPath, { nowMs: 1_000_003,
+          observedBlockHeight: 802n });
+      return { bytes, key: prepared.admission.key };
+    });
+    const saved = ledger.db.prepare(`SELECT status,signed_transaction,observed_balance
+      FROM v4_sponsor_cashout_intents WHERE cashout_key=?`).get(result.key) as
+      { status: string; signed_transaction: Uint8Array; observed_balance: string };
+    assert.equal(saved.status, "signed");
+    assert.equal(saved.observed_balance, "1900000");
+    assert.deepEqual(Buffer.from(saved.signed_transaction), result.bytes);
+    assert.ok(Transaction.from(result.bytes).verifySignatures());
+    assert.equal(ledger.pendingWalletCommitmentLamports(), 10_000n);
+    const backup = await backupV4SponsorJournal(journal,
+      join(directory, "snapshot.sqlite"));
+    assert.equal(backup.pendingIntents, 1);
+  } finally {
+    worker?.close();
+    ledger.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

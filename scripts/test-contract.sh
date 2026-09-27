@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+mkdir -p target/deploy packages/idl
+
+# Agave 2.2.20's --warp-slot account hash pass opens roughly 65k files even
+# for an empty local ledger. On macOS, a lower kernel per-process ceiling makes
+# the opt-in retention test panic before any transaction can run. Fail before
+# the expensive build/prepare phase with a clear diagnostic; run this exact
+# 216k-slot check on a host with a sufficient descriptor ceiling instead.
+# https://github.com/anza-xyz/agave/issues/10109
+if [[ "${CONTRACT_TEST_WARP_RENT:-0}" == "1" && "$(uname -s)" == "Darwin" ]]; then
+  max_fds="$(sysctl -n kern.maxfilesperproc 2>/dev/null || true)"
+  if [[ "$max_fds" =~ ^[0-9]+$ ]] && (( max_fds < 65536 )); then
+    echo "Cannot run the 216000-slot rent test here: macOS allows $max_fds open files per process, while Agave's --warp-slot exceeds this limit even on an empty ledger." >&2
+    echo "Run CONTRACT_TEST_WARP_RENT=1 on a host whose validator can complete --warp-slot; the sponsor credit assertion is still required." >&2
+    exit 1
+  fi
+fi
+
+# Public, intentionally insecure fixture. It is only for ephemeral localnet tests.
+if [[ ! -f target/deploy/crash_bankroll-keypair.json ]]; then
+  cp tests/fixtures/localnet-crash-bankroll-keypair.json target/deploy/crash_bankroll-keypair.json
+  chmod 0600 target/deploy/crash_bankroll-keypair.json
+fi
+expected_program_id="5h1JXxJmqywbq1sPJipTTNWrwje9zPDb7BajcYhGFqEX"
+actual_program_id="$(solana-keygen pubkey target/deploy/crash_bankroll-keypair.json)"
+if [[ "$actual_program_id" != "$expected_program_id" ]]; then
+  echo "Localnet program keypair does not match declare_id: $actual_program_id" >&2
+  exit 1
+fi
+
+if [[ ! -f target/test-wallet.json ]]; then
+  solana-keygen new --silent --no-bip39-passphrase --outfile target/test-wallet.json
+fi
+
+if [[ "${CONTRACT_TEST_SKIP_BUILD:-0}" == "1" ]]; then
+  [[ -f target/deploy/crash_bankroll.so && -f target/idl/crash_bankroll.json ]] || {
+    echo "CONTRACT_TEST_SKIP_BUILD needs an existing program ELF and generated IDL" >&2
+    exit 1
+  }
+else
+  anchor build
+fi
+if [[ "${CONTRACT_TEST_SYNC_IDL:-0}" == "1" ]]; then
+  cp target/idl/crash_bankroll.json packages/idl/crash_bankroll.json
+fi
+
+# Anchor's built-in test genesis loader sets a placeholder upgrade authority.
+# Use an upgradeable genesis deployment with the actual test wallet, so the
+# initializer authority check is exercised against the same state as a normal
+# deployment. The wallet and program key above are localnet-only fixtures.
+test_admin="$(solana-keygen pubkey target/test-wallet.json)"
+# Use a workspace-specific prefix: other local checkouts may clean their own
+# validators by matching an older shared ledger name. The PID trap below still
+# owns and stops only this test's validator.
+test_ledger_prefix="${TMPDIR:-/tmp}/parabola-localnet-ledger"
+if [[ "${CONTRACT_TEST_WARP_RENT:-0}" == "1" ]]; then
+  test_ledger_prefix="${TMPDIR:-/tmp}/prb-v4-rent-ledger"
+elif [[ "${CONTRACT_TEST_LITESVM_RENT:-0}" == "1" ]]; then
+  test_ledger_prefix="${TMPDIR:-/tmp}/prb-v4-svm-rent-ledger"
+fi
+test_ledger="$(mktemp -d "$test_ledger_prefix.XXXXXX")"
+validator_log="$test_ledger/validator.log"
+read -r rpc_port faucet_port < <(python3 -c 'import socket
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+rpc = free_port()
+faucet = free_port()
+while abs(faucet - rpc) < 3:
+    faucet = free_port()
+print(rpc, faucet)')
+rpc_url="http://127.0.0.1:$rpc_port"
+validator_args=(
+  --ledger "$test_ledger"
+  --rpc-port "$rpc_port"
+  --faucet-port "$faucet_port"
+  --upgradeable-program "$expected_program_id" target/deploy/crash_bankroll.so "$test_admin"
+)
+if [[ -n "${CONTRACT_TEST_TICKS_PER_SLOT:-}" ]]; then
+  validator_args+=(--ticks-per-slot "$CONTRACT_TEST_TICKS_PER_SLOT")
+fi
+# The opt-in 216k-slot rent test must not cross thousands of short localnet
+# epochs during its restart warp. Keep the default test genesis unchanged.
+if [[ "${CONTRACT_TEST_WARP_RENT:-0}" == "1" ]]; then
+  validator_args+=(--slots-per-epoch 432000)
+fi
+contract_test_use_genesis_mint="${CONTRACT_TEST_USE_GENESIS_MINT:-1}"
+if [[ "$contract_test_use_genesis_mint" != "0" && "$contract_test_use_genesis_mint" != "1" ]]; then
+  echo "CONTRACT_TEST_USE_GENESIS_MINT must be 0 or 1" >&2
+  exit 1
+fi
+# Deterministic local funding avoids faucet request/confirmation races in tests.
+# Set CONTRACT_TEST_USE_GENESIS_MINT=0 to exercise the faucet path explicitly.
+if [[ "$contract_test_use_genesis_mint" == "1" ]]; then
+  validator_args+=(--mint "$test_admin")
+fi
+solana-test-validator "${validator_args[@]}" >"$validator_log" 2>&1 &
+validator_pid=$!
+cleanup() {
+  kill "$validator_pid" 2>/dev/null || true
+  wait "$validator_pid" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+wait_for_validator() {
+  local ready=0
+  for _ in $(seq 1 80); do
+    if ! kill -0 "$validator_pid" 2>/dev/null; then
+      cat "$validator_log" >&2
+      if [[ -f "$test_ledger/validator.log" ]]; then
+        rg -m 1 'Unable to create file|Too many open files|panicked at' \
+          "$test_ledger/validator.log" >&2 || true
+      fi
+      echo "Local validator exited before becoming ready" >&2
+      exit 1
+    fi
+    if solana --url "$rpc_url" slot >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 0.25
+  done
+  if [[ "$ready" -ne 1 ]]; then
+    cat "$validator_log" >&2
+    echo "Local validator did not become ready" >&2
+    exit 1
+  fi
+}
+wait_for_validator
+
+contract_test_file="${CONTRACT_TEST_FILE:-tests/contract.localnet.test.mjs}"
+warp_rent_test="${CONTRACT_TEST_WARP_RENT:-0}"
+litesvm_rent_test="${CONTRACT_TEST_LITESVM_RENT:-0}"
+if [[ "$warp_rent_test" != "0" && "$warp_rent_test" != "1" ]]; then
+  echo "CONTRACT_TEST_WARP_RENT must be 0 or 1" >&2
+  exit 1
+fi
+if [[ "$litesvm_rent_test" != "0" && "$litesvm_rent_test" != "1" ]]; then
+  echo "CONTRACT_TEST_LITESVM_RENT must be 0 or 1" >&2
+  exit 1
+fi
+if [[ "$warp_rent_test" == "1" && "$litesvm_rent_test" == "1" ]]; then
+  echo "Choose one V4 rent verification mode" >&2
+  exit 1
+fi
+if [[ "$warp_rent_test" == "1" || "$litesvm_rent_test" == "1" ]] &&
+   [[ "$contract_test_file" != "tests/contract-referral-play-v4.localnet.test.mjs" ]]; then
+  echo "V4 rent verification is specific to the V4 Play referral test" >&2
+  exit 1
+fi
+warp_state_file=""
+if [[ "$warp_rent_test" == "1" || "$litesvm_rent_test" == "1" ]]; then
+  warp_state_file="$test_ledger/warp-state.json"
+fi
+run_contract_test() {
+  ANCHOR_PROVIDER_URL="$rpc_url" \
+  ANCHOR_WALLET="$PWD/target/test-wallet.json" \
+  CONTRACT_TEST_IDL_PATH="$PWD/target/idl/crash_bankroll.json" \
+  CONTRACT_TEST_USE_GENESIS_MINT="$contract_test_use_genesis_mint" \
+  CONTRACT_TEST_WARP_STATE_FILE="$warp_state_file" \
+  CONTRACT_TEST_WARP_PHASE="$1" \
+  node --test "$contract_test_file"
+}
+if [[ "$warp_rent_test" == "1" || "$litesvm_rent_test" == "1" ]]; then
+  run_contract_test "prepare-rent"
+else
+  run_contract_test ""
+fi
+
+if [[ "$litesvm_rent_test" == "1" ]]; then
+  [[ -f "$warp_state_file" ]] || {
+    echo "V4 Play test did not write its settled-account snapshot" >&2
+    exit 1
+  }
+  # Load the exact settled account bytes and SBF binary from this localnet run,
+  # then advance the in-process Clock without restarting Agave on macOS.
+  CONTRACT_TEST_WARP_STATE_FILE="$warp_state_file" \
+    node --test tests/contract-v4-rent-litesvm.test.mjs
+fi
+
+if [[ "$warp_rent_test" == "1" ]]; then
+  [[ -f "$warp_state_file" ]] || {
+    echo "V4 Play test did not write its retention warp state" >&2
+    exit 1
+  }
+  warp_slot="$(node -e 'const fs = require("node:fs");
+    const state = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    if (!Number.isSafeInteger(state.warpSlot) || state.warpSlot <= 0) process.exit(1);
+    process.stdout.write(String(state.warpSlot));' "$warp_state_file")"
+  kill "$validator_pid"
+  wait "$validator_pid" 2>/dev/null || true
+  validator_log="$test_ledger/validator-warp.log"
+  solana-test-validator "${validator_args[@]}" --warp-slot "$warp_slot" >"$validator_log" 2>&1 &
+  validator_pid=$!
+  wait_for_validator
+  run_contract_test "verify-rent"
+fi

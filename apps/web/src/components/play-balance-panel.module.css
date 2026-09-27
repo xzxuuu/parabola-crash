@@ -1,0 +1,59 @@
+.root { display: grid; gap: 14px; padding: 0 0 6px; color: #eee8f7; }
+.modeTabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: -7px 0 16px; padding: 4px; border: 1px solid #4d4160; border-radius: 7px; background: #110f20; }
+.modeTabs button { min-width: 0; min-height: 38px; padding: 5px; border: 0; border-radius: 4px; background: transparent; color: #aaa0bc; font-size: 12px; font-weight: 800; line-height: 1.25; white-space: normal; cursor: pointer; }
+.modeTabs button span { margin-left: 2px; color: #a2dfe9; font-size: 10px; font-weight: 600; }
+.modeTabs .modeActive { background: #352840; color: #f2d1f3; box-shadow: inset 0 0 0 1px #755d85; }
+.walletPane[hidden], .playPane[hidden] { display: none; }
+.preview { padding: 16px; border: 1px solid #564a6f; border-radius: 7px; background: #211a32; }
+.preview strong { display: block; color: #f4d0f4; font-size: 15px; }
+.preview p { margin: 7px 0; color: #c8bdd6; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.preview span, .note { color: #b7adca; font-size: 12px; line-height: 1.5; }
+.balance { padding: 18px; border: 1px solid #655077; border-radius: 7px; background: linear-gradient(135deg, #2b2040, #1b1932); }
+.balance > span, .session > span { color: #a9dce5; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.balance > strong { display: block; margin: 9px 0 4px; color: #fbf6ff; font-size: 29px; font-weight: 700; letter-spacing: -.06em; }
+.balance small { color: #c8badb; font-size: 13px; letter-spacing: 0; }
+.balance p { margin: 0; color: #b5abc8; font-size: 12px; line-height: 1.5; }
+.session { display: flex; align-items: center; gap: 8px; }
+.session strong { margin-left: auto; color: #e9c1ee; font-size: 12px; }
+.session button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid #55476a; border-radius: 5px; background: #241c35; color: #bbdfe7; cursor: pointer; }
+.limits { margin: -10px 0 0; color: #b5abc8; font-size: 11px; line-height: 1.5; }
+.controls { padding: 12px; border: 1px solid #4c4160; border-radius: 7px; background: #1b172b; }
+.controls summary { color: #dfc8e6; font-size: 12px; font-weight: 700; cursor: pointer; }
+.controls[open] summary { margin-bottom: 15px; }
+.controls label, .betForm label { display: block; margin-bottom: 7px; color: #c9bdda; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; letter-spacing: .05em; }
+.betForm label span { float: right; color: #9e91b3; }
+.inputRow { display: flex; align-items: center; height: 44px; margin-bottom: 13px; border: 1px solid #55496b; border-radius: 5px; background: #110f21; }
+.inputRow:focus-within { border-color: #88dfea; }
+.inputRow input { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0 12px; border: 0; outline: 0; background: transparent; color: #fff9ff; font-size: 17px; font-weight: 700; }
+.inputRow > span { padding-right: 13px; color: #a8a0bd; font-size: 11px; }
+.inputRow > button { align-self: stretch; padding: 0 10px; border: 0; background: transparent; color: #9ce1ea; font-size: 10px; font-weight: 800; cursor: pointer; }
+.limitGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.limitGrid label:last-child { grid-column: 1 / -1; }
+.limitGrid input { display: block; width: 100%; height: 36px; margin-top: 5px; padding: 0 9px; border: 1px solid #514562; border-radius: 5px; outline: 0; background: #110f21; color: #f4eafa; font-size: 12px; }
+.actionRow { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.actionRow button, .withdraw > button { min-height: 38px; padding: 0 10px; border: 1px solid #76598a; border-radius: 5px; background: #3a2a4d; color: #f2d6f5; font-size: 12px; font-weight: 700; cursor: pointer; }
+.actionRow button:first-child { border-color: #9b7bb0; background: #57406c; }
+.actionRow button:disabled, .withdraw > button:disabled, .primary:disabled, .cashout:disabled { opacity: .48; cursor: not-allowed; }
+.textButton { display: inline-flex; align-items: center; margin: 8px 0 0; padding: 0; border: 0; background: none; color: #9cdeea; font-size: 12px; font-weight: 700; cursor: pointer; }
+.withdraw { margin-top: 16px; padding-top: 14px; border-top: 1px solid #3e354e; }
+.withdraw .inputRow { margin-bottom: 8px; }
+.betForm { padding-top: 3px; border-top: 1px solid #3d344f; }
+.betForm label { margin-top: 13px; }
+.betForm .note { margin: 7px 0 11px; }
+.cutoff { padding: 9px 11px; border: 1px solid #544860; border-radius: 5px; background: #252033; color: #d0c5df; font-size: 12px; line-height: 1.4; }
+.cutoff strong { color: #f1e3f5; }
+.primary, .cashout { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 45px; margin-top: 11px; border: 1px solid #af77bb; border-radius: 5px; background: #744683; color: #fff4ff; font-size: 13px; font-weight: 800; cursor: pointer; }
+.cashout { border-color: #75c7d9; background: #265969; color: #dffaff; }
+.position { display: grid; order: -1; gap: 10px; padding: 13px; border: 1px solid #765e8c; border-radius: 7px; background: #271c38; }
+.warning { color: #f5c1ce; font-size: 12px; line-height: 1.5; }
+.positionHead { display: flex; justify-content: space-between; gap: 8px; color: #f5eaf8; font-size: 12px; }
+.positionHead span { color: #d7c0e0; }
+.position p { margin: 0; color: #d4f1ef; font-size: 13px; font-weight: 700; }
+.position small { display: block; color: #b7abc9; font-size: 12px; line-height: 1.5; }
+.position a { display: inline-flex; align-items: center; gap: 4px; width: fit-content; color: #9fdee8; font-size: 12px; text-decoration: none; }
+.notice, .error { padding: 10px 11px; border: 1px solid #696079; border-radius: 5px; background: #262139; color: #e9ddf4; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.notice a { display: inline-flex; align-items: center; gap: 3px; color: #a2e2e9; text-decoration: none; }
+.success { border-color: #4c847d; color: #c8f5e6; }
+.error { border-color: #a66b81; color: #ffd4e4; }
+.info { border-color: #697f9b; }
+@media (max-width: 420px) { .modeTabs button span { display: block; margin: 2px 0 0; } .actionRow button { flex: 1 1 auto; } }

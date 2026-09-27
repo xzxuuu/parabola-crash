@@ -1,0 +1,306 @@
+import { createHash } from "node:crypto";
+import { performance } from "node:perf_hooks";
+import { Message, PublicKey, SystemProgram, type AccountInfo,
+  type Connection } from "@solana/web3.js";
+import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "./cluster.ts";
+import { assertIndependentReferralRpc } from "./referral-campaign-chain.ts";
+import { pairedFinalizedFloor } from "./referral-v4-dual-rpc-quote.ts";
+import { inspectV4SponsoredCashout, type V4CashoutExpected,
+  type InspectedV4Cashout } from "./referral-v4-cashout-inspector.ts";
+import type { V4SponsorPlacementPins } from "./referral-v4-sponsor-gateway.ts";
+import { decodePlayBetV4, PLAY_BET_V4_ACCOUNT_BYTES }
+  from "./referral-v4-settlement.ts";
+import { decodeRound } from "./solana.ts";
+
+/** Source-only dual-RPC eligibility and fee quote. No signing, sending, or
+ * live relay integration. Its snapshots cannot guarantee later inclusion. */
+type CashoutRpc = Pick<Connection, "rpcEndpoint" | "getGenesisHash" |
+  "getMultipleAccountsInfoAndContext" | "getFeeForMessage" |
+  "getLatestBlockhashAndContext" | "isBlockhashValid" |
+  "getSlot" | "getBlockHeight" | "getBlocks" | "getBlock">;
+export type V4CashoutReview = Readonly<{
+  minimumRemainingSlots?: bigint;
+  minimumRemainingBlockHeights?: bigint;
+  minimumSponsorReserveLamports: bigint;
+}>;
+export type V4CashoutQuote = Readonly<{
+  inspected: InspectedV4Cashout;
+  observedSlot: bigint; observedBlockHeight: bigint;
+  lastValidBlockHeight: bigint;
+  finalizedFloorSlot: bigint; finalizedFloorBlockHeight: bigint;
+  finalizedFloorBlockhash: string;
+  networkFeeLamports: bigint; sponsorBalanceLamports: bigint;
+  roundStartSlot: bigint; roundEndSlot: bigint;
+  sessionExpiresAtSlot: bigint; maxCashoutBps: number;
+  minimumRemainingSlots: bigint; minimumRemainingBlockHeights: bigint;
+}>;
+export class V4CashoutQuoteError extends Error {}
+const certified = new WeakMap<V4CashoutQuote, {
+  messageSha256: string; certifiedAt: number }>();
+const fail = (reason: string): never => { throw new V4CashoutQuoteError(`V4 cashout quote: ${reason}`); };
+const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+const disc = (name: string) => createHash("sha256").update(`account:${name}`)
+  .digest().subarray(0, 8);
+const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const safe = (value: number, name: string): bigint => {
+  if (!Number.isSafeInteger(value) || value < 0) fail(`${name} is not a safe integer`);
+  return BigInt(value);
+};
+const difference = (a: bigint, b: bigint) => a > b ? a - b : b - a;
+const sameAccount = (a: AccountInfo<Buffer> | null,
+  b: AccountInfo<Buffer> | null): boolean => {
+  if (a === null || b === null) return a === b;
+  return a.lamports === b.lamports && a.executable === b.executable &&
+    a.owner.equals(b.owner) && Buffer.from(a.data).equals(Buffer.from(b.data));
+};
+function account(info: AccountInfo<Buffer> | null,
+  program: PublicKey, name: string, length: number, bump: number): Buffer {
+  if (!info || info.executable || !info.owner.equals(program) ||
+      info.data.length !== length || !Buffer.from(info.data).subarray(0, 8).equals(disc(name)) ||
+      info.data[length - 1] !== bump) fail(`${name} account identity or ABI differs`);
+  return Buffer.from(info!.data);
+}
+function programData(program: AccountInfo<Buffer> | null,
+  data: AccountInfo<Buffer> | null, address: PublicKey,
+  pin: string, observedSlot: bigint): void {
+  if (!program || !program.executable || !program.owner.equals(LOADER) ||
+      program.data.length !== 36 || program.data.readUInt32LE(0) !== 2 ||
+      !program.data.subarray(4, 36).equals(address.toBuffer()) ||
+      !data || data.executable || !data.owner.equals(LOADER) ||
+      data.data.length <= 45 || data.data.readUInt32LE(0) !== 3 ||
+      data.data.readBigUInt64LE(4) === 0n ||
+      data.data.readBigUInt64LE(4) > observedSlot || hash(data.data) !== pin) {
+    fail("full ProgramData pin or upgradeable-loader link differs");
+  }
+}
+function curve(elapsed: bigint): bigint {
+  const value = 10_000n + 100n * elapsed + 3n * elapsed * elapsed;
+  return value > 1_000_000n ? 1_000_000n : value;
+}
+
+async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
+  requested: V4CashoutExpected, review: V4CashoutReview,
+  rpcs: readonly [CashoutRpc, CashoutRpc]): Promise<V4CashoutQuote> {
+  if (!Array.isArray(rpcs) || rpcs.length !== 2 || !rpcs[0] || !rpcs[1] ||
+      rpcs[0] === rpcs[1]) fail("two distinct RPC providers are required");
+  assertIndependentReferralRpc(rpcs[0].rpcEndpoint, rpcs[1].rpcEndpoint, "devnet");
+  if (new URL(rpcs[0].rpcEndpoint).protocol !== "https:" ||
+      new URL(rpcs[1].rpcEndpoint).protocol !== "https:" ||
+      pins.genesisHash !== DEVNET_GENESIS_HASH ||
+      pins.programId.toBase58() !== DEVNET_PROGRAM_ID) {
+    fail("canonical Devnet pins and independent HTTPS providers are required");
+  }
+  const lead = review.minimumRemainingSlots ?? 2n;
+  const heightLead = review.minimumRemainingBlockHeights ?? 20n;
+  const reserve = review.minimumSponsorReserveLamports;
+  if (typeof lead !== "bigint" || lead < 1n ||
+      typeof heightLead !== "bigint" || heightLead < 20n ||
+      typeof reserve !== "bigint" || reserve < 1_000_000n) {
+    fail("cashout freshness or sponsor reserve policy is too weak");
+  }
+  const inspected = inspectV4SponsoredCashout(raw, pins, requested);
+  const program = pins.programId;
+  const programPin = pins.programDataSha256;
+  const owner = new PublicKey(inspected.owner);
+  const delegate = new PublicKey(inspected.delegate);
+  const sponsor = new PublicKey(requested.sponsor.toBuffer());
+  const roundAddress = new PublicKey(inspected.round);
+  const betAddress = new PublicKey(inspected.playBet);
+  const sessionAddress = new PublicKey(inspected.session);
+  const expectedRoundId = requested.roundId;
+  const [dataAddress] = PublicKey.findProgramAddressSync([program.toBuffer()], LOADER);
+  const [genesis, finalized] = await Promise.all([
+    Promise.all(rpcs.map((rpc) => rpc.getGenesisHash())),
+    Promise.all(rpcs.map((rpc) =>
+      rpc.getMultipleAccountsInfoAndContext([program, dataAddress], "finalized"))),
+  ]);
+  if (genesis.some((value) => value !== DEVNET_GENESIS_HASH)) {
+    fail("RPC genesis differs from canonical Devnet");
+  }
+  const finalizedSlots = finalized.map((value) => safe(value.context.slot, "finalized context"));
+  finalized.forEach((value, index) => {
+    if (value.value.length !== 2) fail("finalized ProgramData batch is incomplete");
+    programData(value.value[0] ?? null, value.value[1] ?? null,
+      dataAddress, programPin, finalizedSlots[index]!);
+  });
+  if (!sameAccount(finalized[0].value[0] ?? null, finalized[1].value[0] ?? null) ||
+      !sameAccount(finalized[0].value[1] ?? null, finalized[1].value[1] ?? null)) {
+    fail("finalized deployment RPCs disagree");
+  }
+  const minContextSlot = Number(finalizedSlots[0]! > finalizedSlots[1]!
+    ? finalizedSlots[0] : finalizedSlots[1]);
+  const keys = [program, dataAddress, roundAddress, betAddress, sessionAddress, sponsor];
+  const snapshots = await Promise.all(rpcs.map((rpc) =>
+    rpc.getMultipleAccountsInfoAndContext(keys, {
+      commitment: "processed", minContextSlot,
+    })));
+  const snapshotSlots = snapshots.map((value) => safe(value.context.slot, "processed context"));
+  if (snapshots.some((value) => value.value.length !== keys.length) ||
+      snapshotSlots.some((value) => value < BigInt(minContextSlot)) ||
+      difference(snapshotSlots[0]!, snapshotSlots[1]!) > 2n ||
+      keys.some((_, index) => !sameAccount(snapshots[0].value[index] ?? null,
+        snapshots[1].value[index] ?? null))) {
+    fail("processed account batches disagree or are stale");
+  }
+  snapshots.forEach((value, index) => programData(value.value[0] ?? null,
+    value.value[1] ?? null, dataAddress, programPin, snapshotSlots[index]!));
+  const [, , roundInfo, betInfo, sessionInfo, sponsorInfo] = snapshots[0].value;
+  const roundSeed = Buffer.alloc(8);
+  roundSeed.writeBigUInt64LE(expectedRoundId);
+  const roundBump = PublicKey.findProgramAddressSync([
+    Buffer.from("round"), roundSeed,
+  ], program)[1];
+  const betBump = PublicKey.findProgramAddressSync([
+    Buffer.from("play_bet_v4"), roundAddress.toBuffer(), owner.toBuffer(),
+  ], program)[1];
+  const sessionBump = PublicKey.findProgramAddressSync([
+    Buffer.from("play_session"), owner.toBuffer(),
+  ], program)[1];
+  const round = decodeRound(account(roundInfo ?? null, program, "Round", 191, roundBump));
+  const bet = decodePlayBetV4(account(betInfo ?? null, program,
+    "PlayBetV4", PLAY_BET_V4_ACCOUNT_BYTES, betBump));
+  const session = account(sessionInfo ?? null, program, "PlaySession", 106, sessionBump);
+  if (round.id !== expectedRoundId || round.state !== 0 ||
+      round.endSlot <= round.startSlot ||
+      !roundAddress.equals(PublicKey.findProgramAddressSync([
+        Buffer.from("round"), roundSeed,
+      ], program)[0]) ||
+      !bet.round.equals(roundAddress) || !bet.player.equals(owner) ||
+      !bet.rentPayer.equals(sponsor) || bet.settled || bet.requestedBps !== 0 ||
+      bet.placedSlot === 0n ||
+      !new PublicKey(session.subarray(8, 40)).equals(owner) ||
+      !new PublicKey(session.subarray(40, 72)).equals(delegate) ||
+      session[104] !== 1) {
+    fail("round, PlayBetV4, or delegated session is not cashout eligible");
+  }
+  const expiresAt = session.readBigUInt64LE(72);
+  if (!sponsorInfo || sponsorInfo.executable ||
+      !sponsorInfo.owner.equals(SystemProgram.programId) ||
+      sponsorInfo.data.length !== 0) fail("sponsor is not a System wallet");
+  const sponsorBalance = safe(sponsorInfo!.lamports, "sponsor balance");
+  const [fees, latest, validity, tipsAndHeights] = await Promise.all([
+    Promise.all(rpcs.map((rpc) =>
+      rpc.getFeeForMessage(Message.from(inspected.message), "processed"))),
+    Promise.all(rpcs.map((rpc) => rpc.getLatestBlockhashAndContext({
+      commitment: "processed", minContextSlot,
+    }))),
+    Promise.all(rpcs.map((rpc) => rpc.isBlockhashValid(
+      inspected.recentBlockhash, { commitment: "processed", minContextSlot,
+    }))),
+    Promise.all([
+      rpcs[0].getSlot("processed"), rpcs[1].getSlot("processed"),
+      rpcs[0].getBlockHeight("processed"), rpcs[1].getBlockHeight("processed"),
+    ]),
+  ]);
+  const feeSlots = fees.map((value) => safe(value.context.slot, "fee context"));
+  if (fees.some((value, index) => value.value === null ||
+      feeSlots[index]! < snapshotSlots[index]!) ||
+      fees[0].value !== fees[1].value) fail("exact-message fee RPCs disagree");
+  const fee = safe(fees[0].value!, "network fee");
+  if (fee === 0n || fee > inspected.maximumFeeLamports ||
+      sponsorBalance < fee + reserve) {
+    fail("sponsor fee or wallet reserve is insufficient");
+  }
+  const blockSlots = latest.map((value) => safe(value.context.slot, "blockhash context"));
+  if (latest.some((value, index) => value.value.blockhash !== inspected.recentBlockhash ||
+      blockSlots[index]! < snapshotSlots[index]!) ||
+      latest[0].value.lastValidBlockHeight !== latest[1].value.lastValidBlockHeight) {
+    fail("message blockhash is not both RPCs' current blockhash");
+  }
+  const validitySlots = validity.map((value) => safe(value.context.slot, "validity context"));
+  if (validity.some((value, index) => !value.value ||
+      validitySlots[index]! < snapshotSlots[index]!)) {
+    fail("message blockhash validity is not verified by both RPCs");
+  }
+  const [slotA, slotB, heightA, heightB] = tipsAndHeights;
+  const tips = [safe(slotA, "current slot"), safe(slotB, "current slot")];
+  const heights = [safe(heightA, "current block height"),
+    safe(heightB, "current block height")];
+  if (tips.some((value, index) => value < snapshotSlots[index]!) ||
+      difference(tips[0]!, tips[1]!) > 2n ||
+      difference(heights[0]!, heights[1]!) > 2n) {
+    fail("RPC tips are stale or disagree");
+  }
+  const observedSlot = tips[0]! > tips[1]! ? tips[0]! : tips[1]!;
+  const observedBlockHeight = heights[0]! > heights[1]! ? heights[0]! : heights[1]!;
+  const lastValidBlockHeight = safe(latest[0].value.lastValidBlockHeight,
+    "last valid block height");
+  if (observedSlot <= round.startSlot ||
+      observedSlot + lead > round.endSlot ||
+      observedSlot + lead > expiresAt ||
+      curve(observedSlot + lead - round.startSlot) > BigInt(bet.maxCashoutBps) ||
+      observedBlockHeight + heightLead >= lastValidBlockHeight) {
+    fail("cashout or blockhash is too near its cutoff");
+  }
+  const floor = await pairedFinalizedFloor(rpcs,
+    observedSlot, observedBlockHeight,
+    finalizedSlots[0]! > finalizedSlots[1]! ? finalizedSlots[0]! : finalizedSlots[1]!);
+  // The archive-floor read can consume the final flight slots. Check again
+  // before the quote can be used to reserve sponsor fees or sign.
+  const [finalSlotA, finalSlotB, finalHeightA, finalHeightB] = await Promise.all([
+    rpcs[0].getSlot("processed"), rpcs[1].getSlot("processed"),
+    rpcs[0].getBlockHeight("processed"), rpcs[1].getBlockHeight("processed"),
+  ]);
+  const finalTips = [safe(finalSlotA, "post-floor slot"),
+    safe(finalSlotB, "post-floor slot")];
+  const finalHeights = [safe(finalHeightA, "post-floor height"),
+    safe(finalHeightB, "post-floor height")];
+  if (finalTips.some((value, index) => value < tips[index]! ||
+      value < feeSlots[index]! || value < blockSlots[index]! ||
+      value < validitySlots[index]!) ||
+      finalHeights.some((value, index) => value < heights[index]!) ||
+      difference(finalTips[0]!, finalTips[1]!) > 2n ||
+      difference(finalHeights[0]!, finalHeights[1]!) > 2n) {
+    fail("post-floor RPC tips are stale or disagree");
+  }
+  const finalSlot = finalTips[0]! > finalTips[1]! ? finalTips[0]! : finalTips[1]!;
+  const finalHeight = finalHeights[0]! > finalHeights[1]!
+    ? finalHeights[0]! : finalHeights[1]!;
+  if (finalSlot + lead > round.endSlot || finalSlot + lead > expiresAt ||
+      curve(finalSlot + lead - round.startSlot) > BigInt(bet.maxCashoutBps) ||
+      finalHeight + heightLead >= lastValidBlockHeight) {
+    fail("cashout cutoff advanced while proving the finalized floor");
+  }
+  const immutableInspected = Object.freeze({ ...inspected,
+    message: Buffer.from(inspected.message) });
+  const result = Object.freeze({ inspected: immutableInspected, observedSlot: finalSlot,
+    observedBlockHeight: finalHeight,
+    lastValidBlockHeight, ...floor, networkFeeLamports: fee,
+    sponsorBalanceLamports: sponsorBalance,
+    roundStartSlot: round.startSlot, roundEndSlot: round.endSlot,
+    sessionExpiresAtSlot: expiresAt, maxCashoutBps: bet.maxCashoutBps,
+    minimumRemainingSlots: lead, minimumRemainingBlockHeights: heightLead });
+  certified.set(result, { messageSha256: hash(immutableInspected.message),
+    certifiedAt: performance.now() });
+  return result;
+}
+
+/** Provider errors are redacted so private endpoint URLs cannot leak. */
+export async function quoteV4PlayCashout(raw: Uint8Array,
+  pins: V4SponsorPlacementPins, expected: V4CashoutExpected,
+  review: V4CashoutReview,
+  rpcs: readonly [CashoutRpc, CashoutRpc]): Promise<V4CashoutQuote> {
+  try { return await produce(raw, pins, expected, review, rpcs); }
+  catch (error) {
+    if (error instanceof V4CashoutQuoteError) throw error;
+    return fail("independent provider or candidate inspection is unavailable");
+  }
+}
+
+/** Require the exact in-process quote and unmodified signed message before a
+ * future fee reservation or signer uses the dual-provider review. */
+export function assertCertifiedV4CashoutQuote(quote: V4CashoutQuote): void {
+  if (!quote || !quote.inspected ||
+      !(quote.inspected.message instanceof Uint8Array) ||
+      certified.get(quote)?.messageSha256 !== hash(quote.inspected.message)) {
+    fail("quote was not produced intact by both reviewed RPCs");
+  }
+}
+
+/** Ticket validity starts when the paired RPC review completed, even if a
+ * caller waits before constructing or claiming the ticket. */
+export function assertFreshCertifiedV4CashoutQuote(quote: V4CashoutQuote): void {
+  assertCertifiedV4CashoutQuote(quote);
+  const age = performance.now() - certified.get(quote)!.certifiedAt;
+  if (age < 0 || age > 30_000) fail("certified quote is older than the click window");
+}

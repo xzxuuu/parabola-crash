@@ -1,0 +1,35 @@
+{
+  "name": "crash-bankroll",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "8.5.28"
+    },
+    "@coral-xyz/anchor": {
+      "toml": "4.2.0"
+    }
+  },
+  "scripts": {
+    "dev:web": "npm run dev -w @crash/web",
+    "dev:engine": "npm run dev -w @crash/engine",
+    "build:web": "npm run build -w @crash/web",
+    "build:program": "anchor build",
+    "test:contract": "bash scripts/test-contract.sh",
+    "test:contract:v4-rent": "CONTRACT_TEST_FILE=tests/contract-referral-play-v4.localnet.test.mjs CONTRACT_TEST_LITESVM_RENT=1 bash scripts/test-contract.sh",
+    "test:contract:executable-recipient": "CONTRACT_TEST_FILE=tests/contract-executable-player.localnet.test.mjs CONTRACT_TEST_USE_GENESIS_MINT=1 CONTRACT_TEST_TICKS_PER_SLOT=8 bash scripts/test-contract.sh",
+    "test:fairness": "npm run test -w @crash/fairness",
+    "test:engine": "npm run test -w @crash/engine",
+    "typecheck:web": "npm run typecheck -w @crash/web"
+  },
+  "devDependencies": {
+    "litesvm": "1.4.1"
+  }
+}

@@ -1,0 +1,293 @@
+# V4 paid referral release handoff — 27 September 2026
+
+## Current state
+
+The live Devnet program and served web IDL remain V2. V4 paid referrals are
+source-only and disabled. No V4 sponsor key, production transport, or live
+gateway is configured. Do not describe an Invite link as earning SOL yet.
+
+The current source implements the exact placement inspector, dual-RPC quote,
+one-sponsor SQLite budget journal, finalized receipt checks, checkpointed
+absence proof, durable checked-block transcript, receipt-first exact-byte
+retry, a source-only sender boundary, and close-fee/rent accounting. A send
+acknowledgment is not a finalized receipt. An ambiguous send keeps the full
+reservation. The finalized floor is recorded before signing; an expired
+reservation can be released only after a dual-provider scan through the first
+finalized block beyond its saved blockhash validity height.
+The source-only [close absence path](referral-v4-close-recovery.md) now applies
+the same expiry rule to close fee reservations while keeping PlayBet rent
+outstanding. Neither path is wired to a live signer or V4 route.
+The source-only [close retry and send boundary](referral-v4-close-fee-proof.md)
+now performs receipt-first exact-byte review and keeps an ambiguous broadcast
+reserved. Both absence scans pause placement and close retries. The journal
+also requires an owner-only parent directory for its SQLite WAL and rejects
+symlinked database files. No exclusive production worker has been attached.
+The source-only [worker lock](v4-sponsor-local-operations.md) now uses a
+separate held SQLite write transaction to exclude a second local worker. Its
+cross-process test proved contention while the first process was alive and
+reacquisition after a forced process exit. The lock also serializes
+asynchronous actions within a process and detects replaced journal or lock
+files. No live V4 gateway currently requires that lock.
+The source-only [local Devnet signer](v4-sponsor-local-operations.md) now binds
+the exact prepared placement to that held lock and the journal sponsor key.
+Its focused test signed and durably persisted a placement, and rejected a
+released lock, broad key permissions, and a wrong key. It neither broadcasts
+nor integrates with the live engine. It now also signs only a reserved close
+message after checking its saved PlayBet, sponsor rent payer, sole instruction,
+and worker lock; the focused close test persisted that signature. A worker
+that serializes signing, sending, and absence scans is now source-only. The
+`V4SponsorSerialWorker` holds one queue entry from quote through broadcast
+or through an archival absence proof and journal transition. Its transport
+rechecks lock ownership immediately before broadcast. The underlying helpers
+now reject persistent-journal signing, sending, or absence proof outside the
+lock's active serialized async context. A live gateway and independent bypass
+review are still required.
+The Devnet [startup ProgramData guard](../apps/engine/src/programdata-guard.ts)
+now accepts the served V2 settlement ABI only with the exact current V2
+ProgramData, and the checked-payout ABI only with the exact reviewed V3 ELF.
+It recognizes the staged V4 candidate ELF but refuses to start this V2
+runtime on it. A child-process test confirmed the V4 candidate causes
+startup to exit before listening and releases the operator lease. The
+configured private RPC still returned the canonical Devnet genesis and exact
+current V2 ProgramData pin in a read-only sample. This is a cutover safety
+gate; V4 runtime integration remains required.
+The source-only [mixed settlement sender](../apps/engine/src/mixed-v4-settlement-executor.ts)
+now takes the checked four-generation planner output, signs at most four
+terminal instructions after a ProgramData recheck and operator fee-reserve
+check, and commits the exact signed bytes to the engine's FULL-synchronous
+SQLite journal before broadcast. A restart requires
+[two matching finalized receipts](mixed-v4-settlement-receipts.md) before it
+marks the attempt terminal, and rebroadcasts only those same bytes while the
+blockhash remains valid.
+An expired unknown attempt halts until the source-only
+[checked archive recovery](mixed-v4-settlement-receipts.md) proves the exact
+signature absent from a saved pre-signing floor through blockhash expiry.
+A mismatched transport signature, stale status, or damaged journal also halts.
+The journal identity
+binds program, operator, network, ProgramData, and IDL pins. This sender is
+not imported by the live controller; it has no production operator wiring yet.
+Journal replay also binds each saved terminal instruction to its recorded
+round PDA and settle/refund action.
+The source-only [V4 Play cashout inspector](../apps/engine/src/referral-v4-cashout-inspector.ts)
+checks the delegate-signed, sponsor-unsigned request against the candidate
+IDL, exact round/PlayBet/session accounts, signer flags, and fee cap. It does
+not sign, broadcast, or join the live V2 relay. The new source-only
+[cashout quote](../apps/engine/src/referral-v4-cashout-quote.ts) compares two
+independent Devnet RPCs' finalized and processed ProgramData, account bytes,
+current blockhash, exact-message fee, sponsor balance, session eligibility,
+and flight cutoff. It saves a pre-signing finalized floor and checks the
+cutoff again after that slower archive read. A quote must retain its in-process
+certification and unmodified message. The [same sponsor journal](../apps/engine/src/referral-v4-sponsor-ledger.ts)
+now reserves cashout fees alongside placement and close liabilities. A
+[claimed ticket boundary](../apps/engine/src/referral-v4-cashout-lifecycle.ts)
+links the certified quote and exact delegate-signed bytes to the journal;
+the source-only local signer persists both signatures before returning bytes.
+The [receipt gate](../apps/engine/src/referral-v4-cashout-proof.ts) requires
+matching finalized receipts from both providers before charging the actual
+fee. A pruned or disagreeing receipt holds the reservation and halts.
+The source-only [cashout retry](../apps/engine/src/referral-v4-cashout-retry.ts)
+reviews only the saved signed bytes and current code on both providers before
+broadcast. The serial worker now owns ticket preparation and the click path;
+it reads trusted tips, claims the ticket, reserves the fee, persists the
+sponsor signature, and sends inside one exclusive operation.
+The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
+unknown attempt through a checked two-provider archive scan and records a
+durable transcript before releasing its unused fee.
+The [cashout latency plan](v4-cashout-fast-path.md) records a read-only
+8.2-second sequential RPC sample on the current V2 deployment. The full
+quote must be prepared before a click, with a fresh bounded check and journal
+reservation on the click path; the source-only quote now overlaps independent
+reads. A source-only single-use ticket now binds the delegate-signed bytes
+to the certified quote and checks a trusted click-time slot/height against
+the curve, round, session, and blockhash limits. It has no background refresh
+service, checked absence recovery, live route, or V4 latency drill yet.
+
+## Evidence produced locally
+
+- `npm run test:engine`: 315/315 passed after checked cashout absence recovery
+  and mandatory startup replay of placement, close, and cashout absence proofs.
+  Startup also rejects orphaned transcript tables.
+  The focused cashout absence path passed 5/5, the quote path passed 5/5,
+  and the close/cashout receipt file passed 17/17. The full suite covers close
+  retry, journal hardening,
+  worker serialization, both local signer tests, and a persistent-journal
+  place/send/retry coordinator test. A lock-loss test confirms no broadcast
+  after the lock file disappears during retry review. Direct persistent sender
+  and absence-helper calls are rejected without an active worker operation.
+  Placement and close absence proofs also reject a release attempted in a
+  later worker operation, even if the pending row remains unchanged.
+- The focused mixed V4 settlement sender test prepared wallet, Play Balance,
+  direct V4, and V4 Play terminal instructions in one batch. It proved an
+  ambiguous send survives a SQLite reopen and reuses one signature, then
+  records a finalized result; an expired unknown or wrong returned signature
+  halts with the pending bytes retained. Losing the operator lease during the
+  pre-send ProgramData read also prevents broadcast. This is a local fixture, not a V4
+  deployment or on-chain settlement smoke test.
+- The mixed settlement receipt fixture requires two matching finalized
+  transaction messages, statuses, slots, fees, and outcomes. Missing or
+  disagreeing receipts cannot authorize a new signed batch.
+- The source-only mixed settlement absence fixture checks an expired unknown
+  signature across a paired finalized floor, rejects a block gap and exact
+  inclusion, replays the durable proof on restart, and rejects tampered block
+  bytes. An old journal row retains a NULL floor after migration.
+- Two focused V4 Play cashout inspector tests passed for a valid delegated
+  request and invalid IDL, PDAs, signer flags, extra instructions, excessive
+  priority fee, and a pre-signed sponsor slot. Its five account metas, zero
+  arguments, and discriminator match the staged Devnet V4 IDL with SHA-256
+  `7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea`.
+  No on-chain V4 cashout occurred.
+- The source-only dual-RPC V4 cashout quote passed focused paired-provider
+  fixtures, including matching finalized floor and exact fee, divergent bet
+  accounts, wrong ProgramData, a cutoff reached during review, redacted
+  private RPC errors, and a forged or mutated quote. No live V4 RPC quote or
+  sponsor transaction was performed.
+- A focused ticket test confirmed one claim of the exact delegate-signed
+  message, rejection of reuse, and rejection after the multiplier cap.
+- A local certified quote fixture passed from paired RPC review through a
+  single-use ticket claim, persistent journal reservation, owner-only key
+  signing, and exact two-signature persistence under the worker lock.
+- Focused cashout journal tests confirmed shared campaign spend accounting,
+  restart halt for unsigned reservations, preservation of the delegate
+  signature, exact signed-byte retry, and a two-provider finalized receipt.
+  Divergent or pruned receipts retain the maximum fee and halt the journal.
+  The source-only sender transmits only persisted bytes; an ambiguous send
+  keeps the fee reserved. Persistent direct calls without the serial worker
+  are rejected.
+- The local backup snapshot reports pending cashout rows in its aggregate
+  pending count. The retention monitor now includes cashout finalized floors
+  in its oldest pending floor and pruning warnings. Focused fixtures verify
+  both paths.
+- Signed and unsigned cashout absence fixtures cover possible failed inclusion,
+  an exact saved signature, missing/pruned blocks, wrong anchor, worker scope,
+  backup restore, and transcript tampering. A successful proof releases only
+  the unused cashout fee; the placement rent stays outstanding.
+- `npm run typecheck -w @crash/engine`: passed.
+- Web tests passed 105/105, fairness tests passed 4/4, web and engine
+  typechecks passed, and the optimized Next.js build completed with the
+  live V2 IDL. The current staged V4 governance candidate still matches
+  its ELF, Devnet IDL, Rust source, Cargo, and Anchor manifest hashes; the
+  pinned Devnet IDL passed 8 account-layout and 29 instruction ABI checks.
+- `node --check scripts/preflight-v4-sponsor-archive.mjs`: passed.
+- The source-only [retention monitor](referral-v4-sponsor-retention.md)
+  samples the two finalized heads and first-available blocks, and optionally
+  reads an existing sponsor journal without writing it. It checks pending
+  placement and close floors, and blocks on legacy pending closes without a
+  saved floor. Its read-only
+  provider-only sample reported `journal_not_checked` as a warning. An
+  end-to-end read-only run with a disposable, empty V4 sponsor journal at
+  finalized slot 504807219 reported a 1,415,801-slot lookback on the
+  shallower endpoint, zero pending placements and closes, and `healthy`.
+  That synthetic journal is not the eventual production sponsor journal;
+  the sample proves neither continuous blocks nor an archive SLA.
+- The source-only [SQLite backup utility](referral-v4-sponsor-backup.md) uses
+  the online backup API, validates a throwaway copy against the saved journal
+  policy, replays every absence transcript, and refuses to overwrite an
+  existing backup. Its focused WAL/overwrite and valid/tampered transcript-copy tests
+  passed. A local AES-256-GCM wrapper now authenticates backup and restore
+  with an owner-only key and atomically publishes a complete encrypted file.
+  A restore drill also replayed a close absence transcript through encryption
+  and decryption. It is not yet scheduled or copied off-host; no production sponsor journal or
+  production backup key has been configured. The staged
+  [local operations runbook](v4-sponsor-local-operations.md) specifies the
+  monitor, backup, and restore checks for a future dedicated sponsor host.
+  The CLI `keygen → backup → restore` sequence passed on a disposable journal;
+  the restored journal reopened under its original identity and limits.
+- `node --experimental-strip-types scripts/smoke-v4-sponsor-absence-parser.mjs`:
+  passed over a short interval of real finalized Devnet blocks (synthetic,
+  unsigned in-memory intent; current V2 ProgramData). The smoke caught a
+  provider field-order difference in parsed transaction metadata. The source
+  now canonicalizes nested object keys before hashing; the focused test
+  accepts reordered fields and rejects changed values.
+- `node --experimental-strip-types scripts/smoke-v4-sponsor-close-absence.mjs`:
+  passed over four finalized Devnet blocks at slots 504818795–504818798,
+  using a synthetic in-memory placement and unsigned close. It exercised
+  the dual-provider close parser, checked expiry, and durable transcript
+  replay. The synthetic close fee was released while PlayBet rent stayed
+  held. The placement was signed only in memory; nothing was broadcast or
+  changed on-chain. The sampled ProgramData was the live V2 hash, so this is
+  not a V4 close-worker or deployment smoke test.
+- The [local operations cycle](v4-sponsor-local-operations.md) passed with a
+  disposable, empty journal pinned to the current V2 ProgramData. It made an
+  encrypted online backup, restored and validated it, checked retention with
+  the journal, and matched live ProgramData and sampled blocks across both
+  configured providers. This tests the CLI path only; no production V4 journal,
+  sponsor key, schedule, or off-host archive exists. A second cycle targeting
+  the same archive returned nonzero and left its SHA-256 unchanged.
+- The read-only, two-provider archival **capability sample passed** with
+  distinct Helius and Alchemy Devnet endpoints at finalized slot 504794941.
+  Both returned the exact current V2 ProgramData SHA-256
+  `ebefa5f8bb2f808e482008de0e934dae74155bc0feb9b48ed87e820b42ea3f03`,
+  matching produced-slot lists and full parsed block digests at slots
+  504794941 and 504793917. The finalized heads matched in that sample.
+  Alchemy reported first available block 503367959, while Helius reported
+  116113408. This proves neither continuous coverage nor long-term retention;
+  the Alchemy endpoint currently exposes the 1,024-slot recovery window but
+  can prune older Devnet history.
+
+These checks do not validate a live V4 deployment, archived provider history,
+the production sponsor key, or a production close worker. The prior localnet
+and LiteSVM contract evidence and exact candidate hashes are in
+[`devnet-upgrade-readiness-2026-09-27.md`](devnet-upgrade-readiness-2026-09-27.md).
+
+## Required external gates, in order
+
+1. **Independent archival provider:** Helius and Alchemy now pass the read-only
+   [`provider capability preflight`](referral-v4-sponsor-provider-preflight.md)
+   over its sampled window. Confirm independent backend ownership and an
+   acceptable Devnet retention commitment, or ingest and back up complete
+   finalized blocks before Alchemy prunes them. Monitor both providers'
+   retention and disagreement during operation with the source-only retention
+   monitor and an actual journal. A one-time sample is insufficient; the CLI
+   does not yet have scheduling, alert routing, or an archive response plan.
+2. **Independent security review:** review the contract candidate against its
+   exact ELF/IDL hashes and the source-only placement, journal, absence,
+   sender, close-fee, and recovery boundaries. In particular, review whether
+   the dual-RPC scan covers every possible sponsor inclusion, whether a
+   finalized floor can be advanced without hiding inclusion, and whether
+   the journal's mandatory transcript replay and other recovery checks are
+   complete. The halt-clear method now performs transcript replay itself.
+   The saved transcript is internally replayable, but it is not a
+   cryptographic proof that two RPCs supplied truthful history. Review backup
+   integrity and recovery
+   drills before allowing budget release after provider pruning.
+   Review the new checked close absence and encrypted restore path against
+   their exact source revision, including the target PlayBet classification,
+   legacy NULL floors, atomic transcript transition, and backup key custody.
+   The [review request](v4-sponsor-independent-review-request-2026-09-27.md)
+   pins the current source hashes and lists the unresolved questions; no
+   independent review has been commissioned or completed.
+3. **Exclusive sponsor custody and transport:** use a finite-balance wallet
+   dedicated to exactly one journal across all its campaigns. The signer must
+   never sign before the reservation and finalized floor are durable. The
+   production sender must read only saved signed bytes, use a trusted
+   server-owned RPC, and treat timeout as unknown inclusion. Restart with a
+   pending intent must halt admission until receipt or checked absence. Review
+   and integrate the source-only serial worker as the sole V4 sponsor entry
+   point, including a direct-helper bypass audit and a deployed Devnet drill.
+4. **Candidate and rollout:** wire the V4 mixed settlement gateway and
+   source-only sender, Play placement/cashout relay, close worker, and served IDL before lifting
+   the explicit V4 startup halt. The settlement sender needs operator lease
+   integration, a deployed archival recovery drill, RPC
+   fault drills, and independent review before it can run on Devnet.
+   The V4 Play cashout quote, shared fee journal, exact-byte sender, checked
+   absence recovery, and exclusive worker entry point now exist in source.
+   The live gateway still needs ticket refresh and a UI click route, followed
+   by a real V4 latency drill.
+   Build/review a final Devnet-key ELF and matching
+   IDL; rerun the read-only upgrade budget and quiescence preflight against
+   the exact hashes. Pause/drain the V2 game before the coordinated program,
+   engine, and web ABI change. A passing budget quote is not approval to
+   upgrade. The user has not been asked to fund this step; recompute the rent
+   requirement first.
+5. **Devnet smoke before paid routing:** with the exact deployed ProgramData
+   pin, run the release-mode archival preflight, first-owner and repeat-owner
+   sponsor placement, finalized receipt reconciliation, failed placement fee,
+   ambiguous broadcast/restart, blockhash expiry absence, referral award
+   publication and claim, terminal PlayBet close/rent return, and journal
+   backup/restore. Check that the V2 fallback remains explicit and that the
+   Invite UI reports rewards only after the paid route is actually enabled.
+
+Do not enable paid V4 referral routing until these gates are recorded with
+evidence and a reviewed rollback plan. Devnet test SOL is not currently the
+limiting resource; archival retention, provider operations, and independent
+review are.

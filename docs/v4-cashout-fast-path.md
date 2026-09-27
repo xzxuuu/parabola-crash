@@ -1,0 +1,83 @@
+# V4 Play Balance cashout latency plan
+
+The V4 contract fixes the payout multiplier from the **on-chain inclusion
+slot**. A session delegate and fee sponsor must sign the same cashout message.
+The user should click once; the browser should not ask Phantom to sign at
+cashout time.
+
+## Measured constraint
+
+On 27 September 2026, one read-only sample using the configured, distinct
+Devnet RPCs took about **8.2 seconds** to perform the quote's RPC phases in
+sequence: genesis, finalized and processed account batches, blockhash, fee,
+validity, tips, and finalized-floor evidence. It read the **current V2**
+ProgramData and made no V4 wager or transaction. The result is a single sample,
+not a latency SLA. The source-only cashout quote now overlaps independent
+reads, but no live V4 latency measurement exists. A synchronous full quote
+after a player's click cannot be the production interaction.
+
+## Intended click path
+
+1. As soon as a PlayBetV4 placement is confirmed, the browser's authorized
+   session key prepares and signs the exact cashout transaction in the
+   background. The sponsor signature stays empty. The browser sends it to
+   the trusted engine, which runs the strict inspector and dual-RPC quote.
+2. The engine holds an in-memory, short-lived ticket for that exact message,
+   owner, round, bet, sponsor, ProgramData/IDL pins, fee cap, blockhash expiry,
+   and pre-signing finalized floor. Refresh the ticket before its blockhash
+   becomes old. A quote is evidence for a **future** click, never permission
+   to broadcast on its own.
+3. On the click, the engine checks a fresh slot/height against the ticket's
+   round end, session expiry, cashout cap, and blockhash expiry. It atomically
+   reserves the fee in the **same** sponsor journal used by placement and
+   close; every outstanding reservation counts against the wallet and
+   campaign limits. The dedicated worker signs, persists exact bytes, and
+   sends them once. An ambiguous response keeps those bytes and fee reserved.
+4. The UI immediately shows a pending on-chain cashout request. It marks a
+   win only after the transaction is included and the game settles. If the
+   quote expired before signing, it reports that the click missed the window
+   or uses a newer already prepared ticket; it never silently moves a click
+   to a later round or a different wager.
+
+The full quote and finalized floor can be refreshed in the background. The
+click path may accept a bounded fee-loss risk from a recently changed bet or
+revoked session because the on-chain program still enforces eligibility and
+the sponsor journal limits that expense. It must never infer a payout from
+the local click timestamp. Before enabling this path, test a user click near
+the cap, quote renewal while the round advances, sponsor restart, dropped
+broadcast, expired blockhash, and two RPCs disagreeing.
+
+## Current source boundary
+
+The inspector, dual-RPC quote, short-lived
+[single-use ticket](../apps/engine/src/referral-v4-cashout-ticket.ts),
+[shared fee journal](../apps/engine/src/referral-v4-sponsor-ledger.ts),
+[local signer](../apps/engine/src/referral-v4-sponsor-local-signer.ts), and
+[two-RPC finalized receipt gate](../apps/engine/src/referral-v4-cashout-proof.ts)
+exist only as source. A claimed ticket is certified in process before it can
+reserve a fee; the local signer returns exact bytes only after journal
+persistence. Placement, close, and cashout fees use the same campaign, daily,
+wallet, and action limits. Restart with an unsigned or signed cashout halts
+admission until reconciliation. Missing receipts after expiry do not release
+the reservation. The [serial worker](../apps/engine/src/referral-v4-sponsor-serial-worker.ts)
+now prepares tickets in the background and keeps a click in one exclusive
+queue entry through trusted tip and two-provider sponsor balance reads, fee
+reservation, signing, receipt-first
+exact-byte send, and retries. Ambiguous transport retains the same bytes.
+The click balance certificate expires after two seconds; a spent sponsor
+wallet cannot keep using its older quote balance.
+
+The quote overlaps independent RPC reads, and the ticket rechecks a trusted
+click-time slot/height against the curve, session, round, and blockhash limits.
+Its 30-second lifetime begins at the paired RPC certification, so creating a
+ticket later cannot revive an old snapshot.
+The source-only [cashout absence path](referral-v4-cashout-recovery.md) now
+retains the fee through a two-provider checked expiry scan and durably replays
+the proof before releasing it. There is still no scheduled ticket refresh
+service, live gateway, or UI cashout route. The source-only click path performs
+a two-provider receipt and current ProgramData check before its first send;
+its latency has not been measured against live V4 RPCs and may be too slow
+for a tight flight window. A faster first-send path needs a reviewed way to
+keep the upgradeable program pin fresh without delaying the click.
+The live Devnet game and IDL remain V2. A V4 Devnet test should wait for those
+pieces and the coordinated upgrade preflight.

@@ -1,0 +1,119 @@
+{
+  "address": "5h1JXxJmqywbq1sPJipTTNWrwje9zPDb7BajcYhGFqEX",
+  "metadata": {
+    "name": "crash_bankroll",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Solana crash game and pooled SOL bankroll"
+  },
+  "instructions": [
+    {
+      "name": "bind_referrer",
+      "docs": [
+        "A wallet signs once to set its immutable payable referral relationship.",
+        "A URL visit or an off-chain message alone never creates this proof."
+      ],
+      "discriminator": [
+        45,
+        172,
+        18,
+        187,
+        3,
+        160,
+        196,
+        176
+      ],
+      "accounts": [
+        {
+          "name": "binding",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  102,
+                  101,
+                  114,
+                  114,
+                  97,
+                  108,
+                  95,
+                  98,
+                  105,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "referrer",
+          "type": "pubkey"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "ReferralBinding",
+      "discriminator": [
+        22,
+        207,
+        5,
+        244,
+        67,
+        215,
+        130,
+        156
+      ]
+    }
+  ],
+  "types": [
+    {
+      "name": "ReferralBinding",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "referrer",
+            "type": "pubkey"
+          },
+          {
+            "name": "bound_at_slot",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ]
+}
