@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { type AccountInfo, type Connection, Keypair, PublicKey }
+import { type AccountInfo, type Connection, Keypair, PublicKey, SystemProgram }
   from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { createSourceOnlyV4SponsorRuntime }
   from "../src/referral-v4-runtime.ts";
+import { initializeSourceOnlyV4SponsorJournal }
+  from "../src/referral-v4-sponsor-bootstrap.ts";
 import { V4SponsorLedger }
   from "../src/referral-v4-sponsor-ledger.ts";
 import { EngineStore } from "../src/store.ts";
@@ -45,6 +47,7 @@ function rpc(endpoint: string, program: AccountInfo<Buffer>,
       return 500_000;
     },
     async getFirstAvailableBlock() { return 100_000; },
+    async getSignaturesForAddress() { return []; },
     async getBlocks() { return [499_998]; },
     async getBlock() { return { blockhash: headerHash,
       previousBlockhash: previousHeaderHash, parentSlot: 499_997,
@@ -117,6 +120,61 @@ test("source-only V4 runtime assembles one journal and matched gateways after de
     const reopened = await createSourceOnlyV4SponsorRuntime(f.input);
     await reopened.shutdown();
     assert.equal(reopened.admissionOpen(), false);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("first-time sponsor journal bootstrap publishes once for an unfunded new key", async () => {
+  const f = fixture();
+  try {
+    const result = await initializeSourceOnlyV4SponsorJournal(f.input);
+    assert.equal(result.sponsor, f.input.sponsor);
+    assert.ok(existsSync(f.input.journalPath));
+    assert.ok(existsSync(result.markerPath));
+    assert.ok(!existsSync(`${f.input.journalPath}-wal`));
+    const runtime = await createSourceOnlyV4SponsorRuntime(f.input);
+    await runtime.shutdown();
+    await assert.rejects(initializeSourceOnlyV4SponsorJournal(f.input),
+      /existing journal, lock, or marker/);
+    rmSync(f.input.journalPath);
+    rmSync(`${f.input.journalPath}.worker-lock.sqlite`);
+    await assert.rejects(initializeSourceOnlyV4SponsorJournal(f.input),
+      /existing journal, lock, or marker/,
+      "a surviving key marker must block bootstrap after journal loss");
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("bootstrap refuses sponsor wallet history before creating a journal", async () => {
+  const f = fixture();
+  try {
+    const primary = { ...f.input.providers[0],
+      getSignaturesForAddress: async () => [{ signature: "prior" }] } as
+      unknown as Connection;
+    await assert.rejects(initializeSourceOnlyV4SponsorJournal({ ...f.input,
+      providers: [primary, f.input.providers[1]] }),
+    /new and unfunded/);
+    assert.ok(!existsSync(f.input.journalPath));
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("bootstrap abandons staging if the sponsor becomes funded before publication", async () => {
+  const f = fixture();
+  try {
+    let sponsorReads = 0;
+    const base = f.input.providers[0];
+    const primary = { ...base,
+      getAccountInfo: async (address: PublicKey,
+        commitment?: Parameters<Connection["getAccountInfo"]>[1]) => {
+        if (address.toBase58() === f.input.sponsor && ++sponsorReads === 2) {
+          return { data: Buffer.alloc(0), owner: SystemProgram.programId,
+            executable: false, lamports: 1, rentEpoch: 0 };
+        }
+        return base.getAccountInfo(address, commitment);
+      } } as Connection;
+    await assert.rejects(initializeSourceOnlyV4SponsorJournal({ ...f.input,
+      providers: [primary, f.input.providers[1]] }), /new and unfunded/);
+    assert.ok(!existsSync(f.input.journalPath));
+    assert.ok(!existsSync(`${f.input.sponsorKeyPath}.v4-journal-initialized`));
+    assert.ok(!readdirSync(f.directory).some((name) => name.includes(".bootstrap-")));
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 

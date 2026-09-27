@@ -20,9 +20,8 @@ be filled from the current V2 deployment. The campaign and policy hashes must
 match the separately reviewed on-chain V4 campaign.
 The engine and maintenance commands require an **existing** owner-only SQLite
 sponsor journal. A missing path, empty file, symlink, or broad file permission
-is a startup error. Initial creation is a separate reviewed provisioning
-step using a new sponsor wallet; these commands will not silently replace a
-lost journal or reset its rent liabilities.
+is a startup error. These commands will not silently replace a lost journal
+or reset its rent liabilities.
 
 ```json
 {
@@ -60,6 +59,27 @@ amounts, a campaign cap above the rolling day cap, weak cashout bounds, a
 public config file or parent directory, and IDL bytes outside the exact
 reviewed candidate hash. The sponsor runtime verifies its keypair only after
 acquiring the exclusive journal lock.
+
+## First-time journal provisioning
+
+After the reviewed V4 program is deployed, prepare a **new, unfunded** sponsor
+key in an owner-only file outside Git. Set the config's `sponsor` to that key's
+public address. With the same two independent HTTPS Devnet RPC URLs, run the
+one-time bootstrap before funding the sponsor:
+
+```sh
+node --experimental-strip-types apps/engine/src/initialize-v4-sponsor-journal.ts
+```
+
+The bootstrap rejects an existing journal, lock, or initialization marker.
+Both RPCs must show no sponsor account and no recorded signatures. It then
+checks the exact V4 deployment, IDL, key, and archival window, builds a
+temporary journal, and publishes the journal with a marker beside the sponsor
+key. Back up that marker with the key custody record and take a validated
+encrypted journal backup before funding the sponsor. A marker without a
+journal requires manual recovery; never remove it to start a new ledger for
+the same sponsor. On the still-live V2 program, this command must fail the
+deployment check before publishing anything.
 
 The rehearsal process needs `ENGINE_DB_PATH`, `ENGINE_SEED_KEY_HEX`,
 `ENGINE_OPERATOR_KEYPAIR`, `ENGINE_RPC_URL`, `ENGINE_V4_AUDIT_RPC_URL`, and

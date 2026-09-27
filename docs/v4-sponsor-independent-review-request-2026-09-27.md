@@ -56,10 +56,12 @@ header match.
 | `apps/engine/test/referral-v4-archival-header.test.ts` | `6d1622a70140c0cdb769862b4a34593ff466274fb51051b23fc01a543cce1f8c` |
 | `apps/engine/src/referral-v4-runtime.ts` | `5e532411dbb55d6379d19bcfc28cc3ef7fd0f346eec473bd13a7b0e848b31487` |
 | `apps/engine/src/v4-cutover-runtime.ts` | `4056e2698e3a8131eed14ab228c081f216306b9f6d054d5ef3b9c5568f41123e` |
-| `apps/engine/test/referral-v4-runtime.test.ts` | `ebdf155933ee7701da6c8fee34c971342e9229046d4373d5118599ed0e7cf5c1` |
-| `apps/engine/src/v4-engine-config.ts` | `3c040e79f9cf9efc8455e94e5a77c92e5198ad5dd98a6a4f733587ef8bdb2797` |
-| `apps/engine/src/main-v4-candidate.ts` | `e2c4728218a1e1660761cea21c65f432e2c692baf9ce7dba74d20698863660fc` |
-| `apps/engine/test/v4-engine-config.test.ts` | `374d4e74cae4e8e157042c2a77490a17915b76574b833acc577fced70be4cfec` |
+| `apps/engine/test/referral-v4-runtime.test.ts` | `caf0e5b8ab7954219a4e3ce131c772d3ea9847b6754ed30e6b1b1be3e6549b7c` |
+| `apps/engine/src/v4-engine-config.ts` | `9c0afd2f89625da7095d7a0b8e57df628680fccfb715fe4e31cbd8ed302ecd59` |
+| `apps/engine/src/main-v4-candidate.ts` | `5e1e03601bda6dd11fde6120fdaa8e95a535b6ccd682b1bf66a377454e918136` |
+| `apps/engine/test/v4-engine-config.test.ts` | `552dc7488e3bf11ccafa8712ed6ad6a06c9e9af3e32232cbf8718e9acf8ced7d` |
+| `apps/engine/src/referral-v4-sponsor-bootstrap.ts` | `44a29c351f80cc333e62c81f4f3661ccc8557a5031c77eef074f516bf395f557` |
+| `apps/engine/src/initialize-v4-sponsor-journal.ts` | `ee0b1f7d5a368bced038baf7d620dc483d671e3168a2e381b27fc9cb43e8263e` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |
@@ -134,6 +136,8 @@ header match.
    Check that the candidate engine and maintenance command reject a missing
    journal before opening routes or signing; first-time provisioning must
    bind a new sponsor wallet to one reviewed journal and backup.
+   Inspect the bootstrap's staged publication, fresh-wallet RPC checks,
+   marker durability, and crash points between marker and journal creation.
 2. Does the checked archive interval cover every possible inclusion of a
    signed or unsigned close, including a dropped processed quote fork, failed
    transactions, skipped slots, CPI, loaded addresses, and blockhash expiry?

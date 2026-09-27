@@ -485,8 +485,12 @@ and LiteSVM contract evidence and exact candidate hashes are in
    passed 357/357 before this close-maintenance addition.
    The candidate engine and one-shot command now require a pre-existing private
    SQLite sponsor journal. This prevents a path typo or lost file from silently
-   creating a fresh liability ledger. A reviewed first-time journal provisioning
-   procedure for a new sponsor wallet remains a release gate.
+   creating a fresh liability ledger. A one-time
+   [bootstrap command](../apps/engine/src/initialize-v4-sponsor-journal.ts)
+   now creates a staged journal only for a new, unfunded sponsor observed by
+   both providers, verifies the V4 runtime gates, and publishes a marker beside
+   the key before linking the journal into place. The marker must be backed up
+   with key custody. This remains source-only until a deployed Devnet drill.
    The live V2 entry point does not instantiate this runtime or expose V4
    paid routes; independent review and a deployed Devnet drill remain.
    Build/review a final Devnet-key ELF and matching

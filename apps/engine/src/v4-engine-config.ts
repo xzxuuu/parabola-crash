@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, lstatSync, openSync, readFileSync, readSync }
   from "node:fs";
 import { dirname, isAbsolute } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { PublicKey } from "@solana/web3.js";
 import { DEVNET_PROGRAM_ID } from "./cluster.ts";
 import { REVIEW_CANDIDATE_V4_IDL_SHA256 }
@@ -107,6 +108,22 @@ export function assertExistingV4SponsorJournal(path: string): void {
       fail("existing sponsor journal has no SQLite header");
     }
   } finally { closeSync(descriptor!); }
+  let db: DatabaseSync;
+  try { db = new DatabaseSync(path, { readOnly: true }); }
+  catch { fail("existing sponsor journal could not be read"); }
+  try {
+    const metadata = db!.prepare(`SELECT name FROM sqlite_master
+      WHERE type='table' AND name='v4_sponsor_meta'`).get() as
+      { name: string } | undefined;
+    const binding = metadata && db!.prepare(`SELECT settings
+      FROM v4_sponsor_meta WHERE id=1`).get() as
+      { settings: unknown } | undefined;
+    if (!metadata || typeof binding?.settings !== "string") {
+      fail("existing sponsor journal has no V4 binding");
+    }
+  } catch {
+    fail("existing sponsor journal has no V4 binding");
+  } finally { db!.close(); }
 }
 
 /** This loader reads no RPC credential or signer key. The sponsor runtime

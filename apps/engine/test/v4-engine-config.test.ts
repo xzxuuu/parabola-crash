@@ -10,6 +10,8 @@ import test from "node:test";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { EngineStore } from "../src/store.ts";
+import { V4SponsorLedger } from "../src/referral-v4-sponsor-ledger.ts";
+import { DEVNET_GENESIS_HASH } from "../src/cluster.ts";
 import { assertExistingV4SponsorJournal, loadV4EngineConfig }
   from "../src/v4-engine-config.ts";
 
@@ -97,9 +99,14 @@ test("V4 runtime startup refuses a missing or replaced sponsor journal", () => {
     assert.throws(() => assertExistingV4SponsorJournal(f.config.journalPath),
       /SQLite file/);
     rmSync(f.config.journalPath);
-    const db = new DatabaseSync(f.config.journalPath);
-    db.exec("CREATE TABLE journal_probe (id INTEGER PRIMARY KEY)");
-    db.close();
+    const config = loadV4EngineConfig(f.path);
+    const journal = new V4SponsorLedger(f.config.journalPath, {
+      genesisHash: DEVNET_GENESIS_HASH, programId: DEVNET_PROGRAM_ID,
+      programDataSha256: config.programDataSha256,
+      sponsor: config.sponsor }, config.limits);
+    assert.doesNotThrow(() => assertExistingV4SponsorJournal(
+      f.config.journalPath), "read-only startup check must support WAL");
+    journal.close();
     chmodSync(f.config.journalPath, 0o600);
     assert.doesNotThrow(() => assertExistingV4SponsorJournal(
       f.config.journalPath));
@@ -111,6 +118,13 @@ test("V4 runtime startup refuses a missing or replaced sponsor journal", () => {
     symlinkSync(f.config.journalPath, link);
     assert.throws(() => assertExistingV4SponsorJournal(link),
       /owner-only SQLite file/);
+    const unrelatedPath = join(f.directory, "unrelated.sqlite");
+    const unrelated = new DatabaseSync(unrelatedPath);
+    unrelated.exec("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)");
+    unrelated.close();
+    chmodSync(unrelatedPath, 0o600);
+    assert.throws(() => assertExistingV4SponsorJournal(unrelatedPath),
+      /no V4 binding/);
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 

@@ -77,6 +77,9 @@ async function main() {
     store.acquireLease("operator", holder, 10_000);
     leaseHeld = true;
     const config = loadV4EngineConfig(resolve(required("ENGINE_V4_CONFIG_PATH")));
+    if (resolve(config.journalPath) === databasePath) {
+      throw new Error("V4 sponsor journal must differ from the operator engine store");
+    }
     assertExistingV4SponsorJournal(config.journalPath);
     const operatorKeyPath = resolve(required("ENGINE_OPERATOR_KEYPAIR"));
     const rpcUrl = required("ENGINE_RPC_URL");
