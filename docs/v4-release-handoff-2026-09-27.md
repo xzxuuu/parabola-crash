@@ -162,6 +162,11 @@ latency drill yet.
   Balance test (1/1, 138 seconds) and direct V4 referral test (1/1, 24 seconds)
   passed with eight ticks per local slot. These are localnet contract checks,
   not a deployed Devnet V4 smoke test.
+- The 27 September rerun of `npm run test:contract:v4-rent` finalized a fresh
+  1,300,104-byte localnet ELF, passed the V4 PlayBet preparation and settlement
+  case (1/1), and passed the LiteSVM retention check (1/1): the compiled close
+  returned rent to the saved sponsor at the exact retention slot. This does
+  not prove behavior of the staged Devnet-address ELF after an upgrade.
 - The extended V4 Play localnet run placed five unsettled bets spanning legacy
   wallet, legacy Play Balance, direct V4 referral, and V4 referral Play Balance.
   The source-only mixed planner matched the on-chain Round count and its
@@ -360,6 +365,9 @@ and LiteSVM contract evidence and exact candidate hashes are in
    An in-process HTTP-to-ingress fixture verifies that a browser cannot
    replace the server-owned referrer or campaign, and the ingress rejects a
    worker result for another intent.
+   A source-only resolver now obtains the candidate referral binding, campaign
+   epoch, and round witness from a server-owned processed account batch; the
+   worker still performs the independent two-provider quote before signing.
    Build/review a final Devnet-key ELF and matching
    IDL; rerun the read-only upgrade budget and quiescence preflight against
    the exact hashes. Pause/drain the V2 game before the coordinated program,
