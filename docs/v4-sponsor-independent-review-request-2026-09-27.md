@@ -35,8 +35,9 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-close-proof.ts` | `62275334946679d3a5c5af21b1526bf2dfe4bb79baae39021a7f3137d1aba945` |
 | `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
 | `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |
-| `apps/engine/src/referral-v4-placement-ingress.ts` | `293510606dec4d88bee1158ae9f68d10a5f2b61b1b6cf9d3bcb084a5823441c5` |
-| `apps/engine/test/referral-v4-placement-ingress.test.ts` | `6474dde6510d1c6e95db6133e4de5bc9b681ce317c703e32a7a8723451100724` |
+| `apps/engine/src/referral-v4-placement-ingress.ts` | `6d77c2abf6e6cf51b9e6189e88aa25d934bfd56c70c7d378b0fe987f07e3d9b5` |
+| `apps/engine/test/referral-v4-placement-ingress.test.ts` | `3bc699ae5cc3467e56c40a3e6e4714d9ad7e83ca34f7c417e1e19b5adf35116c` |
+| `apps/engine/test/referral-v4-placement-http.test.ts` | `b520b4ad98c1ac143d81920c2c537fcc93104ea0165cb2d615293326fab2bead` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |
@@ -186,7 +187,7 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 
 ## Local evidence and remaining gates
 
-The engine suite passed 328/328 after the source-only V4 placement HTTP
+The engine suite passed 330/330 after the source-only V4 placement HTTP
 boundary and checked cashout absence recovery, the
 mixed-settlement finalized-failure halt and acknowledgment test, and startup
 replay of all three absence transcripts, including the three optional V4

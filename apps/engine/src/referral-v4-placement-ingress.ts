@@ -223,9 +223,15 @@ export class SourceOnlyV4PlacementIngress {
       });
       // The worker inspects the exact delegate signature, independently quotes
       // both RPCs, journals the fee/rent, signs, then broadcasts saved bytes.
-      return await this.worker.place(raw, {
+      const result = await this.worker.place(raw, {
         ...this.pins, idlBytes: Uint8Array.from(this.pins.idlBytes),
       }, expected, review);
+      if (result.intentKey !== intentKey ||
+          !["submitted", "submission_unknown", "finalized_success",
+            "finalized_failure"].includes(result.kind)) {
+        throw new Error("V4 placement worker returned a different intent");
+      }
+      return result;
     } finally { this.inflight.delete(intentKey); }
   }
 }

@@ -10,6 +10,8 @@ import { SourceOnlyV4PlacementIngress,
   type V4PlacementRequest } from "../src/referral-v4-placement-ingress.ts";
 import { V4SponsorLedger, type V4SponsorLedgerLimits }
   from "../src/referral-v4-sponsor-ledger.ts";
+import { v4SponsorIntentKey }
+  from "../src/referral-v4-sponsor-ledger.ts";
 import type { V4SponsorSerialWorker }
   from "../src/referral-v4-sponsor-serial-worker.ts";
 
@@ -92,7 +94,11 @@ test("placement ingress derives server-owned campaign and chain witness", async 
       assert.deepEqual(Buffer.from(review.seedCommitment), seedCommitment);
       assert.equal(review.roundStartSlot, 100n);
       assert.equal(review.roundEndSlot, 220n);
-      return { kind: "submitted", intentKey: "test", signature: "test" };
+      const round = PublicKey.findProgramAddressSync([
+        Buffer.from("round"), Buffer.from([8, 0, 0, 0, 0, 0, 0, 0]),
+      ], programId)[0].toBase58();
+      return { kind: "submitted", intentKey: v4SponsorIntentKey(
+        escrow, round, owner.toBase58()), signature: "2".repeat(87) };
     } } as unknown as Pick<V4SponsorSerialWorker, "place">;
     const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
       campaignIdHash, policyHash, resolveWitness: async (key, roundId) => {
@@ -161,6 +167,18 @@ test("placement status uses the exact campaign and round journal key", () => {
       kind: "reserved_unsigned", intentKey: admitted.key, signature: null,
     });
     assert.deepEqual(ingress.status(request.owner, "9"), { kind: "none" });
+  } finally { cleanup(); }
+});
+
+test("placement ingress refuses a worker result for another intent", async () => {
+  const { ledger, request, cleanup } = fixture();
+  try {
+    const workerImpl = { async place() { return { kind: "submitted",
+      intentKey: "another-owner", signature: "2".repeat(87) }; } };
+    const worker = workerImpl as unknown as Pick<V4SponsorSerialWorker, "place">;
+    const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
+      campaignIdHash, policyHash, resolveWitness: async () => witness });
+    await assert.rejects(ingress.submit(request), /different intent/);
   } finally { cleanup(); }
 });
 

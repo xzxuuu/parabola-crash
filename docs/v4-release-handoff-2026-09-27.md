@@ -357,6 +357,9 @@ and LiteSVM contract evidence and exact candidate hashes are in
    candidate IDL. The live game still needs the
    actual V4 route integration, an integrated V4 engine configuration, and a
    real V4 latency drill.
+   An in-process HTTP-to-ingress fixture verifies that a browser cannot
+   replace the server-owned referrer or campaign, and the ingress rejects a
+   worker result for another intent.
    Build/review a final Devnet-key ELF and matching
    IDL; rerun the read-only upgrade budget and quiescence preflight against
    the exact hashes. Pause/drain the V2 game before the coordinated program,
