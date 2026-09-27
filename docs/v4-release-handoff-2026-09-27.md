@@ -190,6 +190,11 @@ on recovery, requires a finalized placement and an open processed-bank bet
 before offering a ticket, and treats each placement and cashout click as
 single-use locally. Its fake-RPC cross-boundary test does not establish live
 Devnet latency or settle any SOL; UI wiring and deployment review remain.
+The browser flow now keeps a checked on-chain position visible if its sponsor
+journal request fails or returns invalid data. It labels that journal state
+unverified and still refuses ticket creation without finalized journal proof.
+Disposing the flow during an account read prevents an old wallet position from
+returning to the UI. These behaviors are covered by source-only fake-RPC tests.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { BN, BorshAccountsCoder, type Idl } from "@coral-xyz/anchor";
+import { multiplierAtSlot } from "@crash/fairness";
 import { Keypair, PublicKey, type AccountInfo, type Connection }
   from "@solana/web3.js";
 import { InMemoryPlaySession, playSessionPda,
@@ -113,7 +114,10 @@ async function fixture() {
     capabilities: async () => capability(),
     submit: async () => ({ kind: "submitted", intentKey: placementKey,
       signature: "2".repeat(87) }),
-    status: async () => placementStatus,
+    status: async () => {
+      if (placementStatus instanceof Error) throw placementStatus;
+      return placementStatus;
+    },
   };
   let offers = 0;
   let clicks = 0;
@@ -141,7 +145,7 @@ async function fixture() {
   };
   const flow = new SourceOnlyV4PlayFlow({ session, prepared, connection,
     idlBytes, placementApi, cashoutApi });
-  return { flow, session, prepared, b, capability,
+  return { flow, session, prepared, r, b, capability,
     connection, placementApi, cashoutApi,
     setPlacementStatus: (value: unknown) => { placementStatus = value; },
     offers: () => offers, clicks: () => clicks };
@@ -193,4 +197,41 @@ test("V4 flow refuses a campaign mismatch and an altered candidate IDL", async (
     try { await assert.rejects(flow.prepareCashout(), /IDL differs/); }
     finally { flow.dispose(); }
   } finally { another.flow.dispose(); another.session.dispose(); }
+});
+
+test("V4 flow still shows on-chain position when the sponsor journal is unavailable", async () => {
+  const f = await fixture();
+  try {
+    f.setPlacementStatus(new Error("journal unavailable"));
+    const observed = await f.flow.observe("finalized");
+    assert.deepEqual(observed.journal, { kind: "unverified" });
+    assert.equal(observed.position.kind, "present");
+    assert.equal(observed.position.kind === "present" &&
+      observed.position.outcome, "open");
+    const quote = multiplierAtSlot(100n, 110n, 260n);
+    f.r[189] = 1;
+    f.r.writeUInt32LE(quote, 160);
+    f.b.writeUInt32LE(quote, 252);
+    f.b.writeBigUInt64LE(110n, 256);
+    f.b.writeBigUInt64LE(10_000_000n * BigInt(quote) / 10_000n, 272);
+    f.b.writeBigUInt64LE(119n, 288);
+    f.b[296] = 1;
+    const settled = await f.flow.observe("finalized");
+    assert.deepEqual(settled.journal, { kind: "unverified" });
+    assert.equal(settled.position.kind === "present" &&
+      settled.position.outcome, "won");
+    await assert.rejects(f.flow.prepareCashout(), /finalized placement/);
+    assert.equal(f.offers(), 0);
+  } finally { f.flow.dispose(); f.session.dispose(); }
+});
+
+test("V4 observation cannot return an old wallet position after disposal", async () => {
+  const f = await fixture();
+  let resolveStatus!: (value: unknown) => void;
+  f.setPlacementStatus(new Promise((resolve) => { resolveStatus = resolve; }));
+  const pending = f.flow.observe();
+  f.flow.dispose();
+  resolveStatus({ kind: "processing" });
+  await assert.rejects(pending, /flow is closed/);
+  f.session.dispose();
 });

@@ -69,11 +69,19 @@ export class SourceOnlyV4PlayFlow {
 
   async observe(commitment: "processed" | "finalized" = "finalized") {
     this.assertOpen();
-    const [journal, position] = await Promise.all([
+    const [journal, position] = await Promise.allSettled([
       this.placement.status(),
       this.placement.readPosition(this.connection, commitment),
     ]);
-    return Object.freeze({ journal, position });
+    this.assertOpen();
+    if (position.status === "rejected") throw position.reason;
+    // Sponsor status is a recovery hint. An engine outage or invalid journal
+    // response must not hide a recorded request or payout from the player.
+    return Object.freeze({
+      journal: journal.status === "fulfilled" ? journal.value
+        : Object.freeze({ kind: "unverified" as const }),
+      position: position.value,
+    });
   }
 
   /** Build and refresh a no-popup ticket before the player's click. The
