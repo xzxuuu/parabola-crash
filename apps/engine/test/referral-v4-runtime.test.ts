@@ -60,7 +60,7 @@ function fixture() {
   ], programId)[0].toBase58();
   const input = { providers: [primary, audit] as const,
     archivalProviders: [primary, audit] as const,
-    programDataSha256: digest(dataBytes), idlBytes,
+    programDataSha256: digest(dataBytes), idlBytes: Uint8Array.from(idlBytes),
     journalPath: join(directory, "sponsor.sqlite"),
     sponsorKeyPath: keyPath, sponsor: sponsor.publicKey.toBase58(),
     limits: { rollingDayPermanentLamports: 100_000n,
@@ -113,5 +113,22 @@ test("source-only V4 runtime cannot create a sponsor journal against V2 code", a
     await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
       /same staged executable/);
     assert.equal(existsSync(f.input.journalPath), false);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("source-only V4 runtime pins caller bytes before asynchronous deployment reads", async () => {
+  const f = fixture();
+  try {
+    const startup = createSourceOnlyV4SponsorRuntime(f.input);
+    f.input.idlBytes.fill(0);
+    f.input.campaignIdHash.fill(0);
+    f.input.policyHash.fill(0);
+    const runtime = await startup;
+    try {
+      assert.equal(runtime.placement.capabilities().idlSha256,
+        digest(idlBytes));
+      assert.deepEqual(runtime.placement.capabilities(),
+        runtime.cashout.capabilities());
+    } finally { runtime.close(); }
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });

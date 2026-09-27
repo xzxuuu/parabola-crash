@@ -39,8 +39,22 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   cashout: SourceOnlyV4CashoutTicketPool;
   close(): void;
 }>> {
-  const deployment = await verifySourceOnlyV4DeploymentPair(input);
-  const archival = input.archivalProviders;
+  // Pin caller-owned objects before the first await. An async RPC read must
+  // not certify one IDL/provider pair and instantiate gateways with another.
+  const providers = [input.providers[0], input.providers[1]] as const;
+  const archival = [input.archivalProviders[0],
+    input.archivalProviders[1]] as const;
+  const idlBytes = Uint8Array.from(input.idlBytes);
+  const campaignIdHash = Uint8Array.from(input.campaignIdHash);
+  const policyHash = Uint8Array.from(input.policyHash);
+  const limits = { ...input.limits,
+    campaigns: Object.fromEntries(Object.entries(input.limits.campaigns)
+      .map(([name, value]) => [name, { ...value }])) };
+  const cashoutReview = { ...input.cashoutReview };
+  const { programDataSha256, sponsorKeyPath, journalPath } = input;
+  const sponsorAddress = input.sponsor;
+  const deployment = await verifySourceOnlyV4DeploymentPair({
+    providers, programDataSha256, idlBytes });
   if (!Array.isArray(archival) || archival.length !== 2 ||
       !archival[0] || !archival[1] || archival[0] === archival[1]) {
     throw new Error("V4 runtime requires two archival providers");
@@ -57,18 +71,18 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     throw new Error("V4 runtime archival provider genesis differs from Devnet");
   }
   let sponsor: PublicKey;
-  try { sponsor = new PublicKey(input.sponsor); }
+  try { sponsor = new PublicKey(sponsorAddress); }
   catch { throw new Error("V4 runtime sponsor address is invalid"); }
   if (sponsor.equals(PublicKey.default) ||
-      sponsor.toBase58() !== input.sponsor) {
+      sponsor.toBase58() !== sponsorAddress) {
     throw new Error("V4 runtime sponsor address is invalid");
   }
-  const ledger = new V4SponsorLedger(input.journalPath, {
+  const ledger = new V4SponsorLedger(journalPath, {
     genesisHash: deployment.genesisHash,
     programId: deployment.programId,
     programDataSha256: deployment.programDataSha256,
-    sponsor: input.sponsor,
-  }, input.limits);
+    sponsor: sponsorAddress,
+  }, limits);
   let lock: V4SponsorWorkerLock | null = null;
   try {
     if (ledger.haltReason() !== null) {
@@ -76,24 +90,22 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     }
     lock = V4SponsorWorkerLock.acquire(ledger.journalPath!);
     await lock.runExclusive(ledger.journalPath!, () =>
-      verifyLocalV4SponsorKey(ledger, lock!, input.sponsorKeyPath));
+      verifyLocalV4SponsorKey(ledger, lock!, sponsorKeyPath));
     const pins = Object.freeze({ genesisHash: deployment.genesisHash,
       programId: new PublicKey(deployment.programId),
       programDataSha256: deployment.programDataSha256,
       idlSha256: deployment.idlSha256,
-      idlBytes: Uint8Array.from(input.idlBytes) });
+      idlBytes });
     const worker = new V4SponsorSerialWorker(ledger, lock,
-      input.sponsorKeyPath, input.providers, input.providers, archival,
+      sponsorKeyPath, providers, providers, archival,
       { sendRawTransaction: (bytes, options) =>
-        input.providers[0].sendRawTransaction(Buffer.from(bytes), options) });
+        providers[0].sendRawTransaction(Buffer.from(bytes), options) });
     const witness = createSourceOnlyV4PlacementWitnessResolver({
-      rpc: input.providers[0], campaignIdHash: input.campaignIdHash,
-      policyHash: input.policyHash });
+      rpc: providers[0], campaignIdHash, policyHash });
     const placement = new SourceOnlyV4PlacementIngress({ ledger, worker,
-      pins, campaignIdHash: input.campaignIdHash,
-      policyHash: input.policyHash, resolveWitness: witness });
+      pins, campaignIdHash, policyHash, resolveWitness: witness });
     const cashout = new SourceOnlyV4CashoutTicketPool(ledger, worker,
-      pins, input.cashoutReview);
+      pins, cashoutReview);
     return Object.freeze({ placement, cashout, close: () => {
       lock!.close();
       ledger.close();

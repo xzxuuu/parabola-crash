@@ -65,6 +65,8 @@ The source-only [V4 runtime composition root](../apps/engine/src/referral-v4-run
 now opens one persistent sponsor journal and exclusive worker lock only after
 that deployment preflight. It checks the sponsor key under the lock and gives
 placement and cashout gateways the same worker, pins, and budget journal.
+Caller-owned IDL bytes, provider references, and campaign policy are copied
+before asynchronous reads so the gateways use the reviewed snapshot.
 Archival RPC genesis and endpoint independence are checked at startup, while
 retention depth and continuous coverage remain an operational release gate.
 The normal V2 entry point does not call this composition root.
@@ -257,10 +259,13 @@ latency drill yet.
   exact staged ELF/IDL, endpoint independence, wrong genesis, divergent full
   ProgramData, and a changed ELF. The full engine suite passed 335/335 after
   this addition. These were fixture RPCs, not a deployed V4 verification.
-- The source-only V4 runtime passed three focused assembly tests: both gateways
+- The source-only V4 runtime passed four focused assembly tests: both gateways
   share capabilities, a second worker cannot claim the journal, a wrong sponsor
   key fails before gateway creation and releases the lock, and changed ELF bytes
-  fail before creating the journal. The full engine suite passed 338/338.
+  fail before creating the journal. The fourth test mutates caller-owned IDL
+  and campaign bytes during asynchronous startup and confirms the gateways
+  keep the checked snapshot. The full engine suite passed 338/338 before this
+  final snapshot test; the four focused runtime tests passed afterward.
 - Web tests passed 105/105, fairness tests passed 4/4, web and engine
   typechecks passed, and the optimized Next.js build completed with the
   live V2 IDL. The current staged V4 governance candidate still matches
