@@ -1,0 +1,27 @@
+name: Source checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/check-v4-review-pins.mjs
+      - run: npm run test:fairness
+      - run: npm run test:engine
+      - run: npm run test -w @crash/web
+      - run: npm run typecheck -w @crash/engine
+      - run: npm run typecheck:web
+      - run: npm run build:web
