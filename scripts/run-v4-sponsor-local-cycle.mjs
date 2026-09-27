@@ -123,7 +123,9 @@ async function main() {
           restored.provenAbsences !== backup.provenAbsences ||
           restored.transcriptBlocks !== backup.transcriptBlocks ||
           restored.provenCloseAbsences !== backup.provenCloseAbsences ||
-          restored.closeTranscriptBlocks !== backup.closeTranscriptBlocks) {
+          restored.closeTranscriptBlocks !== backup.closeTranscriptBlocks ||
+          restored.provenCashoutAbsences !== backup.provenCashoutAbsences ||
+          restored.cashoutTranscriptBlocks !== backup.cashoutTranscriptBlocks) {
         throw Error('restored journal summary differs');
       }
     } catch { restoreFailed = true; }

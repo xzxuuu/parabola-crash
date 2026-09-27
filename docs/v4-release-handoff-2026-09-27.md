@@ -343,6 +343,8 @@ latency drill yet.
 - A source-only [one-command backup wrapper](referral-v4-sponsor-backup.md)
   now chooses a new encrypted archive name and checks the existing local
   backup, restore, retention, and live-code cycle. Its two focused tests passed.
+  The restore comparison includes placement, close, and cashout absence counts
+  and transcript block counts.
   A disposable empty journal pinned to current V2 ProgramData passed the real
   local wrapper against the configured Devnet providers. No V4 production
   journal, schedule, alert routing, or off-host copy was created.

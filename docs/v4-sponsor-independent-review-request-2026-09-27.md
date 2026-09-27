@@ -89,7 +89,7 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |
 | `scripts/monitor-v4-sponsor-retention.mjs` | `eb4908e3546131616c2fc7ab6af546ab54741755411baa418838fccf4d5d946c` |
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
-| `scripts/run-v4-sponsor-local-cycle.mjs` | `1487cd7b4c4065803343fe9bf910c82baf77f138c7514f262839a9f6bca46c23` |
+| `scripts/run-v4-sponsor-local-cycle.mjs` | `4ec298337968890f9922f294e583f0c4271b345b6134e4a00bcbd1e9cb28d2b5` |
 | `scripts/run-v4-sponsor-backup-cycle.mjs` | `057c08731c74187ed1b1cf48af11cfd155fb5599f44dc5ffb61c0792203542fa` |
 | `scripts/run-v4-sponsor-backup-cycle.test.mjs` | `ba2632fec804cc29a6ad4c642ca6c7e3e206269523e6c04108eed3b8d0990198` |
 | `scripts/check-v4-review-pins.mjs` | `808158e9c1ca223d9ecc54257ee5e454f3b9eb6df2cf42a1e7bf9548ff5934bc` |
