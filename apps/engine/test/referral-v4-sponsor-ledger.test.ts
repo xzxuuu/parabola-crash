@@ -365,6 +365,21 @@ test("non-restart halt cannot be bypassed by exact placement or close retry", ()
   } finally { ledger.close(); }
 });
 
+test("restart preserves a prior manual halt while signed liability remains", () => {
+  const dir = mkdtempSync(join(tmpdir(), "v4-sponsor-"));
+  const path = join(dir, "journal.sqlite");
+  try {
+    let ledger = new V4SponsorLedger(path, identity, limits());
+    signed(ledger, intent());
+    ledger.halt("provider disagreement requires manual review");
+    ledger.close();
+    ledger = new V4SponsorLedger(path, identity, limits());
+    assert.equal(ledger.haltReason(), "provider disagreement requires manual review");
+    assert.throws(() => ledger.clearHaltAfterReconciliation(), /unfinalized intents/);
+    ledger.close();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("finalized failure charges only fee; settlement does not release rent; close must prove refund", () => {
   const ledger = new V4SponsorLedger(":memory:", identity, limits());
   const failed = intent();

@@ -24,12 +24,27 @@ function diagnostic(error: unknown): string {
 }
 
 async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  if (args.length > 1 ||
+      (args[0] !== undefined && args[0] !== "--recover" &&
+       args[0] !== "--prove-absence")) {
+    throw new Error("use no argument, --recover, or --prove-absence");
+  }
+  const recoveryMode = args.length === 1;
   const config = loadV4EngineConfig(resolve(required("ENGINE_V4_CONFIG_PATH")));
   const primary = connection(required("ENGINE_RPC_URL"));
   const audit = connection(required("ENGINE_V4_AUDIT_RPC_URL"));
   const runtime = await createSourceOnlyV4SponsorRuntime({ ...config,
-    providers: [primary, audit], archivalProviders: [primary, audit] });
+    providers: [primary, audit], archivalProviders: [primary, audit],
+    recoveryMode });
   try {
+    if (recoveryMode) {
+      const result = await runtime.recovery!.runOnce(
+        args[0] === "--recover" ? "receipt" : "absence");
+      process.stdout.write(JSON.stringify({ event: "v4_sponsor_recovery",
+        ...result }) + "\n");
+      return;
+    }
     const result = await runtime.closeMaintenance.runOnce();
     // Close keys and signatures are public, but keep this operational output
     // small and avoid serializing provider errors or private file paths.

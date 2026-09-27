@@ -9,6 +9,8 @@ import { type AccountInfo, type Connection, Keypair, PublicKey }
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { createSourceOnlyV4SponsorRuntime }
   from "../src/referral-v4-runtime.ts";
+import { V4SponsorLedger }
+  from "../src/referral-v4-sponsor-ledger.ts";
 import { EngineStore } from "../src/store.ts";
 import { attachSourceOnlyV4ControllerApi, createSourceOnlyV4CutoverRuntime }
   from "../src/v4-cutover-runtime.ts";
@@ -115,6 +117,46 @@ test("source-only V4 runtime assembles one journal and matched gateways after de
     const reopened = await createSourceOnlyV4SponsorRuntime(f.input);
     await reopened.shutdown();
     assert.equal(reopened.admissionOpen(), false);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("recovery mode holds placement admission closed and accepts only the restart halt", async () => {
+  const f = fixture();
+  try {
+    const initial = await createSourceOnlyV4SponsorRuntime(f.input);
+    await initial.shutdown();
+    const identity = { genesisHash: DEVNET_GENESIS_HASH,
+      programId: DEVNET_PROGRAM_ID, programDataSha256: f.input.programDataSha256,
+      sponsor: f.input.sponsor };
+    let journal = new V4SponsorLedger(f.input.journalPath, identity,
+      f.input.limits);
+    journal.reserve({ campaign: Object.keys(f.input.limits.campaigns)[0]!,
+      round: Keypair.generate().publicKey.toBase58(),
+      owner: Keypair.generate().publicKey.toBase58(),
+      referrer: Keypair.generate().publicKey.toBase58(),
+      playBetAddress: Keypair.generate().publicKey.toBase58(),
+      ownerVolumeAddress: Keypair.generate().publicKey.toBase58(),
+      epochIndex: 1n, message: Buffer.from([1]),
+      lastValidBlockHeight: 500_100n, firstOwnerInEpoch: false,
+      ownerRentLamports: 0n, playBetRentLamports: 100n,
+      maximumFeeLamports: 5n, observedSponsorBalanceLamports: 10_000n,
+      observedSlot: 499_999n, observedBlockHeight: 400_001n,
+      finalizedFloorSlot: 499_998n,
+      finalizedFloorBlockHeight: 400_000n,
+      finalizedFloorBlockhash: headerHash }, Date.now());
+    journal.close();
+    const recovery = await createSourceOnlyV4SponsorRuntime({ ...f.input,
+      recoveryMode: true });
+    assert.equal(recovery.admissionOpen(), false);
+    assert.ok(recovery.recovery);
+    assert.equal((await recovery.recovery.runOnce("receipt")).kind, "needs_absence");
+    await recovery.shutdown();
+    journal = new V4SponsorLedger(f.input.journalPath, identity,
+      f.input.limits);
+    journal.halt("provider disagreement requires manual review");
+    journal.close();
+    await assert.rejects(createSourceOnlyV4SponsorRuntime({ ...f.input,
+      recoveryMode: true }), /requires reconciliation/);
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 

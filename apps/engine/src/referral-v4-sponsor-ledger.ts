@@ -808,7 +808,8 @@ export class V4SponsorLedger {
       WHERE status IN ('reserved_unsigned', 'signed')`).get() as { count: number };
     const pendingCashout = this.db.prepare(`SELECT COUNT(*) AS count FROM v4_sponsor_cashout_intents
       WHERE status IN ('reserved_unsigned', 'signed')`).get() as { count: number };
-    if (pending.count > 0 || pendingClose.count > 0 || pendingCashout.count > 0) {
+    if ((pending.count > 0 || pendingClose.count > 0 || pendingCashout.count > 0) &&
+        this.haltReason() === null) {
       this.halt(RESTART_RECONCILIATION_HALT);
     }
   }

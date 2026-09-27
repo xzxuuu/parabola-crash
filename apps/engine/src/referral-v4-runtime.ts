@@ -24,6 +24,8 @@ import { V4SponsorSerialWorker }
   from "./referral-v4-sponsor-serial-worker.ts";
 import { V4SponsorCloseMaintenance }
   from "./referral-v4-close-maintenance.ts";
+import { V4SponsorRecovery, V4_RESTART_HALT }
+  from "./referral-v4-sponsor-recovery.ts";
 import { V4SponsorWorkerLock }
   from "./referral-v4-sponsor-worker-lock.ts";
 
@@ -42,10 +44,12 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   campaignIdHash: Uint8Array;
   policyHash: Uint8Array;
   cashoutReview: V4CashoutReview;
+  recoveryMode?: boolean;
 }): Promise<Readonly<{
   placement: SourceOnlyV4PlacementIngress;
   cashout: SourceOnlyV4CashoutTicketPool;
   closeMaintenance: V4SponsorCloseMaintenance;
+  recovery: V4SponsorRecovery | null;
   retentionAtStartup: V4SponsorRetentionResult;
   admissionOpen(): boolean;
   refreshRetention(): Promise<V4SponsorRetentionResult>;
@@ -64,6 +68,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     campaigns: Object.fromEntries(Object.entries(input.limits.campaigns)
       .map(([name, value]) => [name, { ...value }])) };
   const cashoutReview = { ...input.cashoutReview };
+  const recoveryMode = input.recoveryMode === true;
   const { programDataSha256, sponsorKeyPath, journalPath } = input;
   const sponsorAddress = input.sponsor;
   const deployment = await verifySourceOnlyV4DeploymentPair({
@@ -141,7 +146,8 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
       throw new Error("V4 runtime archival recovery window is not healthy");
     }
     await assertArchivalSample(startupObservation.finalizedHeads);
-    if (ledger.haltReason() !== null) {
+    if (recoveryMode ? ledger.haltReason() !== V4_RESTART_HALT :
+        ledger.haltReason() !== null) {
       throw new Error("V4 sponsor journal requires reconciliation before startup");
     }
     lock = V4SponsorWorkerLock.acquire(ledger.journalPath!);
@@ -158,13 +164,16 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
         providers[0].sendRawTransaction(Buffer.from(bytes), options) });
     const closeMaintenance = new V4SponsorCloseMaintenance(ledger, worker,
       providers[0]);
+    const recovery = recoveryMode ? new V4SponsorRecovery(ledger, worker,
+      lock, providers) : null;
     const witness = createSourceOnlyV4PlacementWitnessResolver({
       rpc: providers[0], campaignIdHash, policyHash });
     let retentionHealthy = true;
     let lastRetentionCheckMs = performance.now();
     let closed = false;
     let pendingRefresh: Promise<V4SponsorRetentionResult> | null = null;
-    const admissionOpen = () => !closed && ledger.haltReason() === null &&
+    const admissionOpen = () => !recoveryMode && !closed &&
+      ledger.haltReason() === null &&
       retentionHealthy &&
       performance.now() - lastRetentionCheckMs <= 60_000;
     const refreshRetention = (): Promise<V4SponsorRetentionResult> => {
@@ -205,7 +214,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
       closed = true;
       clearInterval(timer);
     };
-    return Object.freeze({ placement, cashout, closeMaintenance,
+    return Object.freeze({ placement, cashout, closeMaintenance, recovery,
       retentionAtStartup,
       admissionOpen, refreshRetention, close: () => {
         stopAdmission();

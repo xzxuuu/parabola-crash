@@ -30,7 +30,7 @@ header match.
 | --- | --- |
 | `apps/engine/src/referral-v4-sponsor-close-absence.ts` | `98632a684953cfcd0af49ea881a0189b63de6dad24c2cfcc33916df5552842e2` |
 | `apps/engine/src/referral-v4-sponsor-absence.ts` | `868987f46e654cdaf1dd653c6f75fc1e719e081c6dcc9f7904452adbc064007b` |
-| `apps/engine/src/referral-v4-sponsor-ledger.ts` | `175d0d51fefcca777090c20b86d6d176feddbf3c0456519fd4c9deaebd44b3d5` |
+| `apps/engine/src/referral-v4-sponsor-ledger.ts` | `0622338548121457dd36ad07a07a93f5d0b16f417f49d4ef671af5515d0b2fb5` |
 | `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `1d27ecaecef193fafe3b1f0e59f808024129540191ecf17641d1cc6d59c55e32` |
 | `apps/engine/test/referral-v4-sponsor-worker-lock.test.ts` | `ea5964bb24a5ce62dfec7cabb78e3a658480311380614e8e7ea7a8649ae0a1bf` |
 | `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `08661506f9e825fa3b298b73522d05fa576614bba0d6dfff1e514bde4796cb77` |
@@ -39,7 +39,9 @@ header match.
 | `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d8c2365219ca2b6cfd06eb763066720b31fbc70f459c1d98bb9e2ae57c18dcf2` |
 | `apps/engine/src/referral-v4-close-proof.ts` | `19db21aade43316c391538e481d0c5b15f9258944a39b608f4630f41e1c0e812` |
 | `apps/engine/src/referral-v4-close-maintenance.ts` | `692859d962230b66296b5fd30cae17c1c39f0ff2c3703ed58493db1042669c0d` |
-| `apps/engine/src/run-v4-close-maintenance.ts` | `30dcba86fd823c1e5ab7fcde6d0068e20236ca784685aba8201f98f9b69545f5` |
+| `apps/engine/src/run-v4-close-maintenance.ts` | `e0f22c74f1109a84a332979bbcb3593d9d187c37c4a194d04579fbe35de7c104` |
+| `apps/engine/src/referral-v4-sponsor-recovery.ts` | `ee6ed8a43e4574c600c34cc4844fada32df312593693b880be9aa969b2b91927` |
+| `apps/engine/test/referral-v4-sponsor-recovery.test.ts` | `fd0b918668fd950aa2588353a919adb7d8029a10f6d096692a10874e8eb4e6ec` |
 | `apps/engine/test/referral-v4-close-maintenance.test.ts` | `400baa2c6268c4f7ba47b3a9f27cc8e553b1dfbb4d9a31d25f5637b3e0a30870` |
 | `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
 | `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |
@@ -52,9 +54,9 @@ header match.
 | `apps/engine/test/referral-v4-deployment-gate.test.ts` | `f6446647ecb7f826ae5cd7a581dc50dd0645fc54e6dd9b9ab4a65657576f3532` |
 | `apps/engine/src/referral-v4-archival-header.ts` | `df85c45a16e9054b27bbfc1a13610b3617922ed0f0dca1823efcb9dfc3f4bc70` |
 | `apps/engine/test/referral-v4-archival-header.test.ts` | `6d1622a70140c0cdb769862b4a34593ff466274fb51051b23fc01a543cce1f8c` |
-| `apps/engine/src/referral-v4-runtime.ts` | `1f9b87bb6c6c81ad2d8c24905404ce8dc03f93236393062a667477b1ff52a6fd` |
+| `apps/engine/src/referral-v4-runtime.ts` | `287a5e9ac00eaa5db347451e3c07ee8da01af09a8bf63b48aa3b1c4d7fef4bd2` |
 | `apps/engine/src/v4-cutover-runtime.ts` | `4056e2698e3a8131eed14ab228c081f216306b9f6d054d5ef3b9c5568f41123e` |
-| `apps/engine/test/referral-v4-runtime.test.ts` | `0a618d495ac85b89b540cb943fa640ec5a243fea4f872ff1330c7005aa551fa2` |
+| `apps/engine/test/referral-v4-runtime.test.ts` | `ebdf155933ee7701da6c8fee34c971342e9229046d4373d5118599ed0e7cf5c1` |
 | `apps/engine/src/v4-engine-config.ts` | `521e64c74cb34f171e22d87241b62894a8b4e63a657b5afad0c355262cf1b1b7` |
 | `apps/engine/src/main-v4-candidate.ts` | `ba1c4a86ff4390e1d50e224a22f53e22f7e54078cd2328b50480bd7a889a03b7` |
 | `apps/engine/test/v4-engine-config.test.ts` | `84d37784e054a81410ac713ab1306f5b298a35259ee1cccc59911adad87d6f31` |
@@ -65,7 +67,7 @@ header match.
 | `apps/engine/test/referral-v4-sponsor-cashout-absence.test.ts` | `f8023351fa82790b6e4235a27b247b9a5c9156df0d279f213e45fcc2a8ad7d20` |
 | `apps/engine/test/referral-v4-sponsor-absence.test.ts` | `b24678e3e016ebe556768d9f001802775adefa6c7b94963f905ad716ce8a1b20` |
 | `apps/engine/test/referral-v4-sponsor-close-absence.test.ts` | `d1bf1f7458ebafe308129c3b61a3ff7ad92a0bf92cb53fa37961f3fc47ac5208` |
-| `apps/engine/test/referral-v4-sponsor-ledger.test.ts` | `90a52de7ed8e48aded0d728fbbb8a704cc10ef076d333fc28c2ce9cce3cbc9e4` |
+| `apps/engine/test/referral-v4-sponsor-ledger.test.ts` | `1fa801fa3fe2f9fc81e81ba6e4867f29e8500f41de2bf92c91fd1fccf6e75bc1` |
 | `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `fa4512f7d6b21a0ecd780c9985a0742ec19c55417a995bea0be1638c2052a5e7` |
 | `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
@@ -126,7 +128,9 @@ header match.
    sender route bypass it, or can lock release race a broadcast? Check the
    new bounded close-maintenance pass: it retries saved signed bytes first,
    skips in-flight unsigned reservations, pages past unready bets, and must
-   never run in the live cashout request path.
+   never run in the live cashout request path. Review the offline recovery
+   mode's exact-byte retries, archival fallback, and halt clearing after all
+   pending families have finalized or been proved absent.
 2. Does the checked archive interval cover every possible inclusion of a
    signed or unsigned close, including a dropped processed quote fork, failed
    transactions, skipped slots, CPI, loaded addresses, and blockhash expiry?

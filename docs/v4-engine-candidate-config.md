@@ -85,8 +85,20 @@ The command acquires the sponsor journal lock, verifies the deployed
 ProgramData and archival window, then makes one bounded pass. It retries a
 saved signed close before proposing any new transaction. A `waiting` result
 can mean an in-flight or not-yet-retainable bet; run a later pass after chain
-state advances. An unresolved intent after a process restart prevents startup
-and requires the separate finalized receipt or archival absence recovery
-procedure. The command does not clear a journal halt, start game rounds, or
-install a recurring schedule. It cannot pass the deployment gate while the
-live Devnet program is still V2.
+state advances. A `submitted` or `submission_unknown` result remains a pending
+journal liability until finality. Stop the command before running the next
+one; the pending journal prevents an ordinary startup.
+
+For a pending placement, cashout, or close after restart, use the same command
+with `--recover`. This mode keeps admission closed, reviews the exact saved
+signed bytes against both RPCs, and either records a finalized receipt or
+rebroadcasts the same bytes. If a receipt cannot be established, it attempts
+the checked archival absence proof. An unsigned reservation is never signed
+again; `--recover` reports `needs_absence`. After blockhash expiry and when
+both archives cover the saved floor, run `--prove-absence` to prove it never
+landed. A too-early absence request reports `needs_absence` without changing
+the journal. Both modes clear the restart halt only when every pending intent is
+resolved and all durable absence transcripts replay. Provider disagreement,
+pruned coverage, or another manual halt remains blocking. The command does
+not start game rounds or install a recurring schedule. It cannot pass the
+deployment gate while the live Devnet program is still V2.

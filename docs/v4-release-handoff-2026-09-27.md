@@ -478,7 +478,9 @@ and LiteSVM contract evidence and exact candidate hashes are in
    A [one-shot maintenance command](../apps/engine/src/run-v4-close-maintenance.ts)
    can run this pass with the game engine stopped and the same private V4
    configuration; it cannot pass the deployment gate on the live V2 binary.
-   Restart reconciliation and any recurring maintenance schedule,
+   The same command has an offline restart-recovery mode that reviews saved
+   signed bytes and can use the existing checked archival absence proofs.
+   A prior manual halt is preserved on restart. Any recurring maintenance schedule,
    and a deployed Devnet rehearsal remain open release work. The engine suite
    passed 357/357 before this close-maintenance addition.
    The live V2 entry point does not instantiate this runtime or expose V4
