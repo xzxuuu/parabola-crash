@@ -27,6 +27,7 @@
     "test:contract:executable-recipient": "CONTRACT_TEST_FILE=tests/contract-executable-player.localnet.test.mjs CONTRACT_TEST_USE_GENESIS_MINT=1 CONTRACT_TEST_TICKS_PER_SLOT=8 bash scripts/test-contract.sh",
     "test:fairness": "npm run test -w @crash/fairness",
     "test:engine": "npm run test -w @crash/engine",
+    "test:dependency-audit": "node --test scripts/check-dependency-advisories.test.mjs && node scripts/check-dependency-advisories.mjs",
     "typecheck:web": "npm run typecheck -w @crash/web"
   },
   "devDependencies": {

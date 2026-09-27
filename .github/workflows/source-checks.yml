@@ -18,6 +18,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: npm run test:dependency-audit
       - run: node scripts/check-v4-review-pins.mjs
       - run: node scripts/verify-v4-review-bundle.mjs
       - run: npm run test:fairness
@@ -26,3 +27,5 @@ jobs:
       - run: npm run typecheck -w @crash/engine
       - run: npm run typecheck:web
       - run: npm run build:web
+      - run: cargo install cargo-audit --locked --version 0.22.2
+      - run: cargo audit --file Cargo.lock

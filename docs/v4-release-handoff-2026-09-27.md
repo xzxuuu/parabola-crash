@@ -70,6 +70,12 @@ before asynchronous reads so the gateways use the reviewed snapshot.
 Archival RPC genesis and endpoint independence are checked at startup, while
 retention depth and continuous coverage remain an operational release gate.
 The normal V2 entry point does not call this composition root.
+The [dependency audit](dependency-audit-2026-09-27.md) found no RustSec
+vulnerability advisory in the root lockfile, one informational unmaintained
+transitive Rust crate, and two known npm advisories propagated to 14 moderate
+package nodes. CI now fails on a new npm advisory or changed reviewed path
+and runs a pinned Rust lockfile audit. The existing npm findings remain open
+for a compatible dependency migration review.
 The source-only [mixed settlement sender](../apps/engine/src/mixed-v4-settlement-executor.ts)
 now takes the checked four-generation planner output, signs at most four
 terminal instructions after a ProgramData recheck and operator fee-reserve
