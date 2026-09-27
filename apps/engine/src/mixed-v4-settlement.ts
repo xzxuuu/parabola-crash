@@ -88,12 +88,43 @@ const TERMINAL_ABI = [
   ["refund_referral_play_bet_v4", ["vault", "exit_guard", "round", "play_bet_v4", "play", "escrow", "epoch", "owner_volume"], []],
 ] as const;
 
+/** The existing round controller uses these instructions on a V4 deployment.
+ * Keep its source-only gateway pinned to their exact candidate account metas. */
+const ROUND_ENGINE_ABI = [
+  ["open_round", [["vault", true, false], ["exit_guard", false, false],
+    ["round", true, false], ["operator", true, true],
+    ["system_program", false, false]],
+    [["round_id", "u64"], ["start_slot", "u64"], ["duration_slots", "u64"]]],
+  ["capture_entropy", [["round", true, false], ["slot_hashes", false, false]], []],
+  ["reveal_round", [["vault", true, false], ["round", true, false]],
+    [["seed", { array: ["u8", 32] }]]],
+  ["cancel_round", [["vault", true, false], ["round", true, false]], []],
+] as const;
+
 export const MIXED_V4_ACCOUNT_LAYOUT: Record<string, {
   bytes: number; fields: Record<string, [number, string]>
 }> = {
+  Vault: { bytes: 198, fields: {
+    admin: [8, "pubkey"], operator: [40, "pubkey"], fee_recipient: [72, "pubkey"],
+    next_seed_commitment: [104, "array:u8:32"], next_round_id: [136, "u64"],
+    active_round_id: [144, "u64"], total_shares: [152, "u64"],
+    unsettled_stakes: [160, "u64"], reserved_payout: [168, "u64"],
+    operator_bond: [176, "u64"], accrued_fees: [184, "u64"],
+    protocol_fee_bps: [192, "u16"], active: [194, "bool"],
+    paused: [195, "bool"], chain_requires_rotation: [196, "bool"],
+    bump: [197, "u8"],
+  } },
+  ExitGuard: { bytes: 49, fields: {
+    vault: [8, "pubkey"], next_round_earliest_slot: [40, "u64"],
+    bump: [48, "u8"],
+  } },
   Round: { bytes: 191, fields: {
-    vault: [8, "pubkey"], id: [40, "u64"], crash_bps: [160, "u32"],
-    outstanding_bets: [180, "u64"], state: [189, "u8"], bump: [190, "u8"],
+    vault: [8, "pubkey"], id: [40, "u64"], start_slot: [48, "u64"],
+    end_slot: [56, "u64"], seed_commitment: [64, "array:u8:32"],
+    entropy_hash: [96, "array:u8:32"], revealed_seed: [128, "array:u8:32"],
+    crash_bps: [160, "u32"], total_stakes: [164, "u64"],
+    reserved_payout: [172, "u64"], outstanding_bets: [180, "u64"],
+    entropy_captured: [188, "bool"], state: [189, "u8"], bump: [190, "u8"],
   } },
   Bet: { bytes: WALLET_BET_ACCOUNT_BYTES, fields: {
     round: [8, "pubkey"], player: [40, "pubkey"], nonce: [72, "u64"],
@@ -157,8 +188,8 @@ function fixedType(type: unknown): [string, number] {
   throw new Error("mixed V4 candidate IDL uses an unsupported fixed account type");
 }
 
-/** Validate only the instruction surface this read-only gateway can prepare.
- * The candidate's full hash is required because terminal ABI alone is not a
+/** Validate settlement and core round-controller surfaces before V4 runtime
+ * composition. The candidate's full hash is required because ABI shape is not a
  * sufficient review of the deployed program. */
 export function assertReviewedMixedV4Candidate(candidate: ReviewedMixedV4Candidate,
   programId: PublicKey): void {
@@ -224,6 +255,16 @@ export function assertReviewedMixedV4Candidate(candidate: ReviewedMixedV4Candida
         JSON.stringify(ix.accounts?.map((account) =>
           [account.name, !!account.writable, !!account.signer])) !== JSON.stringify(expectedAccounts)) {
       throw new Error(`mixed V4 candidate IDL terminal ABI mismatch: ${name}`);
+    }
+  }
+  for (const [name, accounts, args] of ROUND_ENGINE_ABI) {
+    const matches = idl.instructions.filter((item) => item.name === name);
+    const ix = matches[0];
+    if (matches.length !== 1 || !Buffer.from(ix?.discriminator ?? []).equals(disc("global", name)) ||
+        JSON.stringify(ix.args?.map((arg) => [arg.name, arg.type])) !== JSON.stringify(args) ||
+        JSON.stringify(ix.accounts?.map((account) =>
+          [account.name, !!account.writable, !!account.signer])) !== JSON.stringify(accounts)) {
+      throw new Error(`mixed V4 candidate IDL round engine ABI mismatch: ${name}`);
     }
   }
 }

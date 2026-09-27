@@ -15,6 +15,10 @@ The staged Devnet IDL is 190,796 bytes with SHA-256
 `7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea`.
 These are **candidate** hashes from the upgrade readiness record, not a claim
 that the binary implements the IDL or is approved for deployment.
+The exact ELF, Devnet/localnet IDLs, and source-hash manifest are now in the
+private repository's [V4 review bundle](../review-candidates/v4-devnet-2026-09-27/README.md).
+CI verifies the artifact hashes, source hashes, and sole IDL root-address
+substitution. The bundle deliberately excludes the Devnet program keypair.
 
 ## Source pins for recovery, settlement, and local backup review
 
@@ -44,11 +48,11 @@ that the binary implements the IDL or is approved for deployment.
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
 | `apps/engine/src/controller.ts` | `1567c2da669145de406a4cabe2ea6cb9990af92acb5ed54df8c4640a5b27b4c5` |
 | `apps/engine/test/controller.test.ts` | `5ca6ae9c643f10e7b5c6a4dcaee4c4f41ae74c2741749a8ab9bb3a6085c76c81` |
-| `apps/engine/src/mixed-v4-settlement.ts` | `6036e489d1ffb6b1ae56261eca890a1af2be4120e7456a2e518b063914a90739` |
+| `apps/engine/src/mixed-v4-settlement.ts` | `b58e47344f463498d167b667695ec6209b6913c709c04cf020375a0285b1cc7b` |
 | `apps/engine/src/mixed-v4-settlement-executor.ts` | `0a9b045b8efd694c44f0485b2ba83c621feb30727d73a799b6be8b5f87681776` |
 | `apps/engine/src/mixed-v4-settlement-receipt.ts` | `dc595691249cf01365ea385a4edfe9bcf0a85ce72b6811d51b8815711f2dea12` |
 | `apps/engine/src/mixed-v4-settlement-absence.ts` | `c6ffb9d6001c48e6804bfd33050b2e9e86d5d8f487d0d22043b48057b196e6e1` |
-| `apps/engine/test/mixed-v4-settlement.test.ts` | `7ab192985eebd2968526153f101ccd266764f5dc144a8d7012d8a80d814ebb78` |
+| `apps/engine/test/mixed-v4-settlement.test.ts` | `03f192f091cdb75872f0630c4003ea34bce74ab1f0e723f0a5bae84f8f52b860` |
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `2505589871b285c9f2e427f4400aa453be2eb210e5dd1b4dbc334b3ead3bb318` |
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `96c46ea2045a84f8530861329489eeeae4e51c2ca7658e7ec6ecec0c85a54306` |
 | `apps/engine/src/referral-v4-cashout-quote.ts` | `0f35cdecf3bb0997de6e2b02b0bf0b57fd889b65c45774e8701776691f0ff330` |
@@ -63,6 +67,12 @@ that the binary implements the IDL or is approved for deployment.
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
 | `scripts/run-v4-sponsor-local-cycle.mjs` | `1487cd7b4c4065803343fe9bf910c82baf77f138c7514f262839a9f6bca46c23` |
 | `scripts/smoke-v4-sponsor-close-absence.mjs` | `640b765d242879b60993de5c48a64d5c7e0d61678b0a3c86c7e2f27f08224fc2` |
+| `scripts/verify-v4-review-bundle.mjs` | `9477aa4a693f4f41c37bfa022886b5f0551305cdffe285c14dabba8fd92c7d88` |
+| `review-candidates/v4-devnet-2026-09-27/README.md` | `fb3aacf096890c0c33fb2c37ca5847d54ec9cd46292ac445c0c617dd0fc49d66` |
+| `review-candidates/v4-devnet-2026-09-27/manifest.json` | `906a8e78df3b7289a3450ab90e9ed7bc2f491ad9bc88284206bb970475613e8b` |
+| `review-candidates/v4-devnet-2026-09-27/crash_bankroll.so` | `e8ad8cc923cff7f47ceb2aa852d292114c31cf93eb49e6b5d492d4521fd0ffd8` |
+| `review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json` | `7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea` |
+| `review-candidates/v4-devnet-2026-09-27/crash_bankroll.localnet.json` | `acb00cdb92820e4bcfcd0ed94593e9cfcf44b85d3d868f6c30b237ad601ab770` |
 
 ## Questions for the independent reviewer
 
@@ -121,6 +131,10 @@ that the binary implements the IDL or is approved for deployment.
    The sender now implements this preflight directly. Confirm it rejects a
    pending journal signature and rechecks lease and journal state after all
    four account scans, including after process restart.
+   Confirm the expanded candidate IDL gate pins the complete Vault,
+   ExitGuard, and Round layouts used by the controller, plus the exact
+   open/capture/reveal/cancel instruction metas and arguments. ABI matches do
+   not replace a review of the V4 ELF's behavior.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet
@@ -187,6 +201,13 @@ confirmed Round reads zero outstanding bets. This is a source-only seam: the
 live V2 entry point passes no V4 runtime and still rejects V4 ProgramData.
 Focused controller tests cover unopened-round scan failure, pending-signature
 reconciliation, and a finalized failure that blocks the next round.
+The candidate gate now also checks the controller's core round instructions
+and complete account layouts for Vault, ExitGuard, and Round. A read-only
+check of the staged Devnet-key IDL with SHA-256
+`7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea`
+passed this gate; focused tests reject changed open-round signer flags and a
+shifted Vault reserve field. This does not prove the staged ELF implements the
+IDL or authorize its deployment.
 The localnet V4 Play contract test now creates real accounts across all four
 bet generations, runs the mixed planner, and broadcasts its four-instruction
 batch through the durable sender. The test reopens the journal and reconciles

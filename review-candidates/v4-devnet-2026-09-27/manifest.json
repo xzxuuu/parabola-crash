@@ -1,0 +1,26 @@
+{
+  "kind": "source-only-v4-governance-play-devnet-candidate",
+  "programId": "9gVRGtjJ6kcP7d86Xy9ZdfCNqnKyz79PEANBmbqZogcB",
+  "elf": {
+    "path": "review-candidates/v4-devnet-2026-09-27/crash_bankroll.so",
+    "bytes": 1300104,
+    "sha256": "e8ad8cc923cff7f47ceb2aa852d292114c31cf93eb49e6b5d492d4521fd0ffd8"
+  },
+  "generatedIdl": {
+    "path": "review-candidates/v4-devnet-2026-09-27/crash_bankroll.localnet.json",
+    "bytes": 190796,
+    "sha256": "acb00cdb92820e4bcfcd0ed94593e9cfcf44b85d3d868f6c30b237ad601ab770"
+  },
+  "devnetIdl": {
+    "path": "review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json",
+    "bytes": 190796,
+    "sha256": "7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea",
+    "transformation": "one exact root address substitution from generated localnet IDL"
+  },
+  "sourceSha256": {
+    "programs/crash_bankroll/src/lib.rs": "29836222b21319d6d3c556fc0e5357cb30825e5cc193f229918060379fc1fc72",
+    "programs/crash_bankroll/Cargo.toml": "167dba69910c4b6062aaee3c4be788186a0a0735b3650591188258c019076176",
+    "Cargo.lock": "1a8a109f33bcbe98c5beffa35d02f37056e1ed59eeb6e53c8db52aec5a0fcbf7",
+    "Anchor.toml": "b079ab5d1a31ea961184302c9be1a025027f25cdefb35739df4d4ca1eb3fcf07"
+  }
+}

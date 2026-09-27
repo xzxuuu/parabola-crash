@@ -18,7 +18,7 @@ const mismatches = [];
 for (const [, relative, expected] of rows) {
   if (seen.has(relative)) throw new Error(`Duplicate V4 review pin: ${relative}`);
   seen.add(relative);
-  if (!/^(?:apps\/engine\/(?:src|test)|scripts)\/[A-Za-z0-9._/-]+$/.test(relative) || relative.includes("..")) {
+  if (!/^(?:apps\/engine\/(?:src|test)|scripts|review-candidates\/v4-devnet-2026-09-27)\/[A-Za-z0-9._/-]+$/.test(relative) || relative.includes("..")) {
     throw new Error(`Unsafe V4 review pin path: ${relative}`);
   }
   const actual = createHash("sha256").update(await readFile(path.join(root, relative))).digest("hex");

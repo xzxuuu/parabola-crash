@@ -5,6 +5,10 @@
 The live Devnet program and served web IDL remain V2. V4 paid referrals are
 source-only and disabled. No V4 sponsor key, production transport, or live
 gateway is configured. Do not describe an Invite link as earning SOL yet.
+The exact source-only [V4 candidate review bundle](../review-candidates/v4-devnet-2026-09-27/README.md)
+is committed in the private repository without keypairs or RPC credentials;
+CI verifies its hashes and its source-file lineage. This is a review artifact,
+not a deployment approval.
 
 The current source implements the exact placement inspector, dual-RPC quote,
 one-sponsor SQLite budget journal, finalized receipt checks, checkpointed
@@ -75,6 +79,11 @@ signature absent from a saved pre-signing floor through blockhash expiry.
   The sender itself now supplies the controller preflight and refuses a new
   round while any exact signed settlement is still pending in its journal,
   even if the local round store lost its settlement candidate.
+  The mixed candidate gate now verifies the full Vault, ExitGuard, and Round
+  layouts and the controller's open, capture, reveal, and cancel instruction
+  ABI alongside the four settlement generations. The staged Devnet-key V4
+  IDL passed this source check; the ELF still needs independent behavioral
+  review before any live cutover.
 Journal replay also binds each saved terminal instruction to its recorded
 round PDA and settle/refund action.
 The sender now persists the exact finalized receipt digest, slot, and fee.

@@ -19,6 +19,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/check-v4-review-pins.mjs
+      - run: node scripts/verify-v4-review-bundle.mjs
       - run: npm run test:fairness
       - run: npm run test:engine
       - run: npm run test -w @crash/web

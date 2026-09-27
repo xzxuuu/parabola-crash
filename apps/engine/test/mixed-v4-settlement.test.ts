@@ -64,6 +64,14 @@ function candidateIdl(program: PublicKey): Buffer {
     accounts: names.map((account) => ({ name: account, writable: true, signer: false })),
     args: args.map(([name, type]) => ({ name, type })),
   });
+  const roundInstruction = (name: string,
+    accounts: Array<[string, boolean, boolean]>,
+    args: Array<[string, unknown]>) => ({
+    name, discriminator: [...disc("global", name)],
+    accounts: accounts.map(([account, writable, signer]) =>
+      ({ name: account, writable, signer })),
+    args: args.map(([arg, type]) => ({ name: arg, type })),
+  });
   const wallet = ["vault", "exit_guard", "round", "bet", "player"];
   const play = ["vault", "exit_guard", "round", "play_bet", "play"];
   const directV4 = ["vault", "exit_guard", "round", "bet", "escrow", "epoch", "owner_volume", "player"];
@@ -90,6 +98,16 @@ function candidateIdl(program: PublicKey): Buffer {
       .map((name) => ({ name, discriminator: [...disc("account", name)] })),
     types,
     instructions: [
+      roundInstruction("open_round", [["vault", true, false],
+        ["exit_guard", false, false], ["round", true, false],
+        ["operator", true, true], ["system_program", false, false]],
+      [["round_id", "u64"], ["start_slot", "u64"], ["duration_slots", "u64"]]),
+      roundInstruction("capture_entropy", [["round", true, false],
+        ["slot_hashes", false, false]], []),
+      roundInstruction("reveal_round", [["vault", true, false],
+        ["round", true, false]], [["seed", { array: ["u8", 32] }]]),
+      roundInstruction("cancel_round", [["vault", true, false],
+        ["round", true, false]], []),
       instruction("settle_bet", wallet, [["expected_payout", "u64"]]),
       instruction("refund_bet", wallet, []),
       instruction("settle_play_bet", play, [["expected_payout", "u64"]]),
@@ -358,6 +376,22 @@ test("mixed V4 candidate gate rejects the live V2 pin and a forged terminal ABI"
     ...f.candidate, candidateIdlBytes: bytes,
     idlSha256: createHash("sha256").update(bytes).digest("hex"),
   }, f.program), /terminal ABI mismatch: settle_referral_play_bet_v4/);
+  const wrongRound = JSON.parse(Buffer.from(f.candidate.candidateIdlBytes).toString("utf8"));
+  wrongRound.instructions.find((item: { name: string }) =>
+    item.name === "open_round").accounts[3].signer = false;
+  const wrongRoundBytes = Buffer.from(JSON.stringify(wrongRound));
+  assert.throws(() => assertReviewedMixedV4Candidate({
+    ...f.candidate, candidateIdlBytes: wrongRoundBytes,
+    idlSha256: createHash("sha256").update(wrongRoundBytes).digest("hex"),
+  }, f.program), /round engine ABI mismatch: open_round/);
+  const wrongVault = JSON.parse(Buffer.from(f.candidate.candidateIdlBytes).toString("utf8"));
+  wrongVault.types.find((item: { name: string }) => item.name === "Vault")
+    .type.fields.find((item: { name: string }) => item.name === "reserved_payout").type = "u32";
+  const wrongVaultBytes = Buffer.from(JSON.stringify(wrongVault));
+  assert.throws(() => assertReviewedMixedV4Candidate({
+    ...f.candidate, candidateIdlBytes: wrongVaultBytes,
+    idlSha256: createHash("sha256").update(wrongVaultBytes).digest("hex"),
+  }, f.program), /account layout mismatch: Vault/);
   const shifted = JSON.parse(Buffer.from(f.candidate.candidateIdlBytes).toString("utf8"));
   shifted.types.find((item: { name: string }) => item.name === "PlayBetV4")
     .type.fields.find((item: { name: string }) => item.name === "stake").type = "u32";
