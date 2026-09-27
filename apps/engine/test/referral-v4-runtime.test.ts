@@ -151,6 +151,25 @@ test("source-only V4 runtime rejects a shallow archival provider before creating
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 
+test("source-only V4 runtime rechecks retention with journal floors before opening admission", async () => {
+  const f = fixture();
+  try {
+    let reads = 0;
+    (f.input.archivalProviders[1] as unknown as {
+      getFirstAvailableBlock: () => Promise<number>;
+    }).getFirstAvailableBlock = async () => ++reads === 1 ? 100_000 : 499_000;
+    await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
+      /recovery window is not healthy/);
+    assert.equal(reads, 2);
+    assert.equal(existsSync(f.input.journalPath), true);
+    (f.input.archivalProviders[1] as unknown as {
+      getFirstAvailableBlock: () => Promise<number>;
+    }).getFirstAvailableBlock = async () => 100_000;
+    const recovered = await createSourceOnlyV4SponsorRuntime(f.input);
+    recovered.close();
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
 test("source-only V4 runtime redacts archival transport errors", async () => {
   const f = fixture();
   try {

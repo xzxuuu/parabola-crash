@@ -77,23 +77,28 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   if (archivalGenesis.some((genesis) => genesis !== DEVNET_GENESIS_HASH)) {
     throw new Error("V4 runtime archival provider genesis differs from Devnet");
   }
-  let heads: [number, number];
-  let firstAvailable: [number, number];
-  try {
-    [heads, firstAvailable] = await Promise.all([
-      Promise.all(archival.map((rpc) => rpc.getSlot("finalized"))),
-      Promise.all(archival.map((rpc) => rpc.getFirstAvailableBlock())),
-    ]) as [[number, number], [number, number]];
-  } catch {
-    // Provider errors can carry URLs containing API credentials.
-    throw new Error("V4 runtime archival retention evidence is unavailable");
-  }
-  const retentionAtStartup = evaluateV4SponsorRetention({
-    finalizedHeads: heads, firstAvailableBlocks: firstAvailable,
+  const readArchivalObservation = async (): Promise<Readonly<{
+    finalizedHeads: [number, number];
+    firstAvailableBlocks: [number, number];
+  }>> => {
+    try {
+      const [finalizedHeads, firstAvailableBlocks] = await Promise.all([
+        Promise.all(archival.map((rpc) => rpc.getSlot("finalized"))),
+        Promise.all(archival.map((rpc) => rpc.getFirstAvailableBlock())),
+      ]) as [[number, number], [number, number]];
+      return { finalizedHeads, firstAvailableBlocks };
+    } catch {
+      // Provider errors can carry URLs containing API credentials.
+      throw new Error("V4 runtime archival retention evidence is unavailable");
+    }
+  };
+  const initialObservation = await readArchivalObservation();
+  const initialRetention = evaluateV4SponsorRetention({
+    ...initialObservation,
     pendingFloors: [], pendingCloseFloors: [], pendingCashoutFloors: [],
     warningMarginSlots: 50_000,
   });
-  if (retentionAtStartup.status !== "healthy") {
+  if (initialRetention.status !== "healthy") {
     throw new Error("V4 runtime archival recovery window is not healthy");
   }
   let sponsor: PublicKey;
@@ -111,6 +116,15 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   }, limits);
   let lock: V4SponsorWorkerLock | null = null;
   try {
+    const startupFloors = readV4SponsorRetentionJournal(ledger.db,
+      deployment.genesisHash, deployment.programId);
+    const retentionAtStartup = evaluateV4SponsorRetention({
+      ...await readArchivalObservation(), ...startupFloors,
+      warningMarginSlots: 50_000,
+    });
+    if (retentionAtStartup.status !== "healthy") {
+      throw new Error("V4 runtime archival recovery window is not healthy");
+    }
     if (ledger.haltReason() !== null) {
       throw new Error("V4 sponsor journal requires reconciliation before startup");
     }
@@ -142,13 +156,8 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
         try {
           const floors = readV4SponsorRetentionJournal(ledger.db,
             deployment.genesisHash, deployment.programId);
-          const [currentHeads, currentFirst] = await Promise.all([
-            Promise.all(archival.map((rpc) => rpc.getSlot("finalized"))),
-            Promise.all(archival.map((rpc) => rpc.getFirstAvailableBlock())),
-          ]) as [[number, number], [number, number]];
           const report = evaluateV4SponsorRetention({
-            finalizedHeads: currentHeads,
-            firstAvailableBlocks: currentFirst,
+            ...await readArchivalObservation(),
             ...floors, warningMarginSlots: 50_000,
           });
           retentionHealthy = report.status === "healthy";

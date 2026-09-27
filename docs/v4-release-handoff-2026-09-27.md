@@ -70,8 +70,10 @@ before asynchronous reads so the gateways use the reviewed snapshot.
 Archival RPC genesis and endpoint independence are checked at startup, while
 the source-only runtime now also requires both providers' first available
 blocks and finalized heads to pass the retention policy before creating its
-journal or gateways. This checks available lookback, not every intermediate
-block or future pruning. It now refreshes that policy every 30 seconds and
+journal or gateways. It rechecks with actual journal pending floors before
+opening admission; the restart halt separately blocks unresolved intents.
+This checks available lookback, not every intermediate block or future pruning.
+It now refreshes that policy every 30 seconds and
 pauses **new placement** if the result is unhealthy, the journal is halted,
 or the last successful check is more than 60 seconds old. Placement
 capabilities report disabled while paused; existing cashout and close work
