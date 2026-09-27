@@ -336,15 +336,31 @@ test("certified ticket reserves one fee and local signer durably saves both sign
       ]), format: "der", type: "pkcs8" });
       const clickSignature = (message: string) => sign(null,
         Buffer.from(message, "utf8"), delegateKey).toString("base64url");
-      await assert.rejects(pool.click(placed.key, oldClick.nonce,
-        clickSignature(oldClick.message)), /stale or mismatched/);
       await assert.rejects(pool.click(placed.key, readyClick.nonce,
         "A".repeat(86)), /signature.*invalid/);
-      assert.equal((await pool.click(placed.key, readyClick.nonce,
-        clickSignature(readyClick.message))).kind, "submitted");
+      assert.equal((await pool.click(placed.key, oldClick.nonce,
+        clickSignature(oldClick.message))).kind, "submitted");
       assert.equal(clicks, 1);
       await assert.rejects(pool.click(placed.key, readyClick.nonce,
         clickSignature(readyClick.message)), /unavailable or expired/);
+      const handoffPool = new SourceOnlyV4CashoutTicketPool(ledger, {
+        async prepareCashoutTicket() {
+          return new SourceOnlyV4CashoutTicket(quote, f.raw);
+        },
+        async cashout() {
+          return { kind: "submitted", cashoutKey: placed.key,
+            signature: "test-only" } as const;
+        },
+      }, f.pins, f.review);
+      const evicted = await handoffPool.offer(placed.key, 12n, f.raw);
+      const retained = await handoffPool.offer(placed.key, 12n, f.raw);
+      const newest = await handoffPool.offer(placed.key, 12n, f.raw);
+      await assert.rejects(handoffPool.click(placed.key, evicted.nonce,
+        clickSignature(evicted.message)), /unavailable or expired/);
+      assert.equal((await handoffPool.click(placed.key, retained.nonce,
+        clickSignature(retained.message))).kind, "submitted");
+      await assert.rejects(handoffPool.click(placed.key, newest.nonce,
+        clickSignature(newest.message)), /unavailable or expired/);
       let releaseOld!: (ticket: SourceOnlyV4CashoutTicket) => void;
       const oldQuote = new Promise<SourceOnlyV4CashoutTicket>((resolve) => {
         releaseOld = resolve;

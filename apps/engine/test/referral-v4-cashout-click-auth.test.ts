@@ -46,15 +46,30 @@ test("V4 click requires one exact delegate signature for one ticket", () => {
     f.scope, 1_002), /stale or mismatched/);
 });
 
-test("V4 click challenge refresh, expiry, and revocation fail closed", () => {
+test("V4 click keeps one prior challenge during refresh, then consumes the placement", () => {
   const f = fixture();
   const auth = new SourceOnlyV4CashoutClickAuth();
   const first = auth.issue(f.scope, 1_000);
   const second = auth.issue(f.scope, 1_100);
-  assert.throws(() => auth.consume(first.nonce,
-    f.signMessage(first.message), f.scope, 1_101), /stale or mismatched/);
+  auth.consume(first.nonce, f.signMessage(first.message), f.scope, 1_101);
   assert.throws(() => auth.consume(second.nonce,
-    f.signMessage(second.message), f.scope, 31_100), /stale or mismatched/);
+    f.signMessage(second.message), f.scope, 1_102), /stale or mismatched/);
+  const third = auth.issue(f.scope, 2_000);
+  const fourth = auth.issue(f.scope, 2_100);
+  const fifth = auth.issue(f.scope, 2_200);
+  assert.throws(() => auth.consume(third.nonce,
+    f.signMessage(third.message), f.scope, 2_201), /stale or mismatched/);
+  auth.consume(fourth.nonce, f.signMessage(fourth.message), f.scope, 2_201);
+  assert.throws(() => auth.consume(fifth.nonce,
+    f.signMessage(fifth.message), f.scope, 2_202), /stale or mismatched/);
+});
+
+test("V4 click challenge expiry and revocation fail closed", () => {
+  const f = fixture();
+  const auth = new SourceOnlyV4CashoutClickAuth();
+  const first = auth.issue(f.scope, 1_000);
+  assert.throws(() => auth.consume(first.nonce,
+    f.signMessage(first.message), f.scope, 31_100), /stale or mismatched/);
   const third = auth.issue(f.scope, 31_101);
   auth.revoke(f.scope.placementKey);
   assert.throws(() => auth.consume(third.nonce,

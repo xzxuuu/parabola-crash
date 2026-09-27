@@ -45,9 +45,12 @@ provider tail latency. They do not establish a V4 click-to-inclusion target.
    or uses a newer already prepared ticket; it never silently moves a click
    to a later round or a different wager.
 
-The source-only ticket pool now holds at most 4,096 prepared positions for
-20 seconds and limits concurrent quote work to 32. A refresh replaces the
-prior ticket challenge. At click time the browser's already authorized session
+The source-only ticket pool now holds at most 4,096 prepared positions, with
+at most two 20-second tickets per position, and limits concurrent quote work
+to 32. A refresh keeps the prior ticket until its own expiry or the next
+refresh, so a click with the challenge already delivered to the browser can
+still work while the new response is in transit. A valid click consumes all
+challenges for that position. At click time the browser's authorized session
 delegate signs a domain-separated message that binds the Devnet genesis,
 program, finalized placement, round, PlayBet, owner, delegate, exact prepared
 transaction digest, random nonce, and expiry. The engine verifies that Ed25519
@@ -75,6 +78,13 @@ cashout instruction with the in-memory delegate key. A cross-boundary test
 passes those browser bytes through the engine's candidate-ABI inspector. The
 browser snapshot alone cannot establish independent chain agreement; the
 engine's dual-RPC quote is still required before a ticket exists.
+The source-only [browser ticket controller](../apps/web/src/lib/v4-cashout-ticket-client.ts)
+checks the V4 capability before preparing a ticket, refreshes in the
+background, and accepts a challenge only when the in-memory delegate can
+verify its exact round, bet, owner, program, and signed transaction digest.
+It conservatively ends local usability 18 seconds after offer start, before
+the engine's 20-second ticket TTL. A clicked ticket cannot be reused after an
+ambiguous response; the UI must read journal status and on-chain state.
 
 The inspector, dual-RPC quote, short-lived
 [single-use ticket](../apps/engine/src/referral-v4-cashout-ticket.ts),
@@ -108,8 +118,8 @@ Its 30-second lifetime begins at the paired RPC certification, so creating a
 ticket later cannot revive an old snapshot.
 The source-only [cashout absence path](referral-v4-cashout-recovery.md) now
 retains the fee through a two-provider checked expiry scan and durably replays
-the proof before releasing it. There is still no scheduled ticket refresh
-service or UI cashout route. A bounded, origin-scoped HTTP adapter is now in
+the proof before releasing it. The browser controller has a scheduled refresh
+but is not yet mounted in the game UI. A bounded, origin-scoped HTTP adapter is now in
 source, but the live V2 engine does not inject the V4 gateway, so its V4
 capability remains disabled. The adapter exposes read-only request status for
 timeout recovery; a recorded cashout request is not a settled payout. The

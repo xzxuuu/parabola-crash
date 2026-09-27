@@ -122,7 +122,10 @@ still require the full receipt-first review. This source-only path has not
 been latency tested against the V4 deployment.
 The source-only [ticket pool](../apps/engine/src/referral-v4-cashout-ticket-pool.ts)
 now binds each prepared request to a finalized journal placement and limits
-in-flight quote work. Its [click proof](../apps/engine/src/referral-v4-cashout-click-auth.ts)
+in-flight quote work. It retains one prior ticket during a refresh, then
+consumes every ticket for the placement after one valid click. This closes the
+delivery race where a newly issued challenge could invalidate the one still
+shown to the player. Its [click proof](../apps/engine/src/referral-v4-cashout-click-auth.ts)
 requires an exact, single-use Ed25519 signature from the on-chain session
 delegate before the cached ticket enters the sponsor worker. The browser's
 [in-memory session key](../apps/web/src/lib/play-session.ts) signs only a
@@ -133,8 +136,9 @@ timeout. The browser now has a source-only V4 cashout builder that checks the
 Round and PlayBetV4 account bytes and signs with the in-memory delegate. Its
 output passes the engine's exact candidate-ABI inspector in a cross-boundary
 test. The live V2 startup does not inject the gateway; its V4 capability is
-disabled. Browser ticket refresh, UI wiring, and a coordinated route rollout
-remain. The V2 relay remains the active path.
+disabled. A source-only browser controller now refreshes tickets in the
+background and treats an ambiguous click as terminal locally. UI wiring and
+a coordinated route rollout remain. The V2 relay remains the active path.
 The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
 unknown attempt through a checked two-provider archive scan and records a
 durable transcript before releasing its unused fee.
@@ -144,8 +148,8 @@ quote must be prepared before a click, with a fresh bounded check and journal
 reservation on the click path; the source-only quote now overlaps independent
 reads. A source-only single-use ticket now binds the delegate-signed bytes
 to the certified quote and checks a trusted click-time slot/height against
-the curve, round, session, and blockhash limits. It has no background refresh
-service, live route, or V4 latency drill yet.
+the curve, round, session, and blockhash limits. It has no live route or V4
+latency drill yet.
 
 ## Evidence produced locally
 

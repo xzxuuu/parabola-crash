@@ -1,0 +1,204 @@
+import { PublicKey } from "@solana/web3.js";
+import { InMemoryPlaySession, type V4CashoutClickChallenge,
+  type V4PreparedSponsoredCashout } from "./play-session.ts";
+
+/** Source-only browser orchestration. The V2 game does not instantiate this. */
+export type V4CashoutTicketApi = Readonly<{
+  capabilities(): Promise<{ version: number; enabled: boolean }>;
+  offer(input: { placementKey: string; roundId: string;
+    transactionBase64: string }): Promise<unknown>;
+  click(input: { placementKey: string; nonce: string;
+    delegateSignatureBase64url: string }): Promise<unknown>;
+  status(placementKey: string): Promise<unknown>;
+}>;
+export type V4CashoutPosition = Readonly<{
+  placementKey: string;
+  roundId: bigint;
+  round: PublicKey;
+  playBet: PublicKey;
+  sponsor: PublicKey;
+}>;
+type Ready = { challenge: V4CashoutClickChallenge;
+  candidate: V4PreparedSponsoredCashout; usableUntilMs: number;
+  refreshAfterMs: number };
+
+function ticketResponse(raw: unknown, placementKey: string):
+    V4CashoutClickChallenge {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("V4 cashout ticket response is malformed.");
+  }
+  const value = raw as Record<string, unknown>;
+  for (const key of ["nonce", "message", "round", "playBet", "owner",
+    "delegate", "signedTransactionSha256"] as const) {
+    if (typeof value[key] !== "string") {
+      throw new Error("V4 cashout ticket response is malformed.");
+    }
+  }
+  if (!Number.isSafeInteger(value.expiresAtMs)) {
+    throw new Error("V4 cashout ticket expiry is malformed.");
+  }
+  return { nonce: value.nonce as string, message: value.message as string,
+    expiresAtMs: value.expiresAtMs as number, placementKey,
+    round: value.round as string, playBet: value.playBet as string,
+    owner: value.owner as string, delegate: value.delegate as string,
+    signedTransactionSha256: value.signedTransactionSha256 as string };
+}
+
+/** The engine's ticket lasts 20 seconds from offer completion. Starting the
+ * browser's 18-second limit before the offer begins stays conservative even
+ * when a slow quote or response consumes most of that interval. */
+export class SourceOnlyV4CashoutTicketClient {
+  private readonly session: InMemoryPlaySession;
+  private readonly position: V4CashoutPosition;
+  private readonly prepare: () => Promise<V4PreparedSponsoredCashout>;
+  private readonly api: V4CashoutTicketApi;
+  private readonly onChange: () => void;
+  private ready: Ready | null = null;
+  private inflight: Promise<void> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
+  private clicked = false;
+  private enabled = false;
+
+  constructor(session: InMemoryPlaySession,
+    position: V4CashoutPosition,
+    prepare: () => Promise<V4PreparedSponsoredCashout>,
+    api: V4CashoutTicketApi,
+    onChange: () => void = () => {}) {
+    if (typeof position.placementKey !== "string" ||
+        position.placementKey.length === 0 ||
+        position.placementKey.length > 512 ||
+        typeof position.roundId !== "bigint" ||
+        position.roundId < 1n ||
+        position.roundId > 0xffff_ffff_ffff_ffffn ||
+        !(position.round instanceof PublicKey) ||
+        !(position.playBet instanceof PublicKey) ||
+        !(position.sponsor instanceof PublicKey) ||
+        [position.round, position.playBet, position.sponsor].some((key) =>
+          key.equals(PublicKey.default))) {
+      throw new Error("V4 cashout position is invalid.");
+    }
+    this.session = session;
+    this.position = position;
+    this.prepare = prepare;
+    this.api = api;
+    this.onChange = onChange;
+  }
+
+  get state(): "idle" | "refreshing" | "ready" | "expired" | "clicked" | "closed" {
+    if (this.disposed) return "closed";
+    if (this.clicked) return "clicked";
+    if (this.ready && Date.now() < this.ready.usableUntilMs) return "ready";
+    if (this.inflight) return "refreshing";
+    return this.enabled ? "expired" : "idle";
+  }
+
+  async start(): Promise<void> {
+    if (this.disposed || this.clicked) throw new Error("V4 cashout client is closed.");
+    const capability = await this.api.capabilities();
+    if (capability.version !== 4 || capability.enabled !== true) {
+      throw new Error("V4 cashout is not enabled on this engine.");
+    }
+    this.enabled = true;
+    await this.refresh();
+  }
+
+  async refresh(): Promise<void> {
+    if (this.disposed || this.clicked || !this.enabled) {
+      throw new Error("V4 cashout ticket refresh is unavailable.");
+    }
+    if (this.inflight) return this.inflight;
+    const begunAt = Date.now();
+    const job = (async () => {
+      const candidate = await this.prepare();
+      if (this.disposed || this.clicked) return;
+      if (candidate.kind !== "source-only-v4-cashout-candidate" ||
+          !candidate.round.equals(this.position.round) ||
+          !candidate.playBet.equals(this.position.playBet) ||
+          !candidate.sponsor.equals(this.position.sponsor) ||
+          !candidate.owner.equals(this.session.owner) ||
+          !candidate.delegate.equals(this.session.delegate)) {
+        throw new Error("V4 cashout candidate differs from the finalized position.");
+      }
+      const response = await this.api.offer({
+        placementKey: this.position.placementKey,
+        roundId: this.position.roundId.toString(),
+        transactionBase64: candidate.transactionBase64,
+      });
+      if (this.disposed || this.clicked) return;
+      const challenge = ticketResponse(response, this.position.placementKey);
+      const expected = { placementKey: this.position.placementKey,
+        round: candidate.round, playBet: candidate.playBet,
+        signedTransactionSha256: candidate.signedTransactionSha256 };
+      // Validate the complete server message with the scoped delegate key.
+      this.session.signV4CashoutClick(challenge, expected);
+      const usableUntilMs = Math.min(begunAt + 18_000,
+        challenge.expiresAtMs - 2_000);
+      if (Date.now() >= usableUntilMs) {
+        throw new Error("V4 cashout ticket arrived too late to use.");
+      }
+      this.ready = { challenge, candidate, usableUntilMs,
+        refreshAfterMs: begunAt + 8_000 };
+      this.onChange();
+    })();
+    this.inflight = job;
+    this.onChange();
+    try { await job; }
+    finally {
+      if (this.inflight === job) this.inflight = null;
+      this.schedule();
+      this.onChange();
+    }
+  }
+
+  /** One click is terminal locally, including an ambiguous HTTP response.
+   * The caller must inspect journal status and on-chain bet/round state; a
+   * submitted request is not a paid win. */
+  async click(): Promise<unknown> {
+    if (this.disposed || this.clicked || !this.ready ||
+        Date.now() >= this.ready.usableUntilMs) {
+      throw new Error("V4 cashout has no usable prepared ticket.");
+    }
+    const { challenge, candidate } = this.ready;
+    const proof = this.session.signV4CashoutClick(challenge, {
+      placementKey: this.position.placementKey,
+      round: candidate.round, playBet: candidate.playBet,
+      signedTransactionSha256: candidate.signedTransactionSha256,
+    });
+    this.clicked = true;
+    this.ready = null;
+    this.clearTimer();
+    this.onChange();
+    return this.api.click({ placementKey: this.position.placementKey,
+      nonce: proof.nonce,
+      delegateSignatureBase64url: proof.delegateSignatureBase64url });
+  }
+
+  status(): Promise<unknown> {
+    return this.api.status(this.position.placementKey);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.ready = null;
+    this.clearTimer();
+    this.onChange();
+  }
+
+  private clearTimer(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private schedule(): void {
+    this.clearTimer();
+    if (this.disposed || this.clicked || !this.enabled) return;
+    const delay = this.ready
+      ? Math.max(2_000, this.ready.refreshAfterMs - Date.now())
+      : 2_000;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.refresh().catch(() => {});
+    }, delay);
+  }
+}

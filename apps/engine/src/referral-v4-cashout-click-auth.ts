@@ -22,7 +22,8 @@ type ChallengeRow = { scope: V4CashoutClickScope;
 const SPKI_ED25519 = Buffer.from("302a300506032b6570032100", "hex");
 const SHA256 = /^[0-9a-f]{64}$/;
 const NONCE = /^[A-Za-z0-9_-]{43}$/;
-const MAX_CHALLENGES = 4_096;
+const MAX_CHALLENGES = 8_192;
+const MAX_PER_PLACEMENT = 2;
 const TTL_MS = 30_000;
 
 function address(value: string): string {
@@ -57,7 +58,16 @@ function sameScope(a: V4CashoutClickScope, b: V4CashoutClickScope): boolean {
 
 export class SourceOnlyV4CashoutClickAuth {
   private readonly challenges = new Map<string, ChallengeRow>();
-  private readonly byPlacement = new Map<string, string>();
+  private readonly byPlacement = new Map<string, Set<string>>();
+
+  revokeNonce(nonce: string): void {
+    const row = this.challenges.get(nonce);
+    if (!row) return;
+    this.challenges.delete(nonce);
+    const nonces = this.byPlacement.get(row.scope.placementKey);
+    nonces?.delete(nonce);
+    if (nonces?.size === 0) this.byPlacement.delete(row.scope.placementKey);
+  }
 
   issue(input: V4CashoutClickScope,
     nowMs = Date.now()): V4CashoutClickChallenge {
@@ -67,14 +77,13 @@ export class SourceOnlyV4CashoutClickAuth {
     }
     for (const [nonce, row] of this.challenges) {
       if (row.expiresAtMs <= nowMs) {
-        this.challenges.delete(nonce);
-        if (this.byPlacement.get(row.scope.placementKey) === nonce) {
-          this.byPlacement.delete(row.scope.placementKey);
-        }
+        this.revokeNonce(nonce);
       }
     }
     const prior = this.byPlacement.get(scope.placementKey);
-    if (prior) this.challenges.delete(prior);
+    if (prior && prior.size >= MAX_PER_PLACEMENT) {
+      this.revokeNonce(prior.values().next().value!);
+    }
     if (this.challenges.size >= MAX_CHALLENGES) {
       throw new Error("V4 cashout click challenge capacity reached");
     }
@@ -85,7 +94,9 @@ export class SourceOnlyV4CashoutClickAuth {
       scope.round, scope.playBet, scope.owner, scope.delegate,
       scope.signedTransactionSha256, nonce, expiresAtMs]);
     this.challenges.set(nonce, { scope, message, expiresAtMs });
-    this.byPlacement.set(scope.placementKey, nonce);
+    const nonces = this.byPlacement.get(scope.placementKey) ?? new Set<string>();
+    nonces.add(nonce);
+    this.byPlacement.set(scope.placementKey, nonces);
     return Object.freeze({ nonce, message, expiresAtMs });
   }
 
@@ -102,7 +113,7 @@ export class SourceOnlyV4CashoutClickAuth {
     }
     const row = this.challenges.get(nonce);
     if (!row || row.expiresAtMs <= nowMs ||
-        this.byPlacement.get(scope.placementKey) !== nonce ||
+        !this.byPlacement.get(scope.placementKey)?.has(nonce) ||
         !sameScope(row.scope, scope)) {
       throw new Error("V4 cashout click challenge is stale or mismatched");
     }
@@ -117,13 +128,12 @@ export class SourceOnlyV4CashoutClickAuth {
     if (!verify(null, Buffer.from(row.message, "utf8"), key, signature)) {
       throw new Error("V4 cashout click delegate signature is invalid");
     }
-    this.challenges.delete(nonce);
-    this.byPlacement.delete(scope.placementKey);
+    this.revoke(scope.placementKey);
   }
 
   revoke(placementKey: string): void {
-    const nonce = this.byPlacement.get(placementKey);
-    if (nonce) this.challenges.delete(nonce);
+    const nonces = this.byPlacement.get(placementKey);
+    if (nonces) for (const nonce of nonces) this.challenges.delete(nonce);
     this.byPlacement.delete(placementKey);
   }
 }

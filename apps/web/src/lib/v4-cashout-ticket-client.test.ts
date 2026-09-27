@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import test from "node:test";
+import { Keypair } from "@solana/web3.js";
+import { InMemoryPlaySession, type V4PreparedSponsoredCashout }
+  from "./play-session.ts";
+import { SourceOnlyV4CashoutTicketClient,
+  type V4CashoutTicketApi } from "./v4-cashout-ticket-client.ts";
+
+function fixture() {
+  const programId = Keypair.generate().publicKey;
+  const owner = Keypair.generate().publicKey;
+  const sponsor = Keypair.generate().publicKey;
+  const round = Keypair.generate().publicKey;
+  const playBet = Keypair.generate().publicKey;
+  const genesisHash = "ticket-client-test-genesis";
+  const session = new InMemoryPlaySession({ programId, owner,
+    genesisHash, expiresAtSlot: 1_000n, maxStake: 20_000_000n,
+    maxCumulativeStake: 100_000_000n }, 100n);
+  session.activate({ owner, delegate: session.delegate,
+    expiresAtSlot: 1_000n, maxStake: 20_000_000n,
+    maxCumulativeStake: 100_000_000n, usedStake: 0n,
+    active: true }, 100n);
+  const position = { placementKey: "finalized-placement", roundId: 12n,
+    round, playBet, sponsor };
+  const candidate = (digest = "ab".repeat(32)):
+      V4PreparedSponsoredCashout => ({
+    kind: "source-only-v4-cashout-candidate",
+    serializedTransaction: new Uint8Array([1, 2, 3]),
+    transactionBase64: "AQID",
+    signedTransactionSha256: digest, round, playBet, sponsor,
+    owner, delegate: session.delegate, lastValidBlockHeight: 1_000,
+  });
+  const challenge = (digest: string) => {
+    const nonce = randomBytes(32).toString("base64url");
+    const expiresAtMs = Date.now() + 30_000;
+    const message = JSON.stringify(["Parabola V4 cashout click", 1,
+      genesisHash, programId.toBase58(), position.placementKey,
+      round.toBase58(), playBet.toBase58(), owner.toBase58(),
+      session.delegate.toBase58(), digest, nonce, expiresAtMs]);
+    return { nonce, message, expiresAtMs,
+      round: round.toBase58(), playBet: playBet.toBase58(),
+      owner: owner.toBase58(), delegate: session.delegate.toBase58(),
+      signedTransactionSha256: digest };
+  };
+  return { session, position, candidate, challenge };
+}
+
+test("V4 browser ticket checks capability and exact challenge before becoming ready", async () => {
+  const f = fixture();
+  let offers = 0;
+  const api: V4CashoutTicketApi = {
+    capabilities: async () => ({ version: 4, enabled: false }),
+    offer: async () => { offers++; return f.challenge("ab".repeat(32)); },
+    click: async () => ({ kind: "submitted" }), status: async () => ({ kind: "none" }),
+  };
+  const closed = new SourceOnlyV4CashoutTicketClient(f.session,
+    f.position, async () => f.candidate(), api);
+  await assert.rejects(closed.start(), /not enabled/);
+  assert.equal(offers, 0);
+  closed.dispose();
+
+  const enabled = { ...api, capabilities: async () => ({ version: 4, enabled: true }),
+    offer: async () => f.challenge("cd".repeat(32)) };
+  const client = new SourceOnlyV4CashoutTicketClient(f.session,
+    f.position, async () => f.candidate(), enabled);
+  await assert.rejects(client.start(), /differs from the verified position/);
+  assert.notEqual(client.state, "ready");
+  client.dispose();
+  f.session.dispose();
+});
+
+test("V4 browser click uses the delivered ticket during an in-flight refresh once", async () => {
+  const f = fixture();
+  let releaseRefresh!: (value: unknown) => void;
+  const delayed = new Promise<unknown>((resolve) => { releaseRefresh = resolve; });
+  let markRefreshStarted!: () => void;
+  const refreshStarted = new Promise<void>((resolve) => {
+    markRefreshStarted = resolve;
+  });
+  let offers = 0;
+  let clicks = 0;
+  const api: V4CashoutTicketApi = {
+    capabilities: async () => ({ version: 4, enabled: true }),
+    async offer(input) {
+      assert.equal(input.placementKey, f.position.placementKey);
+      assert.equal(input.roundId, "12");
+      assert.equal(input.transactionBase64, "AQID");
+      if (++offers === 1) return f.challenge("ab".repeat(32));
+      markRefreshStarted();
+      return delayed;
+    },
+    async click(input) {
+      clicks++;
+      assert.equal(input.placementKey, f.position.placementKey);
+      assert.match(input.delegateSignatureBase64url, /^[A-Za-z0-9_-]{86}$/);
+      throw new Error("ambiguous transport");
+    },
+    status: async () => ({ kind: "processing" }),
+  };
+  const client = new SourceOnlyV4CashoutTicketClient(f.session,
+    f.position, async () => f.candidate(), api);
+  try {
+    await client.start();
+    assert.equal(client.state, "ready");
+    const refreshing = client.refresh();
+    await refreshStarted;
+    assert.equal(client.state, "ready");
+    await assert.rejects(client.click(), /ambiguous transport/);
+    assert.equal(client.state, "clicked");
+    releaseRefresh(f.challenge("ab".repeat(32)));
+    await refreshing;
+    await assert.rejects(client.click(), /no usable prepared ticket/);
+    assert.equal(clicks, 1);
+    assert.deepEqual(await client.status(), { kind: "processing" });
+  } finally {
+    client.dispose();
+    f.session.dispose();
+  }
+});

@@ -39,7 +39,9 @@ const ENTRY_TTL_MS = 20_000;
 export class SourceOnlyV4CashoutTicketPool {
   private readonly ledger: V4SponsorLedger;
   private readonly worker: TicketWorker;
-  private readonly entries = new Map<string, Entry>();
+  /** One previous ticket survives refresh delivery, so a click in flight can
+   * still use the challenge the browser has actually received. */
+  private readonly entries = new Map<string, Map<string, Entry>>();
   private readonly generations = new Map<string, number>();
   private readonly auth = new SourceOnlyV4CashoutClickAuth();
   private inflightQuotes = 0;
@@ -82,8 +84,14 @@ export class SourceOnlyV4CashoutTicketPool {
 
   private prune(): void {
     const now = performance.now();
-    for (const [key, entry] of this.entries) {
-      if (now >= entry.expiresAtMono) this.remove(key);
+    for (const [key, tickets] of this.entries) {
+      for (const [nonce, entry] of tickets) {
+        if (now >= entry.expiresAtMono) {
+          tickets.delete(nonce);
+          this.auth.revokeNonce(nonce);
+        }
+      }
+      if (tickets.size === 0) this.remove(key);
     }
   }
 
@@ -146,8 +154,15 @@ export class SourceOnlyV4CashoutTicketPool {
       }
       const scope = Object.freeze({ placementKey, ...identity });
       const challenge = this.auth.issue(scope);
-      this.entries.set(placementKey, { ticket, scope,
+      const tickets = this.entries.get(placementKey) ?? new Map<string, Entry>();
+      if (tickets.size >= 2) {
+        const oldest = tickets.keys().next().value!;
+        tickets.delete(oldest);
+        this.auth.revokeNonce(oldest);
+      }
+      tickets.set(challenge.nonce, { ticket, scope,
         expiresAtMono: performance.now() + ENTRY_TTL_MS });
+      this.entries.set(placementKey, tickets);
       return Object.freeze({ ...challenge, ...identity });
     } finally {
       this.inflightQuotes--;
@@ -159,7 +174,7 @@ export class SourceOnlyV4CashoutTicketPool {
   async click(placementKey: string, nonce: string,
     delegateSignatureBase64url: string) {
     this.prune();
-    const entry = this.entries.get(placementKey);
+    const entry = this.entries.get(placementKey)?.get(nonce);
     if (!entry || performance.now() >= entry.expiresAtMono) {
       throw new Error("V4 cashout ticket is unavailable or expired");
     }
