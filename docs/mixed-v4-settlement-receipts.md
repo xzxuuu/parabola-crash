@@ -7,6 +7,14 @@ genesis return the same finalized signature, legacy transaction message, slot,
 network fee, and success or failure result. The saved signature and message
 must match the receipt. A missing or pruned receipt, provider disagreement,
 or an unfinalized failure keeps the journal from signing a replacement batch.
+The sender stores the finalized receipt digest, slot, and charged fee with
+the terminal attempt. A finalized **failed** transaction also halts new
+signing, preventing a polling loop from repeatedly paying for the same
+deterministic failure. Resuming requires an explicit acknowledgment naming
+that exact digest; the sender rechecks the same failed transaction on both
+providers and rechecks the deployment and operator lease before clearing the
+halt. A missing or changed receipt cannot be acknowledged. The operator must
+inspect and resolve the underlying failure before making that call.
 
 The sender requires two receipt providers at construction. Devnet requires
 separate HTTPS hosts and the canonical genesis. Localnet accepts distinct
@@ -26,7 +34,8 @@ SQLite transaction. Startup replays that transcript before admitting work.
 The replay checks internal commitments; it cannot prove the providers'
 historical truth after their blocks are pruned.
 
-The source-only sender is not imported by the live V2 engine and has not been
-exercised against a deployed V4 program. Independent review, operator lease
-integration, archival retention, and a deployed fault drill remain release
-gates.
+The source-only sender is not imported by the live V2 engine. Its mixed
+four-generation batch and journal restart path passed against a local validator
+running the V4 candidate, with two URLs to that one validator. Independent
+review, live operator lease integration, archival retention, and a Devnet V4
+fault drill remain release gates.

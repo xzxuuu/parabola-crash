@@ -373,6 +373,23 @@ hardening, the engine suite passed **222/222**, the web
 suite **105/105**, both TypeScript typechecks passed, and the optimized web
 build passed. The served web IDL remained V2.
 
+## Fresh read-only V4 preflight at slot 504876719
+
+The pinned 1,300,104-byte V4 Devnet ELF and 190,796-byte Devnet IDL still
+match their staged hashes; the ABI checker again passed 8 account layouts and
+29 instructions. The finalized live ProgramData remains the exact V2 pin.
+The upgrade admin held **8.473789480 Devnet SOL**. A fresh buffer, ProgramData
+extension with 10,240 bytes of headroom, and fee reserve totaled
+**9.725385720 Devnet SOL**, leaving a **1.251596240 SOL shortfall**. The vault
+had zero unsettled stakes and payout reserve and no active round, but it was
+**unpaused**. Budget and quiescence therefore both failed. This is a
+read-only quote, not a request to transfer SOL or approval to upgrade.
+At nearby finalized slot 504876833, the distinct Helius and Alchemy RPCs
+agreed on the live V2 ProgramData, produced-slot lists, and full parsed block
+digests at a recent and 1,024-slot historical sample. Alchemy's first
+available block was 503533114, so its Devnet retention is moving and still
+needs continuous monitoring or an independent local archive.
+
 ## Current release blockers
 
 - The V3 settlement argument changes the instruction ABI. The contract,
@@ -403,19 +420,22 @@ build passed. The served web IDL remained V2.
   archive parser, checked settlement adapter, and focused localnet tests now
   exist. A source-only four-generation settlement planner now reconciles V2
   wallet, V2 Play, V4 wallet, and V4 Play bets to the on-chain outstanding
-  count; it cannot sign or send. Engine V4 live routing, durable production
+  count. A separate durable sender now signs and sends its checked batches;
+  one localnet run settled all four generations and reconciled the same
+  finalized signature after a journal reopen. It is not wired to the live
+  controller. Engine V4 live routing, durable production
   archive operations, UI routing, and public terms remain incomplete. The
   V4 Play sponsor must also budget permanent owner-epoch rent separately from
   temporary bet rent with atomic durable reservations; the current V2 session
   does not authorize charging either to the player's Play Balance. A
   source-only SQLite journal now enforces these separate caps and exact-byte
-  retries, and a transaction inspector checks the exact V4 placement message;
-  neither has a signer or send path. A dual-RPC quote producer and finalized
+  retries, and a transaction inspector checks the exact V4 placement message.
+  A source-only local signer, serial worker, and sender now persist and transmit
+  exact signed bytes under an exclusive journal lock. A dual-RPC quote producer and finalized
   receipt checker, placement lifecycle, close-fee reservation, finalized
   pre-signing checkpoint, and bounded ambiguity resolution now exist in
-  source, but they have not been integrated with selected production archival
-  providers, backed-up proof transcripts, a trusted signer and live transport, or live
-  sponsor gateway.
+  source, but they have not been integrated into a live V4 sponsor gateway or
+  independently reviewed with production archival retention and custody.
   The source-only browser preflight and wager builder check a
   reviewed finalized ProgramData hash, IDL digest, canonical V4 campaign
   accounts, and a more recent account snapshot; they cannot enable a wager

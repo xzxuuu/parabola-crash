@@ -62,12 +62,17 @@ blockhash remains valid.
 An expired unknown attempt halts until the source-only
 [checked archive recovery](mixed-v4-settlement-receipts.md) proves the exact
 signature absent from a saved pre-signing floor through blockhash expiry.
-A mismatched transport signature, stale status, or damaged journal also halts.
-The journal identity
-binds program, operator, network, ProgramData, and IDL pins. This sender is
-not imported by the live controller; it has no production operator wiring yet.
+  A mismatched transport signature, stale status, or damaged journal also halts.
+  The journal identity
+  binds program, operator, network, ProgramData, and IDL pins. This sender is
+  not imported by the live controller; it has no production operator wiring yet.
 Journal replay also binds each saved terminal instruction to its recorded
 round PDA and settle/refund action.
+The sender now persists the exact finalized receipt digest, slot, and fee.
+A finalized failed batch halts automatic signing until an operator explicitly
+acknowledges the matching digest after a fresh two-provider receipt and
+deployment check. This prevents repeated fee spend on an unchanged failure;
+the live operator still needs a reviewed failure-response procedure.
 The source-only [V4 Play cashout inspector](../apps/engine/src/referral-v4-cashout-inspector.ts)
 checks the delegate-signed, sponsor-unsigned request against the candidate
 IDL, exact round/PlayBet/session accounts, signer flags, and fee cap. It does
@@ -126,7 +131,9 @@ service, checked absence recovery, live route, or V4 latency drill yet.
   candidate. Both receipt URLs reach the same local validator, so this does
   not prove independent Devnet receipts, archival absence recovery, or a live
   V4 engine cutover. The extended test passed 1/1 in 125 seconds.
-- `npm run test:engine`: 315/315 passed after checked cashout absence recovery
+- `npm run test:engine`: 316/316 passed after the finalized-failure halt and
+  digest-bound acknowledgment were added to the mixed V4 sender. The suite
+  also covers checked cashout absence recovery
   and mandatory startup replay of placement, close, and cashout absence proofs.
   Startup also rejects orphaned transcript tables.
   The focused cashout absence path passed 5/5, the quote path passed 5/5,

@@ -46,6 +46,8 @@ const TERMINAL_ABI = {
   refund: new Set(["refund_bet", "refund_play_bet",
     "refund_referral_bet_v4", "refund_referral_play_bet_v4"].map(discriminator)),
 };
+const FINALIZED_FAILURE_HALT =
+  "finalized settlement failure requires operator review";
 
 export class SourceOnlyMixedV4SettlementExecutor {
   private readonly planner: Planner;
@@ -106,6 +108,8 @@ export class SourceOnlyMixedV4SettlementExecutor {
       finalized_floor_hash TEXT,
       absence_digest TEXT, absence_terminal_slot INTEGER,
       absence_terminal_height INTEGER,
+      receipt_sha256 TEXT, receipt_slot INTEGER,
+      receipt_fee_lamports INTEGER, failure_acknowledged_at INTEGER,
       created_at INTEGER NOT NULL
     );
     CREATE UNIQUE INDEX IF NOT EXISTS mixed_v4_one_pending
@@ -131,6 +135,10 @@ export class SourceOnlyMixedV4SettlementExecutor {
       ["absence_digest", "TEXT"],
       ["absence_terminal_slot", "INTEGER"],
       ["absence_terminal_height", "INTEGER"],
+      ["receipt_sha256", "TEXT"],
+      ["receipt_slot", "INTEGER"],
+      ["receipt_fee_lamports", "INTEGER"],
+      ["failure_acknowledged_at", "INTEGER"],
     ] as const) {
       if (!columns.has(column)) {
         this.store.db.exec(`ALTER TABLE mixed_v4_settlement_attempts
@@ -153,13 +161,16 @@ export class SourceOnlyMixedV4SettlementExecutor {
           finalized_floor_slot INTEGER, finalized_floor_height INTEGER,
           finalized_floor_hash TEXT, absence_digest TEXT,
           absence_terminal_slot INTEGER, absence_terminal_height INTEGER,
+          receipt_sha256 TEXT, receipt_slot INTEGER,
+          receipt_fee_lamports INTEGER, failure_acknowledged_at INTEGER,
           created_at INTEGER NOT NULL
         );
         INSERT INTO mixed_v4_settlement_attempts_new SELECT
           signature,round_id,action,status,signed_transaction,signed_sha256,
           last_valid_block_height,observed_slot,finalized_floor_slot,
           finalized_floor_height,finalized_floor_hash,absence_digest,
-          absence_terminal_slot,absence_terminal_height,created_at
+          absence_terminal_slot,absence_terminal_height,receipt_sha256,
+          receipt_slot,receipt_fee_lamports,failure_acknowledged_at,created_at
           FROM mixed_v4_settlement_attempts;
         DROP TABLE mixed_v4_settlement_attempts;
         ALTER TABLE mixed_v4_settlement_attempts_new RENAME TO
@@ -180,6 +191,13 @@ export class SourceOnlyMixedV4SettlementExecutor {
     if (!saved) this.store.db.prepare("INSERT INTO mixed_v4_settlement_meta(id,identity) VALUES (1,?)")
       .run(identity);
     else if (saved.identity !== identity) throw new Error("mixed V4 journal identity differs from configured operator or deployment");
+    const unresolvedFailures = this.store.db.prepare(`SELECT signature
+      FROM mixed_v4_settlement_attempts WHERE status='finalized_failure'
+      AND failure_acknowledged_at IS NULL`).all() as Array<{ signature: string }>;
+    if (unresolvedFailures.length > 0 && !saved?.halt_reason) {
+      this.store.db.prepare(`UPDATE mixed_v4_settlement_meta SET halt_reason=?
+        WHERE id=1`).run(FINALIZED_FAILURE_HALT);
+    }
     const absent = this.store.db.prepare(`SELECT signature FROM mixed_v4_settlement_attempts
       WHERE status='proven_absent'`).all() as Array<{ signature: string }>;
     const headers = this.store.db.prepare(`SELECT COUNT(*) AS count
@@ -300,8 +318,23 @@ export class SourceOnlyMixedV4SettlementExecutor {
     }
     if (receipt.kind !== "pending") {
       const kind = receipt.kind;
-      this.store.db.prepare(`UPDATE mixed_v4_settlement_attempts SET status=?
-        WHERE signature=? AND status='pending'`).run(kind, row.signature);
+      try {
+        this.store.db.exec("BEGIN IMMEDIATE");
+        const changed = this.store.db.prepare(`UPDATE mixed_v4_settlement_attempts
+          SET status=?,receipt_sha256=?,receipt_slot=?,receipt_fee_lamports=?
+          WHERE signature=? AND status='pending'`).run(kind,
+          receipt.receiptSha256, receipt.slot, receipt.feeLamports,
+          row.signature);
+        if (changed.changes !== 1) throw new Error("pending attempt changed");
+        if (kind === "finalized_failure") {
+          this.store.db.prepare(`UPDATE mixed_v4_settlement_meta
+            SET halt_reason=? WHERE id=1`).run(FINALIZED_FAILURE_HALT);
+        }
+        this.store.db.exec("COMMIT");
+      } catch {
+        if (this.store.db.isTransaction) this.store.db.exec("ROLLBACK");
+        this.halt("finalized receipt could not be durably recorded");
+      }
       return { kind, roundId: row.round_id, signature: row.signature };
     }
     const tx = Transaction.from(Buffer.from(row.signed_transaction));
@@ -317,6 +350,70 @@ export class SourceOnlyMixedV4SettlementExecutor {
     }
     if (receipt.seenStatus) return { kind: "pending", roundId: row.round_id, signature: row.signature };
     return this.sendSaved(row);
+  }
+
+  /** A failed finalized transaction keeps automatic signing halted. An
+   * operator may resume only after explicitly naming its receipt digest and
+   * repeating the two-provider receipt and deployment review. */
+  async acknowledgeFinalizedFailure(signature: string,
+    expectedReceiptSha256: string): Promise<void> {
+    if (this.busy) throw new Error("mixed V4 settlement executor is already running");
+    this.busy = true;
+    try {
+      if (!this.assertLease()) throw new Error("mixed V4 settlement operator lease is not held");
+      if (!/^[0-9a-f]{64}$/.test(expectedReceiptSha256)) {
+        throw new Error("mixed V4 failure acknowledgment needs an exact receipt SHA-256");
+      }
+      const meta = this.store.db.prepare(`SELECT halt_reason FROM
+        mixed_v4_settlement_meta WHERE id=1`).get() as {
+          halt_reason: string | null } | undefined;
+      const failures = this.store.db.prepare(`SELECT signature,signed_transaction,
+        signed_sha256,observed_slot,receipt_sha256,receipt_slot,
+        receipt_fee_lamports FROM mixed_v4_settlement_attempts
+        WHERE status='finalized_failure' AND failure_acknowledged_at IS NULL`)
+        .all() as Array<{ signature: string; signed_transaction: Uint8Array;
+          signed_sha256: string; observed_slot: number;
+          receipt_sha256: string | null; receipt_slot: number | null;
+          receipt_fee_lamports: number | null }>;
+      if (meta?.halt_reason !== FINALIZED_FAILURE_HALT ||
+          failures.length !== 1 || failures[0]!.signature !== signature ||
+          failures[0]!.receipt_sha256 !== expectedReceiptSha256 ||
+          digest(failures[0]!.signed_transaction) !== failures[0]!.signed_sha256 ||
+          this.pending()) {
+        throw new Error("mixed V4 finalized failure journal differs from acknowledgment");
+      }
+      const row = failures[0]!;
+      await this.planner.assertCurrentDeployment();
+      if (!this.assertLease()) throw new Error("mixed V4 settlement operator lease is not held");
+      const receipt = await checkMixedV4SettlementReceipt(row.signed_transaction,
+        signature, row.observed_slot, this.planner.candidateIdentity.network,
+        this.receiptRpcs);
+      if (receipt.kind !== "finalized_failure" ||
+          receipt.receiptSha256 !== expectedReceiptSha256 ||
+          receipt.slot !== row.receipt_slot ||
+          receipt.feeLamports !== row.receipt_fee_lamports) {
+        throw new Error("mixed V4 failed receipt differs from saved proof");
+      }
+      await this.planner.assertCurrentDeployment();
+      if (!this.assertLease()) throw new Error("mixed V4 settlement operator lease is not held");
+      try {
+        this.store.db.exec("BEGIN IMMEDIATE");
+        const updated = this.store.db.prepare(`UPDATE mixed_v4_settlement_attempts
+          SET failure_acknowledged_at=? WHERE signature=?
+          AND status='finalized_failure' AND failure_acknowledged_at IS NULL`)
+          .run(Date.now(), signature);
+        const cleared = this.store.db.prepare(`UPDATE mixed_v4_settlement_meta
+          SET halt_reason=NULL WHERE id=1 AND halt_reason=?`)
+          .run(FINALIZED_FAILURE_HALT);
+        if (updated.changes !== 1 || cleared.changes !== 1) {
+          throw new Error("mixed V4 failure acknowledgment changed concurrently");
+        }
+        this.store.db.exec("COMMIT");
+      } catch {
+        if (this.store.db.isTransaction) this.store.db.exec("ROLLBACK");
+        this.halt("mixed V4 failure acknowledgment could not be committed");
+      }
+    } finally { this.busy = false; }
   }
 
   /** One call either reconciles the previous signed attempt or prepares and

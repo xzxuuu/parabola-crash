@@ -43,10 +43,10 @@ that the binary implements the IDL or is approved for deployment.
 | `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
 | `apps/engine/src/mixed-v4-settlement.ts` | `3fb50126354d4f6c26e90c7ca5b3068e6944ff67d25af3b3db72e892b47550de` |
-| `apps/engine/src/mixed-v4-settlement-executor.ts` | `99b55f94ff2f00f36933ba03f932ee5b8f860492add647e2695d61cc44a74296` |
+| `apps/engine/src/mixed-v4-settlement-executor.ts` | `cbbb665b6f96b8e9f99c5126fd436eaa25ba9c186ed6448b44fdfd37b20fd366` |
 | `apps/engine/src/mixed-v4-settlement-receipt.ts` | `dc595691249cf01365ea385a4edfe9bcf0a85ce72b6811d51b8815711f2dea12` |
 | `apps/engine/src/mixed-v4-settlement-absence.ts` | `c6ffb9d6001c48e6804bfd33050b2e9e86d5d8f487d0d22043b48057b196e6e1` |
-| `apps/engine/test/mixed-v4-settlement.test.ts` | `97e852d8c61f6c4c9b321fdd890e36259ceda67653970b8baa4f0d53288510dd` |
+| `apps/engine/test/mixed-v4-settlement.test.ts` | `34ef47a0a79333142701d4ecd15514ef3033f37b0b8c50487b0803e05dab9ebb` |
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `2505589871b285c9f2e427f4400aa453be2eb210e5dd1b4dbc334b3ead3bb318` |
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `96c46ea2045a84f8530861329489eeeae4e51c2ca7658e7ec6ecec0c85a54306` |
 | `apps/engine/src/referral-v4-cashout-quote.ts` | `0f35cdecf3bb0997de6e2b02b0bf0b57fd889b65c45774e8701776691f0ff330` |
@@ -107,7 +107,11 @@ that the binary implements the IDL or is approved for deployment.
    boundaries are adequate.
    Review the saved pre-signing floor, complete paired block scan, exact
    signature classification, atomic `proven_absent` transition, and startup
-   transcript replay before any live operator integration.
+   transcript replay before any live operator integration. Also review the
+   new finalized-failure halt and explicit digest-bound acknowledgment: a
+   failed transaction must not cause an automatic fee-spending retry, and
+   clearing the halt must require the same paired finalized receipt, current
+   ProgramData, and operator lease.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet
@@ -124,8 +128,9 @@ that the binary implements the IDL or is approved for deployment.
 
 ## Local evidence and remaining gates
 
-The engine suite passed 315/315 after checked cashout absence recovery and
-startup replay of all three absence transcripts. Startup rejects missing or
+The engine suite passed 316/316 after checked cashout absence recovery, the
+mixed-settlement finalized-failure halt and acknowledgment test, and startup
+replay of all three absence transcripts. Startup rejects missing or
 orphaned transcript tables before sponsorship can resume. The
 cashout absence file passed 5/5, the cashout quote file passed 5/5, the
 close/cashout receipt file passed 17/17, and engine typecheck passed on this source

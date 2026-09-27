@@ -464,6 +464,84 @@ test("mixed V4 sender retains one exact signed batch across ambiguous send and r
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("a finalized failed mixed batch halts automatic fees until its exact receipt is acknowledged", async () => {
+  const f = fixture();
+  const directory = mkdtempSync(join(tmpdir(), "mixed-v4-failure-"));
+  const database = join(directory, "engine.sqlite");
+  const key = randomBytes(32);
+  const operator = Keypair.generate();
+  const failedError = { InstructionError: [0, { Custom: 6000 }] };
+  let blockhash = Keypair.generate().publicKey.toBase58();
+  let failedSignature: string | null = null;
+  let saved: Buffer | null = null;
+  let sends = 0;
+  Object.assign(f.connection, {
+    async getLatestBlockhashAndContext() {
+      return { context: { slot: 501 }, value: { blockhash,
+        lastValidBlockHeight: 100 } };
+    },
+    async getFeeForMessage() { return { value: 5_000 }; },
+    async getBalance() { return 2_000_000; },
+    async sendRawTransaction(bytes: Buffer) {
+      sends += 1;
+      saved = Buffer.from(bytes);
+      return base58(Transaction.from(bytes).signature!);
+    },
+    async getSignatureStatuses(signatures: string[]) {
+      return { context: { slot: 503 }, value: [
+        signatures[0] === failedSignature ?
+          { confirmationStatus: "finalized", slot: 502, err: failedError } : null,
+      ] };
+    },
+    async getBlockHeight() { return 50; },
+    async isBlockhashValid() { return { context: { slot: 503 }, value: true }; },
+  });
+  try {
+    const planner = await SourceOnlyMixedV4SettlementGateway.create(
+      f.connection, f.program, f.candidate);
+    const rpcs = receiptProviders(f.connection, (signature) =>
+      signature === failedSignature && saved ? { slot: 502, version: "legacy",
+        transaction: { signatures: [signature],
+          message: Transaction.from(saved).compileMessage() },
+        meta: { err: failedError, fee: 5_000 } } : null);
+    const make = (store: EngineStore) => new SourceOnlyMixedV4SettlementExecutor({
+      planner, store, operator, assertLease: () => true, receiptRpcs: rpcs,
+    });
+    const firstStore = new EngineStore(database, key);
+    const first = await make(firstStore).runOnce("7");
+    assert.equal(first.kind, "submitted");
+    failedSignature = first.signature;
+    assert.equal(sends, 1);
+    const failed = await make(firstStore).runOnce("7");
+    assert.equal(failed.kind, "finalized_failure");
+    const row = firstStore.db.prepare(`SELECT receipt_sha256,
+      receipt_slot,receipt_fee_lamports,failure_acknowledged_at
+      FROM mixed_v4_settlement_attempts WHERE signature=?`)
+      .get(failedSignature) as { receipt_sha256: string; receipt_slot: number;
+        receipt_fee_lamports: number; failure_acknowledged_at: number | null };
+    assert.match(row.receipt_sha256, /^[0-9a-f]{64}$/);
+    assert.equal(row.receipt_slot, 502);
+    assert.equal(row.receipt_fee_lamports, 5_000);
+    assert.equal(row.failure_acknowledged_at, null);
+    firstStore.close();
+    const reopened = new EngineStore(database, key);
+    const restarted = make(reopened);
+    await assert.rejects(restarted.runOnce("7"), /journal is halted/);
+    assert.equal(sends, 1, "restart cannot automatically spend another fee");
+    await assert.rejects(restarted.acknowledgeFinalizedFailure(
+      failedSignature, "0".repeat(64)), /differs from acknowledgment/);
+    assert.equal(sends, 1);
+    await restarted.acknowledgeFinalizedFailure(failedSignature,
+      row.receipt_sha256);
+    blockhash = Keypair.generate().publicKey.toBase58();
+    const retry = await restarted.runOnce("7");
+    assert.equal(retry.kind, "submitted");
+    assert.notEqual(retry.signature, failedSignature);
+    assert.equal(sends, 2);
+    reopened.close();
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("mixed V4 sender halts on an expired unknown attempt and keeps its signature", async () => {
   const f = fixture();
   const operator = Keypair.generate();
