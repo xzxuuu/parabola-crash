@@ -52,6 +52,9 @@ header match.
 | `apps/engine/src/referral-v4-runtime.ts` | `98ff5bf43c593e7b1222257b63ed983aaed96b4a6925eb6103514d58b6aca6e7` |
 | `apps/engine/src/v4-cutover-runtime.ts` | `c7ab0ebd6ee4251cbe95567a4b8f8176ad0a4a809730b3cb73fc84d28f67ca42` |
 | `apps/engine/test/referral-v4-runtime.test.ts` | `90183cad16cc72fa53cd65b7083f1cf68eeb0573a7165d8198e0f5d163b90d54` |
+| `apps/engine/src/v4-engine-config.ts` | `521e64c74cb34f171e22d87241b62894a8b4e63a657b5afad0c355262cf1b1b7` |
+| `apps/engine/src/main-v4-candidate.ts` | `ba1c4a86ff4390e1d50e224a22f53e22f7e54078cd2328b50480bd7a889a03b7` |
+| `apps/engine/test/v4-engine-config.test.ts` | `84d37784e054a81410ac713ab1306f5b298a35259ee1cccc59911adad87d6f31` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |

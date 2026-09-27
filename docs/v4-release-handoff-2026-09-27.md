@@ -463,6 +463,16 @@ and LiteSVM contract evidence and exact candidate hashes are in
    journal and releases its worker lock. The caller must then release the
    operator lease and close the engine store. It does not start an HTTP server or
    attach to the live process by itself.
+   A separate [candidate engine entry point](../apps/engine/src/main-v4-candidate.ts)
+   and [private config loader](../apps/engine/src/v4-engine-config.ts) now
+   compose this path without changing the V2 package start command. The
+   loader pins the exact reviewed IDL, derives one campaign budget, enforces
+   private config custody and bounded fee policies, and rejects unknown
+   fields. Its startup test proves configuration failure releases the operator
+   lease before listening. The [candidate configuration guide](v4-engine-candidate-config.md)
+   states the required inputs and makes clear that a sponsor close keeper and
+   deployed Devnet rehearsal are still missing. The engine suite passed
+   357/357 after this addition.
    The live V2 entry point does not instantiate this runtime or expose V4
    paid routes; independent review and a deployed Devnet drill remain.
    Build/review a final Devnet-key ELF and matching
