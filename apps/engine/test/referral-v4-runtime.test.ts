@@ -281,6 +281,17 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
           { headers: { Origin: "http://localhost:3000" } });
         assert.equal(response.status, 200);
         assert.equal((await response.json()).programId, DEVNET_PROGRAM_ID);
+        const archival = f.input.archivalProviders[1] as unknown as {
+          getFirstAvailableBlock: () => Promise<number>;
+        };
+        const originalFirstAvailableBlock = archival.getFirstAvailableBlock;
+        archival.getFirstAvailableBlock = async () => 499_000;
+        try {
+          assert.equal((await runtime.refreshRetention()).status, "blocked");
+          const paused = await fetch(`http://127.0.0.1:${address.port}/api/play-v4/placement-capabilities`,
+            { headers: { Origin: "http://localhost:3000" } });
+          assert.equal((await paused.json()).enabled, false);
+        } finally { archival.getFirstAvailableBlock = originalFirstAvailableBlock; }
       } finally {
         await attached.shutdown();
         await attached.shutdown(); // Shutdown is idempotent after the HTTP server closes.

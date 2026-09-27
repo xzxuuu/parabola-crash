@@ -399,11 +399,22 @@ buffer, extension, and fee requirement remained **9.725385720 Devnet SOL**,
 so the shortfall is **1.251596240 Devnet SOL**. The vault had zero active
 round exposure but remained unpaused; `budgetReady` and `quiescent` were both
 false. This is not a transfer request or upgrade approval.
-
 At finalized slot 504920001, the two configured providers agreed on the V2
 ProgramData and on parsed block digests at recent slot 504920001 and historical
 slot 504918977. The shallower provider's first available block had advanced
 to 503617335. These two samples do not prove continuous archival coverage.
+
+## Read-only V4 preflight at slot 504932522 — 28 September 2026
+
+The committed candidate ELF and Devnet IDL still match their exact SHA-256
+pins. The live full ProgramData remains V2 at
+`ebefa5f8bb2f808e482008de0e934dae74155bc0feb9b48ed87e820b42ea3f03`.
+The admin held **8.473789480 Devnet SOL**; the fresh temporary upload buffer,
+ProgramData extension, and fee reserve still totaled **9.725385720 Devnet
+SOL**, a **1.251596240 test SOL shortfall**. The vault had no active round,
+unsettled stakes, or reserved payout, but was unpaused. Thus `budgetReady`
+and `quiescent` were both false. This is a read-only snapshot, not a funding
+request or rollout approval. Requote immediately before any upgrade.
 
 ## Current release blockers
 

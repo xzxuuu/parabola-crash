@@ -455,6 +455,8 @@ and LiteSVM contract evidence and exact candidate hashes are in
    lease loss. A second source-only function constructs an inert controller
    and HTTP API only when the round gateway uses that same primary connection,
    program ID, and operator; its fixture checks the exposed V4 capability.
+   The same HTTP fixture observes placement capability turn off after an
+   archival retention refresh blocks new admission.
    Its idempotent shutdown stops the controller, closes HTTP while accepted
    sponsor work can finish, waits for controller idle, then drains the sponsor
    journal and releases its worker lock. It does not start an HTTP server or
