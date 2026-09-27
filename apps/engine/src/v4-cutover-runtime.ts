@@ -115,7 +115,8 @@ export function attachSourceOnlyV4ControllerApi(input: {
   allowedOrigins: string[];
   bankroll?: BankrollMetricsSource | null;
   settings?: EngineSettings;
-}): Readonly<{ controller: EngineController; api: EngineApi }> {
+}): Readonly<{ controller: EngineController; api: EngineApi;
+  shutdown(): Promise<void> }> {
   const { runtime, gateway, store } = input;
   if (!runtime.assertLease() ||
       gateway.connection !== runtime.primaryConnection ||
@@ -134,5 +135,20 @@ export function attachSourceOnlyV4ControllerApi(input: {
   controller.setViewerCountProvider(() => api.viewerCount());
   api.setFirstViewerHandler(() => { void controller.poll(); });
   controller.setBroadcaster((type, data) => api.broadcast(type, data));
-  return Object.freeze({ controller, api });
+  let shutdownPromise: Promise<void> | null = null;
+  const shutdown = (): Promise<void> => {
+    if (shutdownPromise) return shutdownPromise;
+    shutdownPromise = (async () => {
+      controller.stop();
+      let firstError: unknown = null;
+      // Closing HTTP first lets accepted click requests finish while their
+      // sponsor worker and journal are still available.
+      try { await api.close(); } catch (error) { firstError = error; }
+      try { await controller.waitForIdle(); } catch (error) { firstError ??= error; }
+      try { await runtime.shutdown(); } catch (error) { firstError ??= error; }
+      if (firstError) throw firstError;
+    })();
+    return shutdownPromise;
+  };
+  return Object.freeze({ controller, api, shutdown });
 }

@@ -252,6 +252,7 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
       expectedOperatorAddress: operator.publicKey.toBase58(),
       assertLease: () => true,
     });
+    let attached: ReturnType<typeof attachSourceOnlyV4ControllerApi> | null = null;
     try {
       assert.equal(runtime.admissionOpen(), true);
       assert.equal(typeof runtime.settlement.runOnce, "function");
@@ -269,7 +270,7 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
         gateway: { ...gateway, operatorAddress: f.input.sponsor },
         allowedOrigins: ["http://localhost:3000"] }),
       /gateway differs/);
-      const attached = attachSourceOnlyV4ControllerApi({ runtime, store,
+      attached = attachSourceOnlyV4ControllerApi({ runtime, store,
         gateway, allowedOrigins: ["http://localhost:3000"] });
       assert.equal(attached.api.address(), null);
       await attached.api.listen("127.0.0.1", 0);
@@ -280,8 +281,12 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
           { headers: { Origin: "http://localhost:3000" } });
         assert.equal(response.status, 200);
         assert.equal((await response.json()).programId, DEVNET_PROGRAM_ID);
-      } finally { await attached.api.close(); }
-    } finally { await runtime.shutdown(); }
+      } finally {
+        await attached.shutdown();
+        await attached.shutdown(); // Shutdown is idempotent after the HTTP server closes.
+        assert.equal(runtime.admissionOpen(), false);
+      }
+    } finally { if (!attached) await runtime.shutdown(); }
     const reopened = await createSourceOnlyV4SponsorRuntime(f.input);
     await reopened.shutdown();
   } finally {
