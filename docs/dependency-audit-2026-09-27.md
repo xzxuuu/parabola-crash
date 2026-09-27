@@ -37,7 +37,8 @@ substitute for migrating away from the affected dependency chain.
 `cargo-audit 0.22.2` scanned the committed root `Cargo.lock` against the
 RustSec database updated 25 September 2026. It reported **zero vulnerability
 advisories** and one informational warning:
-`RUSTSEC-2025-0141`, `bincode@1.3.3` is unmaintained. `cargo tree -i bincode`
+[RUSTSEC-2025-0141](https://rustsec.org/advisories/RUSTSEC-2025-0141.html),
+`bincode@1.3.3` is unmaintained. `cargo tree -i bincode`
 shows it arrives through `anchor-lang@0.32.1` and Solana crates, not a direct
 dependency. Replacing that serialization library inside the current Anchor
 version would require a separately reviewed framework upgrade.

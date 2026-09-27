@@ -68,7 +68,11 @@ placement and cashout gateways the same worker, pins, and budget journal.
 Caller-owned IDL bytes, provider references, and campaign policy are copied
 before asynchronous reads so the gateways use the reviewed snapshot.
 Archival RPC genesis and endpoint independence are checked at startup, while
-retention depth and continuous coverage remain an operational release gate.
+the source-only runtime now also requires both providers' first available
+blocks and finalized heads to pass the retention policy before creating its
+journal or gateways. This checks available lookback, not every intermediate
+block or future pruning. Continuous coverage remains an operational release
+gate.
 The normal V2 entry point does not call this composition root.
 The [dependency audit](dependency-audit-2026-09-27.md) found no RustSec
 vulnerability advisory in the root lockfile, one informational unmaintained
@@ -272,6 +276,10 @@ latency drill yet.
   and campaign bytes during asynchronous startup and confirms the gateways
   keep the checked snapshot. The full engine suite passed 338/338 before this
   final snapshot test; the four focused runtime tests passed afterward.
+- Two more focused runtime tests reject a shallow archival endpoint before
+  journal creation and redact an archival transport error containing a private
+  URL. The startup result exposes the sampled retention report to the trusted
+  caller; it is not live monitoring or an absence proof.
 - Web tests passed 105/105, fairness tests passed 4/4, web and engine
   typechecks passed, and the optimized Next.js build completed with the
   live V2 IDL. The current staged V4 governance candidate still matches
@@ -333,6 +341,14 @@ latency drill yet.
   116113408. This proves neither continuous coverage nor long-term retention;
   the Alchemy endpoint currently exposes the 1,024-slot recovery window but
   can prune older Devnet history.
+- A refreshed read-only sample at finalized slot 504920001 again found matching
+  V2 ProgramData and parsed block digests on both providers, including the
+  1,024-slot historical sample. The shallower provider's first available block
+  had advanced to 503617335. At finalized slot 504920003, the exact staged V4
+  candidate still required 9.725385720 Devnet SOL for temporary upload,
+  extension, and fees against 8.473789480 SOL in the admin wallet, a
+  1.251596240 SOL shortfall. The vault was unpaused. No upgrade was attempted;
+  neither this quote nor the provider sample lifts the review gates.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet

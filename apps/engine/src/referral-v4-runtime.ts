@@ -12,6 +12,9 @@ import { SourceOnlyV4CashoutTicketPool }
 import type { V4CashoutReview } from "./referral-v4-cashout-quote.ts";
 import { V4SponsorLedger, type V4SponsorLedgerLimits }
   from "./referral-v4-sponsor-ledger.ts";
+import { evaluateV4SponsorRetention,
+  type V4SponsorRetentionResult }
+  from "./referral-v4-sponsor-retention.ts";
 import { verifyLocalV4SponsorKey }
   from "./referral-v4-sponsor-local-signer.ts";
 import { V4SponsorSerialWorker }
@@ -37,6 +40,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
 }): Promise<Readonly<{
   placement: SourceOnlyV4PlacementIngress;
   cashout: SourceOnlyV4CashoutTicketPool;
+  retentionAtStartup: V4SponsorRetentionResult;
   close(): void;
 }>> {
   // Pin caller-owned objects before the first await. An async RPC read must
@@ -69,6 +73,25 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     rpc.getGenesisHash()));
   if (archivalGenesis.some((genesis) => genesis !== DEVNET_GENESIS_HASH)) {
     throw new Error("V4 runtime archival provider genesis differs from Devnet");
+  }
+  let heads: [number, number];
+  let firstAvailable: [number, number];
+  try {
+    [heads, firstAvailable] = await Promise.all([
+      Promise.all(archival.map((rpc) => rpc.getSlot("finalized"))),
+      Promise.all(archival.map((rpc) => rpc.getFirstAvailableBlock())),
+    ]) as [[number, number], [number, number]];
+  } catch {
+    // Provider errors can carry URLs containing API credentials.
+    throw new Error("V4 runtime archival retention evidence is unavailable");
+  }
+  const retentionAtStartup = evaluateV4SponsorRetention({
+    finalizedHeads: heads, firstAvailableBlocks: firstAvailable,
+    pendingFloors: [], pendingCloseFloors: [], pendingCashoutFloors: [],
+    warningMarginSlots: 50_000,
+  });
+  if (retentionAtStartup.status !== "healthy") {
+    throw new Error("V4 runtime archival recovery window is not healthy");
   }
   let sponsor: PublicKey;
   try { sponsor = new PublicKey(sponsorAddress); }
@@ -106,7 +129,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
       pins, campaignIdHash, policyHash, resolveWitness: witness });
     const cashout = new SourceOnlyV4CashoutTicketPool(ledger, worker,
       pins, cashoutReview);
-    return Object.freeze({ placement, cashout, close: () => {
+    return Object.freeze({ placement, cashout, retentionAtStartup, close: () => {
       lock!.close();
       ledger.close();
     } });

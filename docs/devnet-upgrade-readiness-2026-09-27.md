@@ -390,6 +390,21 @@ digests at a recent and 1,024-slot historical sample. Alchemy's first
 available block was 503533114, so its Devnet retention is moving and still
 needs continuous monitoring or an independent local archive.
 
+## Refreshed read-only V4 preflight at slot 504920003
+
+The same exact staged candidate ELF and IDL hashes passed the read-only
+preflight again. The live ProgramData still matches the pinned V2 hash.
+The admin balance remained **8.473789480 Devnet SOL** and the temporary
+buffer, extension, and fee requirement remained **9.725385720 Devnet SOL**,
+so the shortfall is **1.251596240 Devnet SOL**. The vault had zero active
+round exposure but remained unpaused; `budgetReady` and `quiescent` were both
+false. This is not a transfer request or upgrade approval.
+
+At finalized slot 504920001, the two configured providers agreed on the V2
+ProgramData and on parsed block digests at recent slot 504920001 and historical
+slot 504918977. The shallower provider's first available block had advanced
+to 503617335. These two samples do not prove continuous archival coverage.
+
 ## Current release blockers
 
 - The V3 settlement argument changes the instruction ABI. The contract,
@@ -434,8 +449,11 @@ needs continuous monitoring or an independent local archive.
   exact signed bytes under an exclusive journal lock. A dual-RPC quote producer and finalized
   receipt checker, placement lifecycle, close-fee reservation, finalized
   pre-signing checkpoint, and bounded ambiguity resolution now exist in
-  source, but they have not been integrated into a live V4 sponsor gateway or
-  independently reviewed with production archival retention and custody.
+  source. A source-only composition root now combines the exact candidate
+  deployment preflight, one journal and worker lock, and matching placement
+  and cashout gateways. It is not connected to the live V2 entry point and
+  has not been independently reviewed with production archival retention and
+  custody.
   The source-only browser preflight and wager builder check a
   reviewed finalized ProgramData hash, IDL digest, canonical V4 campaign
   accounts, and a more recent account snapshot; they cannot enable a wager

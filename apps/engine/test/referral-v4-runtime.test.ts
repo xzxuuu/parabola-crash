@@ -30,6 +30,11 @@ function rpc(endpoint: string, program: AccountInfo<Buffer>,
       if (address.equals(dataAddress)) return data;
       return null;
     },
+    async getSlot(commitment?: string) {
+      assert.equal(commitment, "finalized");
+      return 500_000;
+    },
+    async getFirstAvailableBlock() { return 100_000; },
     async sendRawTransaction() { throw new Error("unexpected broadcast"); },
   } as unknown as Connection;
 }
@@ -83,6 +88,7 @@ test("source-only V4 runtime assembles one journal and matched gateways after de
       assert.deepEqual(runtime.placement.capabilities(),
         runtime.cashout.capabilities());
       assert.equal(runtime.placement.capabilities().sponsor, f.input.sponsor);
+      assert.equal(runtime.retentionAtStartup.status, "healthy");
       await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
         /already active or lock is unavailable/);
     } finally { runtime.close(); }
@@ -130,5 +136,32 @@ test("source-only V4 runtime pins caller bytes before asynchronous deployment re
       assert.deepEqual(runtime.placement.capabilities(),
         runtime.cashout.capabilities());
     } finally { runtime.close(); }
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("source-only V4 runtime rejects a shallow archival provider before creating a journal", async () => {
+  const f = fixture();
+  try {
+    (f.input.archivalProviders[1] as unknown as {
+      getFirstAvailableBlock: () => Promise<number>;
+    }).getFirstAvailableBlock = async () => 499_000;
+    await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
+      /recovery window is not healthy/);
+    assert.equal(existsSync(f.input.journalPath), false);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("source-only V4 runtime redacts archival transport errors", async () => {
+  const f = fixture();
+  try {
+    (f.input.archivalProviders[1] as unknown as {
+      getFirstAvailableBlock: () => Promise<number>;
+    }).getFirstAvailableBlock = async () => {
+      throw new Error("https://two.example/rpc?api-key=secret-value");
+    };
+    await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input), (error) =>
+      error instanceof Error &&
+      error.message === "V4 runtime archival retention evidence is unavailable");
+    assert.equal(existsSync(f.input.journalPath), false);
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });

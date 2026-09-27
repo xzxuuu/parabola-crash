@@ -42,8 +42,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-placement-witness.test.ts` | `b2739ef90fe25bfe124bc626e4b8026a24afaad4c087c8de71c7075d08f86d3c` |
 | `apps/engine/src/referral-v4-deployment-gate.ts` | `75ff97dac0a451be77f9f5d2a4b5ec0911c99194b8a0ce4edd6c922c7e56b4f1` |
 | `apps/engine/test/referral-v4-deployment-gate.test.ts` | `f6446647ecb7f826ae5cd7a581dc50dd0645fc54e6dd9b9ab4a65657576f3532` |
-| `apps/engine/src/referral-v4-runtime.ts` | `5c0d6a5ba9df05e6e984c2ea6251f19718cf4dedbf328501390eecac7896fa1e` |
-| `apps/engine/test/referral-v4-runtime.test.ts` | `54186bf232d5003657e9408e7ab6128931f9197af178d91dedcadcabcdd6f4e8` |
+| `apps/engine/src/referral-v4-runtime.ts` | `07a8195a44a356772f104c3bbaf52c9455c744f54d68bea0f2529894d03a142e` |
+| `apps/engine/test/referral-v4-runtime.test.ts` | `f19c31305a8348f14eb6ecbeca77e404fbeb2a78ffaf0110c4221338f6220c60` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |
