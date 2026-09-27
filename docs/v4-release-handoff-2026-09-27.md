@@ -77,7 +77,11 @@ It now refreshes that policy every 30 seconds and
 pauses **new placement** if the result is unhealthy, the journal is halted,
 or the last successful check is more than 60 seconds old. Placement
 capabilities report disabled while paused; existing cashout and close work
-can continue. Continuous block
+can continue. Startup and each healthy refresh also compare a recent produced
+block list and finalized header on both archival providers; the read-only CLI
+does the same. A live provider-only sample agreed at finalized slot 504927108
+with a 1,294,958-slot reported lookback. It did not check a V4 journal or
+continuous coverage. Continuous block
 coverage and a monitored production archive remain release gates.
 The normal V2 entry point does not call this composition root.
 The [dependency audit](dependency-audit-2026-09-27.md) found no RustSec

@@ -42,8 +42,10 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-placement-witness.test.ts` | `b2739ef90fe25bfe124bc626e4b8026a24afaad4c087c8de71c7075d08f86d3c` |
 | `apps/engine/src/referral-v4-deployment-gate.ts` | `75ff97dac0a451be77f9f5d2a4b5ec0911c99194b8a0ce4edd6c922c7e56b4f1` |
 | `apps/engine/test/referral-v4-deployment-gate.test.ts` | `f6446647ecb7f826ae5cd7a581dc50dd0645fc54e6dd9b9ab4a65657576f3532` |
-| `apps/engine/src/referral-v4-runtime.ts` | `e5df72d2eff2801605e3c435f5ced1410ce3daa83fc00ec69db25a35c623b524` |
-| `apps/engine/test/referral-v4-runtime.test.ts` | `8ff218d54f321439a59594486934dbbd7f806d0b88a51fcb7f908fa9820a6ce2` |
+| `apps/engine/src/referral-v4-archival-header.ts` | `df85c45a16e9054b27bbfc1a13610b3617922ed0f0dca1823efcb9dfc3f4bc70` |
+| `apps/engine/test/referral-v4-archival-header.test.ts` | `6d1622a70140c0cdb769862b4a34593ff466274fb51051b23fc01a543cce1f8c` |
+| `apps/engine/src/referral-v4-runtime.ts` | `83f09b4dfa3c9c34be2c9a1a7a32ac9b8aaa669c487b34de8c42d8a24ddfd6e2` |
+| `apps/engine/test/referral-v4-runtime.test.ts` | `69475c6fc909c5ffc2b1d4a1a23f76328dd41d4e660c9b9994b110bff0d3e946` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |
@@ -87,7 +89,7 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/web/package.json` | `40aa6f44cc49b6eb8fad6716026b94cfa2de13f35c64c9c4b35d629eaebfdbae` |
 | `package-lock.json` | `d435d76f67fe72adf66a219d4e0fc05503dc3c9fe8462e320df65c4a82e19010` |
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |
-| `scripts/monitor-v4-sponsor-retention.mjs` | `eb4908e3546131616c2fc7ab6af546ab54741755411baa418838fccf4d5d946c` |
+| `scripts/monitor-v4-sponsor-retention.mjs` | `a2324e0706ff9e7269761558bad65bf2d961f17a5d1b2eddadc075270d7f231b` |
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
 | `scripts/run-v4-sponsor-local-cycle.mjs` | `4ec298337968890f9922f294e583f0c4271b345b6134e4a00bcbd1e9cb28d2b5` |
 | `scripts/run-v4-sponsor-backup-cycle.mjs` | `29eedb0b228e8e1c1d4b2bc4d81ed44f6d2b20b7bb0fc62601516ad218e28b65` |

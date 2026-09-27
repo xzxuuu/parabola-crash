@@ -1,6 +1,8 @@
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { performance } from "node:perf_hooks";
 import { DEVNET_GENESIS_HASH } from "./cluster.ts";
+import { sampleV4ArchivalHeaderAgreement }
+  from "./referral-v4-archival-header.ts";
 import { assertIndependentReferralRpc } from "./referral-campaign-chain.ts";
 import { verifySourceOnlyV4DeploymentPair }
   from "./referral-v4-deployment-gate.ts";
@@ -92,6 +94,13 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
       throw new Error("V4 runtime archival retention evidence is unavailable");
     }
   };
+  const assertArchivalSample = async (heads: readonly [number, number]) => {
+    try { await sampleV4ArchivalHeaderAgreement(archival, heads); }
+    catch {
+      // Provider errors can carry URL credentials. Admission fails closed.
+      throw new Error("V4 runtime archival finalized header evidence is unavailable");
+    }
+  };
   const initialObservation = await readArchivalObservation();
   const initialRetention = evaluateV4SponsorRetention({
     ...initialObservation,
@@ -101,6 +110,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   if (initialRetention.status !== "healthy") {
     throw new Error("V4 runtime archival recovery window is not healthy");
   }
+  await assertArchivalSample(initialObservation.finalizedHeads);
   let sponsor: PublicKey;
   try { sponsor = new PublicKey(sponsorAddress); }
   catch { throw new Error("V4 runtime sponsor address is invalid"); }
@@ -118,13 +128,15 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   try {
     const startupFloors = readV4SponsorRetentionJournal(ledger.db,
       deployment.genesisHash, deployment.programId);
+    const startupObservation = await readArchivalObservation();
     const retentionAtStartup = evaluateV4SponsorRetention({
-      ...await readArchivalObservation(), ...startupFloors,
+      ...startupObservation, ...startupFloors,
       warningMarginSlots: 50_000,
     });
     if (retentionAtStartup.status !== "healthy") {
       throw new Error("V4 runtime archival recovery window is not healthy");
     }
+    await assertArchivalSample(startupObservation.finalizedHeads);
     if (ledger.haltReason() !== null) {
       throw new Error("V4 sponsor journal requires reconciliation before startup");
     }
@@ -156,10 +168,14 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
         try {
           const floors = readV4SponsorRetentionJournal(ledger.db,
             deployment.genesisHash, deployment.programId);
+          const observation = await readArchivalObservation();
           const report = evaluateV4SponsorRetention({
-            ...await readArchivalObservation(),
+            ...observation,
             ...floors, warningMarginSlots: 50_000,
           });
+          if (report.status === "healthy") {
+            await assertArchivalSample(observation.finalizedHeads);
+          }
           retentionHealthy = report.status === "healthy";
           lastRetentionCheckMs = performance.now();
           return report;

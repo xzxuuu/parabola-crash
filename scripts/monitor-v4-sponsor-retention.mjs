@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Connection } from '@solana/web3.js';
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from '../apps/engine/src/cluster.ts';
+import { sampleV4ArchivalHeaderAgreement }
+  from '../apps/engine/src/referral-v4-archival-header.ts';
 import { evaluateV4SponsorRetention, readV4SponsorRetentionJournal }
   from '../apps/engine/src/referral-v4-sponsor-retention.ts';
 
@@ -66,13 +68,17 @@ async function main() {
     pendingCloseFloors: journal?.pendingCloseFloors ?? [],
     pendingCashoutFloors: journal?.pendingCashoutFloors ?? [],
     warningMarginSlots: 50_000 });
+  // A current header sample catches provider disagreement between deeper
+  // capability preflights; it does not prove continuous block coverage.
+  const header = result.status === 'healthy'
+    ? await sampleV4ArchivalHeaderAgreement(clients, heads) : null;
   const journalChecked = args.length === 2;
   const status = !journalChecked && result.status === 'healthy'
     ? 'warning' : result.status;
   const reasons = journalChecked ? result.reasons
     : [...result.reasons, 'journal_not_checked'];
   process.stdout.write(`${JSON.stringify({ readOnly: true, journalChecked,
-    ...result, status, reasons,
+    ...result, status, reasons, sampledFinalizedHeader: header,
     pendingIntentCount: journalChecked ? result.pendingIntentCount : null,
     pendingCloseCount: journalChecked ? result.pendingCloseCount : null,
     pendingCashoutCount: journalChecked ? result.pendingCashoutCount : null,

@@ -37,15 +37,22 @@ The JSON status is `healthy`, `warning`, or `blocked`. The exit codes are 0,
 2, and 1 respectively; 3 means provider or journal evidence was unavailable.
 The monitor suppresses RPC/library errors because they can contain credentials.
 It reports the lower finalized head, the greater first-available block, and
-the slot margin to the oldest pending floor. Its warning threshold is 50,000
-slots. A pending legacy intent with no saved floor, a floor already pruned by
+the slot margin to the oldest pending floor. When retention is healthy, it also
+compares both providers' produced-block lists over the latest 32 common
+finalized slots and the newest produced block's hash, parent, previous hash,
+and height. A missing or disagreeing sample exits nonzero. The same bounded
+header check runs at V4 runtime startup and every retention refresh; failure
+pauses new sponsor placements. Its warning threshold is 50,000 slots. A
+pending legacy intent with no saved floor, a floor already pruned by
 either provider, a provider window shorter than the 1,024-slot proof scan, or
 substantially divergent finalized heads blocks the check. `pendingCloseCount`,
 `pendingCashoutCount`, and their oldest floor fields are null without a journal; pending counts
 include unsigned as well as signed intents.
 
 `getFirstAvailableBlock` is a retention hint, not a guarantee that every
-intermediate block exists. A healthy result is **not** an absence proof, an
+intermediate block exists. A matching recent header is likewise a sample, not
+a check of all transaction contents or historical coverage. A healthy result
+is **not** an absence proof, an
 archive SLA, or permission to release a reservation. The actual absence flow
 still checks each produced block on both providers and persists a replayable
 transcript. Run the monitor regularly during any future sponsor campaign, alert

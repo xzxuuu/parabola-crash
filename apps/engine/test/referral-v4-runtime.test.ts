@@ -18,6 +18,8 @@ const loader = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const programId = new PublicKey(DEVNET_PROGRAM_ID);
 const dataAddress = PublicKey.findProgramAddressSync([programId.toBuffer()], loader)[0];
 const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+const headerHash = Keypair.generate().publicKey.toBase58();
+const previousHeaderHash = Keypair.generate().publicKey.toBase58();
 
 function rpc(endpoint: string, program: AccountInfo<Buffer>,
   data: AccountInfo<Buffer>): Connection {
@@ -35,6 +37,10 @@ function rpc(endpoint: string, program: AccountInfo<Buffer>,
       return 500_000;
     },
     async getFirstAvailableBlock() { return 100_000; },
+    async getBlocks() { return [499_998]; },
+    async getBlock() { return { blockhash: headerHash,
+      previousBlockhash: previousHeaderHash, parentSlot: 499_997,
+      blockHeight: 400_000 }; },
     async sendRawTransaction() { throw new Error("unexpected broadcast"); },
   } as unknown as Connection;
 }
@@ -182,6 +188,30 @@ test("source-only V4 runtime redacts archival transport errors", async () => {
       error instanceof Error &&
       error.message === "V4 runtime archival retention evidence is unavailable");
     assert.equal(existsSync(f.input.journalPath), false);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("source-only V4 runtime pauses placement when archival block headers diverge", async () => {
+  const f = fixture();
+  try {
+    let mismatch = false;
+    (f.input.archivalProviders[1] as unknown as {
+      getBlock: () => Promise<object>;
+    }).getBlock = async () => ({ blockhash: mismatch
+      ? Keypair.generate().publicKey.toBase58() : headerHash,
+    previousBlockhash: previousHeaderHash, parentSlot: 499_997,
+    blockHeight: 400_000 });
+    const runtime = await createSourceOnlyV4SponsorRuntime(f.input);
+    try {
+      mismatch = true;
+      await assert.rejects(runtime.refreshRetention(),
+        /retention evidence is unavailable/);
+      assert.equal(runtime.admissionOpen(), false);
+      assert.equal(runtime.placement.capabilities().enabled, false);
+      mismatch = false;
+      assert.equal((await runtime.refreshRetention()).status, "healthy");
+      assert.equal(runtime.admissionOpen(), true);
+    } finally { runtime.close(); }
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 
