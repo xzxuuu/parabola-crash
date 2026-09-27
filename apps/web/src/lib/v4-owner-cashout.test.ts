@@ -114,7 +114,7 @@ test("owner V4 fallback accepts a revoked session but constructs only one wallet
   assert.equal(result.kind, "source-only-v4-owner-cashout-candidate");
   assert.equal(result.position.kind, "present");
   assert.equal(result.observedSlot, 121);
-  assert.equal(result.earliestIncludedSlot, 124n);
+  assert.equal(result.eligibilityCheckedThroughSlot, 124n);
   assert.equal(result.transaction.feePayer?.toBase58(), f.owner.toBase58());
   assert.equal(result.transaction.instructions.length, 1);
   const instruction = result.transaction.instructions[0]!;

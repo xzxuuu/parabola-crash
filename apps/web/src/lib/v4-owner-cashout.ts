@@ -151,8 +151,10 @@ export async function prepareV4OwnerCashout(input: {
       { pubkey: owner, isWritable: true, isSigner: true },
     ],
   }));
+  // This is a conservative cap check through tip + lead, not an inclusion
+  // promise. The wallet approval and network can outlast that horizon.
   return Object.freeze({ kind: "source-only-v4-owner-cashout-candidate" as const,
     transaction, position, programDataSha256: input.programDataSha256,
-    observedSlot: tip, earliestIncludedSlot: projected,
+    observedSlot: tip, eligibilityCheckedThroughSlot: projected,
     lastValidBlockHeight: latest.lastValidBlockHeight });
 }
