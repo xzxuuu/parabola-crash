@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { Keypair, PublicKey, type Connection } from "@solana/web3.js";
+import { EngineApi, type BankrollMetricsSource } from "./api.ts";
+import type { ChainGateway } from "./chain.ts";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "./cluster.ts";
+import { DEFAULT_SETTINGS, EngineController, type EngineSettings }
+  from "./controller.ts";
 import { SourceOnlyMixedV4SettlementExecutor }
   from "./mixed-v4-settlement-executor.ts";
 import { SourceOnlyMixedV4SettlementGateway }
@@ -88,9 +92,47 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
     return Object.freeze({ settlement: executor, placement: sponsor.placement,
       cashout: sponsor.cashout, admissionOpen: sponsor.admissionOpen,
       refreshRetention: sponsor.refreshRetention,
+      primaryConnection: providers[0],
+      programId: programId.toBase58(), genesisHash: DEVNET_GENESIS_HASH,
+      operatorAddress: expectedOperatorAddress, assertLease,
       shutdown: () => sponsor.shutdown() });
   } catch (error) {
     await sponsor.shutdown();
     throw error;
   }
+}
+
+type V4CutoverRuntime = Awaited<ReturnType<typeof createSourceOnlyV4CutoverRuntime>>;
+
+/** Builds an inert controller and HTTP API for a reviewed cutover. The caller
+ * must explicitly start both, close the API, wait for controller idle, and
+ * then drain the runtime. The live V2 main.ts never calls this function. */
+export function attachSourceOnlyV4ControllerApi(input: {
+  runtime: V4CutoverRuntime;
+  store: EngineStore;
+  gateway: ChainGateway & { connection: Connection;
+    programId: PublicKey; operatorAddress: string };
+  allowedOrigins: string[];
+  bankroll?: BankrollMetricsSource | null;
+  settings?: EngineSettings;
+}): Readonly<{ controller: EngineController; api: EngineApi }> {
+  const { runtime, gateway, store } = input;
+  if (!runtime.assertLease() ||
+      gateway.connection !== runtime.primaryConnection ||
+      gateway.programId.toBase58() !== runtime.programId ||
+      gateway.operatorAddress !== runtime.operatorAddress ||
+      !runtime.admissionOpen()) {
+    throw new Error("V4 controller/API gateway differs from reviewed cutover or admission is paused");
+  }
+  const controller = new EngineController(store, gateway,
+    input.settings ?? DEFAULT_SETTINGS, runtime.settlement);
+  controller.setLeaseGuard(runtime.assertLease);
+  const api = new EngineApi(store, controller, input.allowedOrigins,
+    input.bankroll ?? null, null, null,
+    { programId: runtime.programId, genesisHash: runtime.genesisHash },
+    null, false, runtime.cashout, runtime.placement);
+  controller.setViewerCountProvider(() => api.viewerCount());
+  api.setFirstViewerHandler(() => { void controller.poll(); });
+  controller.setBroadcaster((type, data) => api.broadcast(type, data));
+  return Object.freeze({ controller, api });
 }

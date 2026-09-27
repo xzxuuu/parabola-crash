@@ -10,7 +10,7 @@ import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { createSourceOnlyV4SponsorRuntime }
   from "../src/referral-v4-runtime.ts";
 import { EngineStore } from "../src/store.ts";
-import { createSourceOnlyV4CutoverRuntime }
+import { attachSourceOnlyV4ControllerApi, createSourceOnlyV4CutoverRuntime }
   from "../src/v4-cutover-runtime.ts";
 
 const bundle = new URL("../../../review-candidates/v4-devnet-2026-09-27/",
@@ -257,6 +257,30 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
       assert.equal(typeof runtime.settlement.runOnce, "function");
       assert.deepEqual(runtime.placement.capabilities(),
         runtime.cashout.capabilities());
+      const gateway = {
+        connection: f.input.providers[0], programId,
+        operatorAddress: operator.publicKey.toBase58(),
+      } as Parameters<typeof attachSourceOnlyV4ControllerApi>[0]["gateway"];
+      assert.throws(() => attachSourceOnlyV4ControllerApi({ runtime, store,
+        gateway: { ...gateway, connection: f.input.providers[1] },
+        allowedOrigins: ["http://localhost:3000"] }),
+      /gateway differs/);
+      assert.throws(() => attachSourceOnlyV4ControllerApi({ runtime, store,
+        gateway: { ...gateway, operatorAddress: f.input.sponsor },
+        allowedOrigins: ["http://localhost:3000"] }),
+      /gateway differs/);
+      const attached = attachSourceOnlyV4ControllerApi({ runtime, store,
+        gateway, allowedOrigins: ["http://localhost:3000"] });
+      assert.equal(attached.api.address(), null);
+      await attached.api.listen("127.0.0.1", 0);
+      try {
+        const address = attached.api.address();
+        assert.ok(address && typeof address !== "string");
+        const response = await fetch(`http://127.0.0.1:${address.port}/api/play-v4/placement-capabilities`,
+          { headers: { Origin: "http://localhost:3000" } });
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).programId, DEVNET_PROGRAM_ID);
+      } finally { await attached.api.close(); }
     } finally { await runtime.shutdown(); }
     const reopened = await createSourceOnlyV4SponsorRuntime(f.input);
     await reopened.shutdown();

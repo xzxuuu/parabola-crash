@@ -50,8 +50,8 @@ header match.
 | `apps/engine/src/referral-v4-archival-header.ts` | `df85c45a16e9054b27bbfc1a13610b3617922ed0f0dca1823efcb9dfc3f4bc70` |
 | `apps/engine/test/referral-v4-archival-header.test.ts` | `6d1622a70140c0cdb769862b4a34593ff466274fb51051b23fc01a543cce1f8c` |
 | `apps/engine/src/referral-v4-runtime.ts` | `98ff5bf43c593e7b1222257b63ed983aaed96b4a6925eb6103514d58b6aca6e7` |
-| `apps/engine/src/v4-cutover-runtime.ts` | `9a7b698305a2557e047dcaa7fe9bf4109facd352caa5001e640ef11219d166cc` |
-| `apps/engine/test/referral-v4-runtime.test.ts` | `f0df3adc13f83173e6de04c96d19513e407975589c5948e28719d74d9a267337` |
+| `apps/engine/src/v4-cutover-runtime.ts` | `178c2506193a750669b57a72cd4e8ca2cf67bbf269d8988462cbea8bee729cd8` |
+| `apps/engine/test/referral-v4-runtime.test.ts` | `58b558b9313948919c7e92513729c6dcea4be32bbe447d6b85075b386c5002ee` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |

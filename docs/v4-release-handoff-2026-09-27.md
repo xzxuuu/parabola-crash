@@ -452,7 +452,10 @@ and LiteSVM contract evidence and exact candidate hashes are in
    operator and sponsor signers, the same ProgramData and IDL identity on
    settlement and both sponsor gateways, and drains the sponsor worker if
    assembly fails. Its focused tests cover assembly, signer mismatch, and
-   lease loss. It does not start an HTTP server or attach to the live process.
+   lease loss. A second source-only function constructs an inert controller
+   and HTTP API only when the round gateway uses that same primary connection,
+   program ID, and operator; its fixture checks the exposed V4 capability.
+   It does not start an HTTP server or attach to the live process by itself.
    The live V2 entry point does not instantiate this runtime or expose V4
    paid routes; independent review and a deployed Devnet drill remain.
    Build/review a final Devnet-key ELF and matching
