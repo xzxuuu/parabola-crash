@@ -120,6 +120,15 @@ slot and a conservative block-height bound.
 Only the newly signed bytes get a one-use first-send handle. Retry and restart
 still require the full receipt-first review. This source-only path has not
 been latency tested against the V4 deployment.
+The source-only [ticket pool](../apps/engine/src/referral-v4-cashout-ticket-pool.ts)
+now binds each prepared request to a finalized journal placement and limits
+in-flight quote work. Its [click proof](../apps/engine/src/referral-v4-cashout-click-auth.ts)
+requires an exact, single-use Ed25519 signature from the on-chain session
+delegate before the cached ticket enters the sponsor worker. The browser's
+[in-memory session key](../apps/web/src/lib/play-session.ts) signs only a
+challenge matching its local position, network, and ticket digest, without a
+wallet popup. Neither a live V4 HTTP route nor ticket refresh scheduling is
+wired yet; the V2 relay remains the active path.
 The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
 unknown attempt through a checked two-provider archive scan and records a
 durable transcript before releasing its unused fee.

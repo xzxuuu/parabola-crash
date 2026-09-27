@@ -1,5 +1,6 @@
 import { BorshAccountsCoder, utils, type Idl } from "@coral-xyz/anchor";
 import { multiplierAtSlot } from "@crash/fairness";
+import { ed25519 } from "@noble/curves/ed25519";
 import {
   ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction,
   type AccountInfo, type Connection, type TransactionInstruction,
@@ -58,6 +59,19 @@ export type PreparedSponsoredPlayTransaction = {
   lastValidBlockHeight: number;
 };
 
+/** Exact server-issued V4 ticket challenge. The click signature is separate
+ * from the pre-signed on-chain cashout transaction and uses the same scoped
+ * delegate key without asking the owner wallet to sign again. */
+export type V4CashoutClickChallenge = Readonly<{
+  nonce: string; message: string; expiresAtMs: number;
+  placementKey: string; round: string; playBet: string;
+  owner: string; delegate: string; signedTransactionSha256: string;
+}>;
+export type V4CashoutClickExpected = Readonly<{
+  placementKey: string; round: PublicKey; playBet: PublicKey;
+  signedTransactionSha256: string;
+}>;
+
 function assertU64(value: bigint, label: string, positive = false): void {
   if (typeof value !== "bigint" || value < (positive ? 1n : 0n) || value > U64_MAX) {
     throw new RangeError(`${label} must be a ${positive ? "positive " : ""}u64.`);
@@ -68,6 +82,12 @@ function same(a: PublicKey, b: PublicKey): boolean { return a.equals(b); }
 
 function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function base64url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 export function playAccountPda(programId: PublicKey, owner: PublicKey): PublicKey {
@@ -292,6 +312,56 @@ export class InMemoryPlaySession {
     if (this.signer) this.signer.secretKey.fill(0);
     this.signer = null;
     this.activated = false;
+  }
+
+  /** Sign only the exact domain-separated challenge for a locally verified
+   * V4 position and prepared transaction. The returned proof authorizes one
+   * server-side click; it is never a wallet signature or payout receipt. */
+  signV4CashoutClick(challenge: V4CashoutClickChallenge,
+    expected: V4CashoutClickExpected): Readonly<{
+      nonce: string; delegateSignatureBase64url: string }> {
+    if (!this.activated || !this.signer) {
+      throw new Error("Authorize and verify the play session before a V4 cashout click.");
+    }
+    const now = Date.now();
+    if (!challenge || !expected ||
+        typeof challenge.message !== "string" ||
+        challenge.message.length > 1_024 ||
+        typeof challenge.nonce !== "string" ||
+        !/^[A-Za-z0-9_-]{43}$/.test(challenge.nonce) ||
+        !Number.isSafeInteger(challenge.expiresAtMs) ||
+        challenge.expiresAtMs <= now ||
+        challenge.expiresAtMs > now + 31_000 ||
+        typeof expected.placementKey !== "string" ||
+        expected.placementKey.length === 0 ||
+        expected.placementKey.length > 512 ||
+        !/^[a-f0-9]{64}$/.test(expected.signedTransactionSha256)) {
+      throw new Error("V4 cashout click challenge is invalid or expired.");
+    }
+    const scope = ["Parabola V4 cashout click", 1,
+      this.genesisHash, this.programId.toBase58(), expected.placementKey,
+      expected.round.toBase58(), expected.playBet.toBase58(),
+      this.owner.toBase58(), this.delegate.toBase58(),
+      expected.signedTransactionSha256, challenge.nonce,
+      challenge.expiresAtMs];
+    let decoded: unknown;
+    try { decoded = JSON.parse(challenge.message); }
+    catch { throw new Error("V4 cashout click message is malformed."); }
+    if (!Array.isArray(decoded) || decoded.length !== scope.length ||
+        JSON.stringify(decoded) !== challenge.message ||
+        JSON.stringify(decoded) !== JSON.stringify(scope) ||
+        challenge.placementKey !== expected.placementKey ||
+        challenge.round !== expected.round.toBase58() ||
+        challenge.playBet !== expected.playBet.toBase58() ||
+        challenge.owner !== this.owner.toBase58() ||
+        challenge.delegate !== this.delegate.toBase58() ||
+        challenge.signedTransactionSha256 !== expected.signedTransactionSha256) {
+      throw new Error("V4 cashout click message differs from the verified position.");
+    }
+    const signature = ed25519.sign(new TextEncoder().encode(challenge.message),
+      this.signer.secretKey.subarray(0, 32));
+    return Object.freeze({ nonce: challenge.nonce,
+      delegateSignatureBase64url: base64url(signature) });
   }
 
   async prepareSponsoredTransaction(input: SponsoredPlayTransactionInput): Promise<PreparedSponsoredPlayTransaction> {

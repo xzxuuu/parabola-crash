@@ -56,16 +56,24 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `2505589871b285c9f2e427f4400aa453be2eb210e5dd1b4dbc334b3ead3bb318` |
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `96c46ea2045a84f8530861329489eeeae4e51c2ca7658e7ec6ecec0c85a54306` |
 | `apps/engine/src/referral-v4-cashout-quote.ts` | `0f35cdecf3bb0997de6e2b02b0bf0b57fd889b65c45774e8701776691f0ff330` |
-| `apps/engine/src/referral-v4-cashout-ticket.ts` | `620e6b20a76c0caeac9fb72ba7d3d2bce7f68b806b26048b2f77f58eea55ae92` |
+| `apps/engine/src/referral-v4-cashout-ticket.ts` | `ed6b19cef6122e41c9a986d8c84101408f0806b3fd448ceedf628ddfbfc9d89d` |
+| `apps/engine/src/referral-v4-cashout-click-auth.ts` | `921174b9969e6761713d7f51503cd1b8a2cd682d79f26b813866d8d05476a21b` |
+| `apps/engine/src/referral-v4-cashout-ticket-pool.ts` | `c00b8760688cef74a5c6d19c9a6c89246abce06abe3b998c0287dfcdebb75c87` |
 | `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `be381b5df1e3967ccafec3bd63f8369bbe3ec6c8ca0752074a7103366235f94f` |
 | `apps/engine/src/referral-v4-cashout-proof.ts` | `acde1bc62f009436a061e210ad53325f8576a8bbffac1a60c001fb7a4692d3fc` |
 | `apps/engine/src/referral-v4-cashout-retry.ts` | `edf2a51c925ef43a6825a3dfe2a170dc685dd497c436043a36c78649f7b0ad16` |
 | `apps/engine/test/referral-v4-close-proof.test.ts` | `d659c6707b4c3bafdbc3b31c05f4cf734c25a490ae4d8d53cd7ebce974c061db` |
-| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `8b8d3d17aa508b0a81f88f0facecbe2c560b2e7a23ee14a7c8fd54779ae10c62` |
+| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `50b8afdc3f4ab1bf2bd13dd90a23d4652614193a00290e7163c3aa5040ebef1f` |
+| `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `35eac2ff25c23c2956f26468fd59b39cf8faa8a4a824ea65a28a64017a058040` |
+| `apps/web/src/lib/play-session.ts` | `5b24e4b15f37791f57b463cd3533cf742dd16dc1543f14a3c48c27b9ff59fb22` |
+| `apps/web/src/lib/play-session.test.ts` | `e2166f2eef6264679fe744e8d0cd8833633af5908c361d5aea9508b3baabba85` |
+| `apps/web/package.json` | `40aa6f44cc49b6eb8fad6716026b94cfa2de13f35c64c9c4b35d629eaebfdbae` |
+| `package-lock.json` | `d435d76f67fe72adf66a219d4e0fc05503dc3c9fe8462e320df65c4a82e19010` |
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |
 | `scripts/monitor-v4-sponsor-retention.mjs` | `eb4908e3546131616c2fc7ab6af546ab54741755411baa418838fccf4d5d946c` |
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
 | `scripts/run-v4-sponsor-local-cycle.mjs` | `1487cd7b4c4065803343fe9bf910c82baf77f138c7514f262839a9f6bca46c23` |
+| `scripts/check-v4-review-pins.mjs` | `808158e9c1ca223d9ecc54257ee5e454f3b9eb6df2cf42a1e7bf9548ff5934bc` |
 | `scripts/smoke-v4-sponsor-close-absence.mjs` | `640b765d242879b60993de5c48a64d5c7e0d61678b0a3c86c7e2f27f08224fc2` |
 | `scripts/verify-v4-review-bundle.mjs` | `9477aa4a693f4f41c37bfa022886b5f0551305cdffe285c14dabba8fd92c7d88` |
 | `review-candidates/v4-devnet-2026-09-27/README.md` | `fb3aacf096890c0c33fb2c37ca5847d54ec9cd46292ac445c0c617dd0fc49d66` |
@@ -153,6 +161,9 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
    the later context slot and an upper bound on block-height growth; review
    whether that bound and the two-second code certificate are adequate near
    the flight cutoff.
+   Review the new ticket pool and delegate click signature: can a different
+   browser trigger a pre-signed cashout, can an older refreshed challenge be
+   replayed, or can an HTTP adapter choose a different placement or digest?
 
 ## Local evidence and remaining gates
 
@@ -256,6 +267,13 @@ coverage. The worker rechecks the claimed ticket at the later account context
 slot before reserving the fee; the click path has not met a measured V4 latency
 target. Two read-only V2 samples of the new tip and account-batch shape took
 1.65 and 1.91 seconds with 700,149-byte ProgramData.
+The source-only ticket pool binds a quoted transaction to a finalized journal
+placement and issues a one-use, position-scoped challenge. The browser's
+in-memory session delegate signs that message locally at click time. The
+engine verifies the signature before removing the cached ticket and entering
+the sponsor worker. These modules are not wired to a live HTTP route; origin,
+rate, body-size, status, refresh scheduling, and shutdown behavior still need
+review as part of that adapter.
 A local certified quote fixture now exercises ticket claim, persistent fee
 reservation under the worker lock, owner-only sponsor key, and durable
 two-signature bytes in one operation. The backup snapshot count now includes

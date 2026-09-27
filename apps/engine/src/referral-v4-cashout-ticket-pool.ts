@@ -1,0 +1,171 @@
+import { performance } from "node:perf_hooks";
+import { PublicKey, Transaction } from "@solana/web3.js";
+import type { V4CashoutReview } from "./referral-v4-cashout-quote.ts";
+import type { V4SponsorPlacementPins } from "./referral-v4-sponsor-gateway.ts";
+import type { V4SponsorLedger } from "./referral-v4-sponsor-ledger.ts";
+import type { V4SponsorSerialWorker }
+  from "./referral-v4-sponsor-serial-worker.ts";
+import { SourceOnlyV4CashoutClickAuth,
+  type V4CashoutClickChallenge, type V4CashoutClickScope }
+  from "./referral-v4-cashout-click-auth.ts";
+import { SourceOnlyV4CashoutTicket }
+  from "./referral-v4-cashout-ticket.ts";
+
+/** Source-only gateway boundary. Trusted server configuration supplies the
+ * pins and review policy. Browser input is limited to an already journaled
+ * placement key, round id, delegate-signed transaction, and click proof. */
+type TicketWorker = Pick<V4SponsorSerialWorker,
+  "prepareCashoutTicket" | "cashout">;
+type PlacementRow = { owner: string; round: string;
+  play_bet_address: string; status: string };
+type Entry = { ticket: SourceOnlyV4CashoutTicket;
+  scope: V4CashoutClickScope; expiresAtMono: number };
+export type V4PreparedCashout = V4CashoutClickChallenge & Readonly<{
+  round: string; playBet: string; owner: string; delegate: string;
+  signedTransactionSha256: string;
+}>;
+
+const MAX_ENTRIES = 4_096;
+const MAX_INFLIGHT_QUOTES = 32;
+const ENTRY_TTL_MS = 20_000;
+
+export class SourceOnlyV4CashoutTicketPool {
+  private readonly ledger: V4SponsorLedger;
+  private readonly worker: TicketWorker;
+  private readonly entries = new Map<string, Entry>();
+  private readonly generations = new Map<string, number>();
+  private readonly auth = new SourceOnlyV4CashoutClickAuth();
+  private inflightQuotes = 0;
+  private readonly inflightClicks = new Set<string>();
+  private readonly pins: V4SponsorPlacementPins;
+  private readonly review: V4CashoutReview;
+
+  constructor(ledger: V4SponsorLedger, worker: TicketWorker,
+    pins: V4SponsorPlacementPins, review: V4CashoutReview) {
+    if (!ledger.journalPath ||
+        ledger.identity.programId !== pins.programId.toBase58() ||
+        ledger.identity.genesisHash !== pins.genesisHash ||
+        ledger.identity.programDataSha256 !== pins.programDataSha256) {
+      throw new Error("V4 cashout pool differs from the persistent sponsor journal");
+    }
+    this.ledger = ledger;
+    this.worker = worker;
+    this.pins = Object.freeze({ ...pins,
+      programId: new PublicKey(pins.programId),
+      idlBytes: Uint8Array.from(pins.idlBytes) });
+    this.review = Object.freeze({ ...review });
+  }
+
+  private placement(key: string): PlacementRow {
+    if (typeof key !== "string" || key.length === 0 || key.length > 512) {
+      throw new Error("V4 cashout placement key is invalid");
+    }
+    const row = this.ledger.db.prepare(`SELECT owner,round,play_bet_address,status
+      FROM v4_sponsor_intents WHERE intent_key=?`).get(key) as
+      PlacementRow | undefined;
+    if (!row || row.status !== "finalized_success") {
+      throw new Error("V4 cashout requires a finalized sponsored placement");
+    }
+    const pending = this.ledger.db.prepare(`SELECT 1 FROM
+      v4_sponsor_cashout_intents WHERE placement_key=?
+      AND status IN ('reserved_unsigned','signed') LIMIT 1`).get(key);
+    if (pending) throw new Error("V4 cashout already has an unresolved attempt");
+    return row;
+  }
+
+  private prune(): void {
+    const now = performance.now();
+    for (const [key, entry] of this.entries) {
+      if (now >= entry.expiresAtMono) this.remove(key);
+    }
+  }
+
+  private remove(key: string): void {
+    this.entries.delete(key);
+    this.auth.revoke(key);
+    this.generations.delete(key);
+  }
+
+  async offer(placementKey: string, roundId: bigint,
+    delegateSignedTransaction: Uint8Array): Promise<V4PreparedCashout> {
+    this.prune();
+    if (this.ledger.haltReason() !== null ||
+        this.inflightClicks.has(placementKey) ||
+        this.inflightQuotes >= MAX_INFLIGHT_QUOTES ||
+        (this.entries.size >= MAX_ENTRIES && !this.entries.has(placementKey))) {
+      throw new Error("V4 cashout ticket preparation is unavailable");
+    }
+    const row = this.placement(placementKey);
+    if (typeof roundId !== "bigint" || roundId < 1n ||
+        roundId > 0xffff_ffff_ffff_ffffn) {
+      throw new Error("V4 cashout round id is invalid");
+    }
+    const id = Buffer.alloc(8); id.writeBigUInt64LE(roundId);
+    const [round] = PublicKey.findProgramAddressSync([Buffer.from("round"), id],
+      this.pins.programId);
+    if (round.toBase58() !== row.round) {
+      throw new Error("V4 cashout round differs from the sponsored placement");
+    }
+    let delegate: PublicKey;
+    try {
+      const signed = Transaction.from(Buffer.from(delegateSignedTransaction));
+      delegate = signed.signatures[1]!.publicKey;
+    } catch { throw new Error("V4 cashout delegate-signed transaction is malformed"); }
+    const expected = { sponsor: new PublicKey(this.ledger.identity.sponsor),
+      owner: new PublicKey(row.owner), delegate, roundId };
+    const generation = (this.generations.get(placementKey) ?? 0) + 1;
+    this.generations.set(placementKey, generation);
+    this.inflightQuotes++;
+    try {
+      const ticket = await this.worker.prepareCashoutTicket(
+        delegateSignedTransaction, this.pins, expected, this.review);
+      const identity = ticket.identity;
+      if (this.ledger.haltReason() !== null) {
+        throw new Error("V4 cashout sponsor journal halted during ticket preparation");
+      }
+      if (this.generations.get(placementKey) !== generation) {
+        throw new Error("V4 cashout ticket was superseded by a newer refresh");
+      }
+      const current = this.placement(placementKey);
+      if (current.owner !== row.owner || current.round !== row.round ||
+          current.play_bet_address !== row.play_bet_address ||
+          identity.owner !== row.owner || identity.round !== row.round ||
+          identity.playBet !== row.play_bet_address ||
+          identity.delegate !== delegate.toBase58()) {
+        throw new Error("V4 cashout ticket differs from the sponsored placement");
+      }
+      if (this.entries.size >= MAX_ENTRIES && !this.entries.has(placementKey)) {
+        throw new Error("V4 cashout ticket capacity reached");
+      }
+      const scope = Object.freeze({ placementKey, ...identity });
+      const challenge = this.auth.issue(scope);
+      this.entries.set(placementKey, { ticket, scope,
+        expiresAtMono: performance.now() + ENTRY_TTL_MS });
+      return Object.freeze({ ...challenge, ...identity });
+    } finally {
+      this.inflightQuotes--;
+      if (this.generations.get(placementKey) === generation &&
+          !this.entries.has(placementKey)) this.generations.delete(placementKey);
+    }
+  }
+
+  async click(placementKey: string, nonce: string,
+    delegateSignatureBase64url: string) {
+    this.prune();
+    const entry = this.entries.get(placementKey);
+    if (!entry || performance.now() >= entry.expiresAtMono) {
+      throw new Error("V4 cashout ticket is unavailable or expired");
+    }
+    if (this.ledger.haltReason() !== null) {
+      throw new Error("V4 cashout sponsor journal is halted");
+    }
+    this.placement(placementKey);
+    this.auth.consume(nonce, delegateSignatureBase64url, entry.scope);
+    this.remove(placementKey);
+    this.inflightClicks.add(placementKey);
+    try { return await this.worker.cashout(placementKey, entry.ticket); }
+    finally { this.inflightClicks.delete(placementKey); }
+  }
+
+  discard(placementKey: string): void { this.remove(placementKey); }
+}

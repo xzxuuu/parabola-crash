@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createPrivateKey, sign } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +20,8 @@ import { V4SponsorLedger } from "../src/referral-v4-sponsor-ledger.ts";
 import { V4SponsorWorkerLock } from "../src/referral-v4-sponsor-worker-lock.ts";
 import { V4SponsorSerialWorker }
   from "../src/referral-v4-sponsor-serial-worker.ts";
+import { SourceOnlyV4CashoutTicketPool }
+  from "../src/referral-v4-cashout-ticket-pool.ts";
 import { signClaimedV4CashoutWithLocalKey }
   from "../src/referral-v4-sponsor-local-signer.ts";
 import { sendFreshlySignedV4Cashout }
@@ -170,7 +172,7 @@ function fixture() {
         parentSlot: 539, blockHeight: 790 }; },
     } as unknown as Connection;
   }
-  return { raw, pins, expected, review, state, sponsor, owner, infos,
+  return { raw, pins, expected, review, state, sponsor, delegate, owner, infos,
     round: round[0], bet: bet[0], rpcs: [rpc("primary.example", false),
     rpc("audit.example", true)] as const };
 }
@@ -311,6 +313,68 @@ test("certified ticket reserves one fee and local signer durably saves both sign
       mutable[0] ^= 1;
       assert.equal((await background).identity.playBet,
         quote.inspected.playBet);
+      let clicks = 0;
+      const pool = new SourceOnlyV4CashoutTicketPool(ledger, {
+        prepareCashoutTicket: serial.prepareCashoutTicket.bind(serial),
+        async cashout(key, preparedTicket) {
+          clicks++;
+          assert.equal(key, placed.key);
+          assert.equal(preparedTicket.identity.playBet,
+            quote.inspected.playBet);
+          return { kind: "submitted", cashoutKey: key,
+            signature: "test-only" } as const;
+        },
+      }, f.pins, f.review);
+      await assert.rejects(pool.offer("not-a-placement", 12n, f.raw),
+        /finalized sponsored placement/);
+      const oldClick = await pool.offer(placed.key, 12n, f.raw);
+      const readyClick = await pool.offer(placed.key, 12n, f.raw);
+      const delegateKey = createPrivateKey({ key: Buffer.concat([
+        Buffer.from("302e020100300506032b657004220420", "hex"),
+        Buffer.from(f.delegate.secretKey.subarray(0, 32)),
+      ]), format: "der", type: "pkcs8" });
+      const clickSignature = (message: string) => sign(null,
+        Buffer.from(message, "utf8"), delegateKey).toString("base64url");
+      await assert.rejects(pool.click(placed.key, oldClick.nonce,
+        clickSignature(oldClick.message)), /stale or mismatched/);
+      await assert.rejects(pool.click(placed.key, readyClick.nonce,
+        "A".repeat(86)), /signature.*invalid/);
+      assert.equal((await pool.click(placed.key, readyClick.nonce,
+        clickSignature(readyClick.message))).kind, "submitted");
+      assert.equal(clicks, 1);
+      await assert.rejects(pool.click(placed.key, readyClick.nonce,
+        clickSignature(readyClick.message)), /unavailable or expired/);
+      let releaseOld!: (ticket: SourceOnlyV4CashoutTicket) => void;
+      const oldQuote = new Promise<SourceOnlyV4CashoutTicket>((resolve) => {
+        releaseOld = resolve;
+      });
+      let releaseClick!: () => void;
+      const clickGate = new Promise<void>((resolve) => {
+        releaseClick = resolve;
+      });
+      let refreshes = 0;
+      const racingPool = new SourceOnlyV4CashoutTicketPool(ledger, {
+        async prepareCashoutTicket() {
+          return ++refreshes === 1 ? oldQuote
+            : new SourceOnlyV4CashoutTicket(quote, f.raw);
+        },
+        async cashout(key) {
+          await clickGate;
+          return { kind: "submitted", cashoutKey: key,
+            signature: "test-only" } as const;
+        },
+      }, f.pins, f.review);
+      const older = racingPool.offer(placed.key, 12n, f.raw);
+      const newer = await racingPool.offer(placed.key, 12n, f.raw);
+      releaseOld(new SourceOnlyV4CashoutTicket(quote, f.raw));
+      await assert.rejects(older, /superseded/);
+      assert.equal(newer.playBet, f.bet.toBase58());
+      const pendingClick = racingPool.click(placed.key, newer.nonce,
+        clickSignature(newer.message));
+      await assert.rejects(racingPool.offer(placed.key, 12n, f.raw),
+        /preparation is unavailable/);
+      releaseClick();
+      assert.equal((await pendingClick).kind, "submitted");
       const balanceRpc = (host: string, lamports = 1_900_000,
         wrongCode = false, slot = 553) => ({
         rpcEndpoint: `https://${host}/private-key`,
@@ -346,6 +410,8 @@ test("certified ticket reserves one fee and local signer durably saves both sign
       const bytes = signClaimedV4CashoutWithLocalKey(ledger, worker!,
         prepared, keyPath, { nowMs: 1_000_003,
           observedBlockHeight: 802n });
+      await assert.rejects(pool.offer(placed.key, 12n, f.raw),
+        /unresolved attempt/);
       const key = prepared.admission.key;
       const sends: Buffer[] = [];
       const transport = { async sendRawTransaction(raw: Uint8Array,

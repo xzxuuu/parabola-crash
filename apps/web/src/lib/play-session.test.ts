@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { BN, BorshAccountsCoder, type Idl } from "@coral-xyz/anchor";
@@ -140,6 +140,44 @@ test("sponsored cashout signs the same scoped session without a wallet popup", a
     { ...cashoutAction(), betMaxCashoutBps: 10_103 })), /past this bet/);
   await assert.rejects(client.prepareSponsoredTransaction(request(client, cashoutTransaction(client), cashoutAction(),
     { observedSlot: 100n })), /window is closed/);
+  client.dispose();
+});
+
+test("V4 click proof signs only the exact prepared bet and ticket", () => {
+  const client = session();
+  client.activate(grant(client), 110n);
+  const playBet = Keypair.generate().publicKey;
+  const placementKey = JSON.stringify(["placement", 1]);
+  const signedTransactionSha256 = "ab".repeat(32);
+  const nonce = randomBytes(32).toString("base64url");
+  const expiresAtMs = Date.now() + 20_000;
+  const expected = { placementKey, round, playBet,
+    signedTransactionSha256 };
+  const message = JSON.stringify(["Parabola V4 cashout click", 1,
+    genesisHash, programId.toBase58(), placementKey,
+    round.toBase58(), playBet.toBase58(), owner.toBase58(),
+    client.delegate.toBase58(), signedTransactionSha256,
+    nonce, expiresAtMs]);
+  const challenge = { nonce, message, expiresAtMs, placementKey,
+    round: round.toBase58(), playBet: playBet.toBase58(),
+    owner: owner.toBase58(), delegate: client.delegate.toBase58(),
+    signedTransactionSha256 };
+  const proof = client.signV4CashoutClick(challenge, expected);
+  const key = createPublicKey({ key: Buffer.concat([
+    Buffer.from("302a300506032b6570032100", "hex"),
+    client.delegate.toBuffer(),
+  ]), format: "der", type: "spki" });
+  assert.ok(verify(null, Buffer.from(message, "utf8"), key,
+    Buffer.from(proof.delegateSignatureBase64url, "base64url")));
+  assert.throws(() => client.signV4CashoutClick(challenge,
+    { ...expected, signedTransactionSha256: "cd".repeat(32) }),
+  /differs from the verified position/);
+  assert.throws(() => client.signV4CashoutClick(
+    { ...challenge, expiresAtMs: Date.now() - 1 }, expected),
+  /invalid or expired/);
+  client.deactivate();
+  assert.throws(() => client.signV4CashoutClick(challenge, expected),
+    /Authorize and verify/);
   client.dispose();
 });
 

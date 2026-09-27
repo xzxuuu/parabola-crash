@@ -45,6 +45,19 @@ provider tail latency. They do not establish a V4 click-to-inclusion target.
    or uses a newer already prepared ticket; it never silently moves a click
    to a later round or a different wager.
 
+The source-only ticket pool now holds at most 4,096 prepared positions for
+20 seconds and limits concurrent quote work to 32. A refresh replaces the
+prior ticket challenge. At click time the browser's already authorized session
+delegate signs a domain-separated message that binds the Devnet genesis,
+program, finalized placement, round, PlayBet, owner, delegate, exact prepared
+transaction digest, random nonce, and expiry. The engine verifies that Ed25519
+signature, consumes the nonce and ticket once, then enters the sponsor worker.
+This local signature needs no Phantom prompt. A click by someone who merely
+knows the bet address cannot submit the cached cashout. A server restart
+invalidates the in-memory tickets and challenges; the browser must prepare a
+new ticket. The browser helper refuses a challenge that differs from its
+verified position or prepared transaction digest.
+
 The full quote and finalized floor can be refreshed in the background. The
 click path may accept a bounded fee-loss risk from a recently changed bet or
 revoked session because the on-chain program still enforces eligibility and
@@ -88,7 +101,7 @@ ticket later cannot revive an old snapshot.
 The source-only [cashout absence path](referral-v4-cashout-recovery.md) now
 retains the fee through a two-provider checked expiry scan and durably replays
 the proof before releasing it. There is still no scheduled ticket refresh
-service, live gateway, or UI cashout route. The source-only click path reads
+service, live HTTP gateway, or UI cashout route. The source-only click path reads
 full ProgramData from both RPCs in the same processed-bank batch as the
 sponsor balance. Its latency has not been measured against live V4 RPCs, so a
 tight flight window may still be missed. Independent review must assess the

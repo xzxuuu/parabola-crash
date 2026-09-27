@@ -81,9 +81,12 @@ export class SourceOnlyV4CashoutTicket {
     this.signedDigest = digest(this.delegateSignedBytes);
   }
 
-  get identity(): Readonly<{ round: string; playBet: string; owner: string }> {
+  get identity(): Readonly<{ round: string; playBet: string;
+      owner: string; delegate: string; signedTransactionSha256: string }> {
     return Object.freeze({ round: this.quote.inspected.round,
-      playBet: this.quote.inspected.playBet, owner: this.quote.inspected.owner });
+      playBet: this.quote.inspected.playBet, owner: this.quote.inspected.owner,
+      delegate: this.quote.inspected.delegate,
+      signedTransactionSha256: this.signedDigest });
   }
 
   /** Claim a prepared request once. If it cannot pass a fresh trusted slot and
