@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
+import { SourceOnlyV4PlacementIngress,
+  type V4PlacementRequest } from "../src/referral-v4-placement-ingress.ts";
+import { V4SponsorLedger, type V4SponsorLedgerLimits }
+  from "../src/referral-v4-sponsor-ledger.ts";
+import type { V4SponsorSerialWorker }
+  from "../src/referral-v4-sponsor-serial-worker.ts";
+
+const hash = (value: string | Uint8Array) =>
+  createHash("sha256").update(value).digest();
+const sponsor = Keypair.generate();
+const delegate = Keypair.generate();
+const owner = Keypair.generate().publicKey;
+const referrer = Keypair.generate().publicKey;
+const programId = new PublicKey(DEVNET_PROGRAM_ID);
+const campaignIdHash = hash("server campaign");
+const policyHash = hash("server policy");
+const seedCommitment = hash("sealed seed");
+const escrow = PublicKey.findProgramAddressSync([
+  Buffer.from("referral_escrow_v4"), campaignIdHash,
+], programId)[0].toBase58();
+const idlBytes = Buffer.from("candidate idl");
+const pins = { genesisHash: DEVNET_GENESIS_HASH, programId,
+  programDataSha256: hash("program data").toString("hex"),
+  idlSha256: hash(idlBytes).toString("hex"), idlBytes };
+const limits: V4SponsorLedgerLimits = {
+  rollingDayPermanentLamports: 100_000n,
+  outstandingPlayBetRentLamports: 100_000n,
+  minimumWalletReserveLamports: 100n,
+  uniqueOwnersPerEpoch: 10, uniqueOwnersPerReferrerEpoch: 10,
+  ownerActionsPerWindow: 10, referrerActionsPerWindow: 10,
+  globalActionsPerWindow: 10, actionWindowMs: 60_000,
+  campaigns: { [escrow]: { permanentLamports: 100_000n } },
+};
+const witness = { referrer, epochIndex: 3n, roundStartSlot: 100n,
+  roundEndSlot: 220n, seedCommitment };
+
+function fixture() {
+  const directory = mkdtempSync(join(tmpdir(), "v4-placement-ingress-"));
+  const ledger = new V4SponsorLedger(join(directory, "sponsor.sqlite"), {
+    genesisHash: DEVNET_GENESIS_HASH, programId: DEVNET_PROGRAM_ID,
+    programDataSha256: pins.programDataSha256,
+    sponsor: sponsor.publicKey.toBase58(),
+  }, limits);
+  const tx = new Transaction({ feePayer: sponsor.publicKey,
+    recentBlockhash: Keypair.generate().publicKey.toBase58() });
+  tx.add({ programId, data: Buffer.from([1]), keys: [
+    { pubkey: delegate.publicKey, isSigner: true, isWritable: false },
+    { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+  ] });
+  tx.partialSign(delegate);
+  const delegateSignedTransaction = tx.serialize({ requireAllSignatures: false,
+    verifySignatures: false });
+  const request: V4PlacementRequest = { owner: owner.toBase58(), roundId: "8",
+    stake: "10000000", maxCashoutBps: 20_000,
+    delegateSignedTransaction };
+  return { ledger, request, cleanup: () => {
+    ledger.close(); rmSync(directory, { recursive: true, force: true });
+  } };
+}
+
+test("placement ingress derives server-owned campaign and chain witness", async () => {
+  const { ledger, request, cleanup } = fixture();
+  try {
+    let calls = 0;
+    const worker = { async place(raw: Uint8Array, receivedPins: typeof pins,
+      expected: { owner: PublicKey; referrer: PublicKey; delegate: PublicKey;
+        sponsor: PublicKey; campaignIdHash: Uint8Array; epochIndex: bigint;
+        roundId: bigint; stake: bigint; maxCashoutBps: number },
+      review: { policyHash: Uint8Array; seedCommitment: Uint8Array;
+        roundStartSlot: bigint; roundEndSlot: bigint }) {
+      calls++;
+      assert.deepEqual(raw, request.delegateSignedTransaction);
+      assert.deepEqual(Buffer.from(receivedPins.idlBytes), idlBytes);
+      assert.equal(expected.owner.toBase58(), owner.toBase58());
+      assert.equal(expected.referrer.toBase58(), referrer.toBase58());
+      assert.equal(expected.delegate.toBase58(), delegate.publicKey.toBase58());
+      assert.equal(expected.sponsor.toBase58(), sponsor.publicKey.toBase58());
+      assert.deepEqual(Buffer.from(expected.campaignIdHash), campaignIdHash);
+      assert.equal(expected.epochIndex, 3n);
+      assert.equal(expected.roundId, 8n);
+      assert.equal(expected.stake, 10_000_000n);
+      assert.equal(expected.maxCashoutBps, 20_000);
+      assert.deepEqual(Buffer.from(review.policyHash), policyHash);
+      assert.deepEqual(Buffer.from(review.seedCommitment), seedCommitment);
+      assert.equal(review.roundStartSlot, 100n);
+      assert.equal(review.roundEndSlot, 220n);
+      return { kind: "submitted", intentKey: "test", signature: "test" };
+    } } as unknown as Pick<V4SponsorSerialWorker, "place">;
+    const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
+      campaignIdHash, policyHash, resolveWitness: async (key, roundId) => {
+        assert.equal(key.toBase58(), owner.toBase58());
+        assert.equal(roundId, 8n);
+        return witness;
+      } });
+    assert.equal((await ingress.submit(request)).kind, "submitted");
+    assert.equal(calls, 1);
+  } finally { cleanup(); }
+});
+
+test("placement ingress rejects malformed requests and witnesses before sponsorship", async () => {
+  const { ledger, request, cleanup } = fixture();
+  try {
+    let calls = 0;
+    const workerImpl = { async place() { calls++; throw new Error("unexpected sponsor call"); } };
+    const worker = workerImpl as unknown as Pick<V4SponsorSerialWorker, "place">;
+    const make = (resolved = witness) => new SourceOnlyV4PlacementIngress({
+      ledger, worker, pins, campaignIdHash, policyHash,
+      resolveWitness: async () => resolved,
+    });
+    const ingress = make();
+    const invalid: V4PlacementRequest[] = [
+      { ...request, owner: "wrong" },
+      { ...request, roundId: "0" },
+      { ...request, roundId: "08" },
+      { ...request, stake: "9999999" },
+      { ...request, maxCashoutBps: 10_102 },
+      { ...request, delegateSignedTransaction: Buffer.alloc(0) },
+      { ...request, delegateSignedTransaction: Buffer.alloc(1_233) },
+    ];
+    for (const item of invalid) await assert.rejects(ingress.submit(item));
+    await assert.rejects(make({ ...witness,
+      seedCommitment: Buffer.alloc(32) }).submit(request), /witness/);
+    await assert.rejects(make({ ...witness,
+      roundEndSlot: 100n }).submit(request), /witness/);
+    assert.equal(calls, 0);
+  } finally { cleanup(); }
+});
+
+test("placement ingress requires a matching persistent sponsor journal and IDL pin", () => {
+  const { ledger, cleanup } = fixture();
+  try {
+    const worker = { place() {} } as unknown as Pick<V4SponsorSerialWorker, "place">;
+    const base = { ledger, worker, pins, campaignIdHash, policyHash,
+      resolveWitness: async () => witness };
+    assert.throws(() => new SourceOnlyV4PlacementIngress({ ...base,
+      pins: { ...pins, idlSha256: "f".repeat(64) } }), /configuration/);
+    assert.throws(() => new SourceOnlyV4PlacementIngress({ ...base,
+      campaignIdHash: hash("unfunded campaign") }), /budget/);
+  } finally { cleanup(); }
+});
