@@ -4,8 +4,11 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { WebSocket } from "ws";
-import { EngineApi, type ApiState, type V4CashoutGateway } from "../src/api.ts";
+import { EngineApi, type ApiState, type V4CashoutGateway,
+  type V4PlacementGateway } from "../src/api.ts";
 import { BankrollRpcRateLimitedError } from "../src/bankroll.ts";
+import { V4PlacementInputError }
+  from "../src/referral-v4-placement-ingress.ts";
 import { EngineStore } from "../src/store.ts";
 
 test("HTTP and WebSocket publish confirmed round references and reject disallowed browser origins", async () => {
@@ -69,6 +72,14 @@ test("HTTP and WebSocket publish confirmed round references and reject disallowe
       version: 4, enabled: false,
       reason: "V4 cashout has not been enabled on this deployment",
     });
+    assert.deepEqual(await (await fetch(`http://127.0.0.1:${port}/api/play-v4/placement-capabilities`)).json(), {
+      version: 4, enabled: false,
+      reason: "V4 placement has not been enabled on this deployment",
+    });
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/play-v4/placement`, {
+      method: "POST", headers: { Origin: "http://localhost:3000",
+        "Content-Type": "application/json" }, body: "{}",
+    })).status, 503);
     assert.equal((await fetch(`http://127.0.0.1:${port}/api/play-v4/cashout-status?placementKey=test`)).status, 503);
     state.vault = async () => { throw new Error("RPC failure https://rpc.example/?api-key=PRIVATE_TOKEN"); };
     const failedVault = await fetch(`http://127.0.0.1:${port}/api/vault`);
@@ -126,12 +137,31 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
       },
       status() { return { kind: "none" }; },
     };
+  const placement: V4PlacementGateway = {
+    capabilities: () => v4.capabilities(),
+    async submit(input) {
+      calls.push(`place:${input.owner}:${input.roundId}:${input.stake}:` +
+        `${input.maxCashoutBps}:${Buffer.from(input.delegateSignedTransaction).toString()}`);
+      if (input.stake === "1") throw new V4PlacementInputError("invalid stake");
+      if (input.roundId === "13") throw new Error("private sponsor key path");
+      return { kind: "submitted", intentKey: "intent", signature: "signature" };
+    },
+    status() { return { kind: "none" }; },
+  };
   assert.throws(() => new EngineApi(store, state, ["http://localhost:3000"],
     null, null, null, { programId: "other-program", genesisHash: "devnet-genesis" },
     null, false, v4), /differs from the engine deployment/);
+  assert.throws(() => new EngineApi(store, state, ["http://localhost:3000"],
+    null, null, null, { programId: "program", genesisHash: "devnet-genesis" },
+    null, false, v4, { ...placement,
+      capabilities: () => ({ ...v4.capabilities(), sponsor: "other" }) }),
+  /placement and cashout gateways differ/);
+  assert.throws(() => new EngineApi(store, state, ["http://localhost:3000"],
+    null, null, null, { programId: "program", genesisHash: "devnet-genesis" },
+    null, false, null, placement), /placement and cashout gateways differ/);
   const api = new EngineApi(store, state, ["http://localhost:3000"],
     null, null, null, { programId: "program", genesisHash: "devnet-genesis" },
-    null, false, v4);
+    null, false, v4, placement);
   await api.listen("127.0.0.1", 0);
   const base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
   const ticket = { placementKey: "placed", roundId: "12",
@@ -146,6 +176,33 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
       { version: 4, enabled: true, programId: "program",
         genesisHash: "devnet-genesis", sponsor: "sponsor",
         programDataSha256: "ab".repeat(32), idlSha256: "cd".repeat(32) });
+    assert.deepEqual(await (await fetch(`${base}/api/play-v4/placement-capabilities`)).json(),
+      v4.capabilities());
+    const placementBody = { owner: "A".repeat(32), roundId: "12",
+      stake: "10000000", maxCashoutBps: 20_000,
+      transactionBase64: Buffer.from("delegate transaction").toString("base64") };
+    assert.equal((await post("/api/play-v4/placement", placementBody,
+      "https://evil.example")).status, 403);
+    assert.equal((await fetch(`${base}/api/play-v4/placement`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(placementBody),
+    })).status, 403);
+    assert.equal((await post("/api/play-v4/placement",
+      { ...placementBody, referrer: "user supplied" })).status, 400);
+    assert.equal((await post("/api/play-v4/placement",
+      { ...placementBody, transactionBase64: "not-base64" })).status, 400);
+    const placed = await post("/api/play-v4/placement", placementBody);
+    assert.equal(placed.status, 202);
+    assert.deepEqual(await placed.json(), { kind: "submitted",
+      intentKey: "intent", signature: "signature" });
+    assert.deepEqual(await (await fetch(`${base}/api/play-v4/placement-status?` +
+      `owner=${placementBody.owner}&roundId=12`)).json(), { kind: "none" });
+    const unresolved = await post("/api/play-v4/placement",
+      { ...placementBody, roundId: "13" });
+    assert.equal(unresolved.status, 409);
+    assert.equal(JSON.stringify(await unresolved.json()).includes("sponsor key"), false);
+    assert.equal((await post("/api/play-v4/placement",
+      { ...placementBody, stake: "1" })).status, 400);
     assert.equal((await post("/api/play-v4/cashout-ticket", ticket,
       "https://evil.example")).status, 403);
     assert.equal((await fetch(`${base}/api/play-v4/cashout-ticket`, {
@@ -161,7 +218,12 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
     const offered = await post("/api/play-v4/cashout-ticket", ticket);
     assert.equal(offered.status, 200);
     assert.equal((await offered.json()).playBet, "bet");
-    assert.deepEqual(calls, ["offer:placed:12:signed-by-delegate"]);
+    assert.deepEqual(calls, [
+      `place:${placementBody.owner}:12:10000000:20000:delegate transaction`,
+      `place:${placementBody.owner}:13:10000000:20000:delegate transaction`,
+      `place:${placementBody.owner}:12:1:20000:delegate transaction`,
+      "offer:placed:12:signed-by-delegate",
+    ]);
     const failed = await post("/api/play-v4/cashout-ticket",
       { ...ticket, placementKey: "fail" });
     assert.equal(failed.status, 503);

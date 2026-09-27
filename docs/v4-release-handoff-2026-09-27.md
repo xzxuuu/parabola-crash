@@ -347,7 +347,11 @@ and LiteSVM contract evidence and exact candidate hashes are in
    The source-only browser controller refreshes tickets. A source-only
    placement ingress now fixes campaign, policy, sponsor, and referral witness
    on the server before handing delegate-signed bytes to the dual-RPC worker.
-   The live game still needs a V4 HTTP placement route, click route, and a
+   A bounded, origin-scoped V4 HTTP placement route and read-only journal
+   status now exist behind an optional gateway. The normal V2 process supplies
+   neither V4 gateway. Journal status is a recovery hint; clients must verify
+   position and settlement on-chain. The live game still needs a source-only
+   browser placement controller, an integrated V4 engine configuration, and a
    real V4 latency drill.
    Build/review a final Devnet-key ELF and matching
    IDL; rerun the read-only upgrade budget and quiescence preflight against

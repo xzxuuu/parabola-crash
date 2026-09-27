@@ -100,8 +100,67 @@ test("placement ingress derives server-owned campaign and chain witness", async 
         assert.equal(roundId, 8n);
         return witness;
       } });
+    assert.deepEqual(ingress.capabilities(), {
+      version: 4, enabled: true, programId: DEVNET_PROGRAM_ID,
+      genesisHash: DEVNET_GENESIS_HASH,
+      sponsor: sponsor.publicKey.toBase58(),
+      programDataSha256: pins.programDataSha256,
+      idlSha256: pins.idlSha256,
+    });
+    assert.deepEqual(ingress.status(request.owner, request.roundId),
+      { kind: "none" });
     assert.equal((await ingress.submit(request)).kind, "submitted");
     assert.equal(calls, 1);
+  } finally { cleanup(); }
+});
+
+test("placement ingress reports in-flight submission and clears it after failure", async () => {
+  const { ledger, request, cleanup } = fixture();
+  try {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const worker = { async place() {
+      await pending;
+      throw new Error("RPC submission unknown");
+    } } as unknown as Pick<V4SponsorSerialWorker, "place">;
+    const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
+      campaignIdHash, policyHash, resolveWitness: async () => witness });
+    const send = ingress.submit(request);
+    assert.deepEqual(ingress.status(request.owner, request.roundId),
+      { kind: "processing" });
+    await assert.rejects(ingress.submit(request), /already processing/);
+    release();
+    await assert.rejects(send, /submission unknown/);
+    assert.deepEqual(ingress.status(request.owner, request.roundId),
+      { kind: "none" });
+  } finally { cleanup(); }
+});
+
+test("placement status uses the exact campaign and round journal key", () => {
+  const { ledger, request, cleanup } = fixture();
+  try {
+    const worker = { place() {} } as unknown as Pick<V4SponsorSerialWorker, "place">;
+    const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
+      campaignIdHash, policyHash, resolveWitness: async () => witness });
+    const roundBytes = Buffer.alloc(8);
+    roundBytes.writeBigUInt64LE(8n);
+    const round = PublicKey.findProgramAddressSync([
+      Buffer.from("round"), roundBytes,
+    ], programId)[0].toBase58();
+    const admitted = ledger.reserve({ campaign: escrow, round,
+      owner: owner.toBase58(), referrer: referrer.toBase58(), epochIndex: 3n,
+      playBetAddress: Keypair.generate().publicKey.toBase58(),
+      ownerVolumeAddress: Keypair.generate().publicKey.toBase58(),
+      message: Transaction.from(request.delegateSignedTransaction).serializeMessage(),
+      lastValidBlockHeight: 100n, firstOwnerInEpoch: false,
+      ownerRentLamports: 0n, playBetRentLamports: 200n,
+      maximumFeeLamports: 10n, observedSponsorBalanceLamports: 1_000_000n,
+      observedSlot: 50n, observedBlockHeight: 80n,
+    });
+    assert.deepEqual(ingress.status(request.owner, request.roundId), {
+      kind: "reserved_unsigned", intentKey: admitted.key, signature: null,
+    });
+    assert.deepEqual(ingress.status(request.owner, "9"), { kind: "none" });
   } finally { cleanup(); }
 });
 

@@ -9,6 +9,11 @@ import type { V4PreparedCashout, V4CashoutAttemptStatus,
   from "./referral-v4-cashout-ticket-pool.ts";
 import type { V4CashoutSendResult }
   from "./referral-v4-cashout-retry.ts";
+import { V4PlacementInputError, type V4PlacementAttemptStatus,
+  type V4PlacementRequest }
+  from "./referral-v4-placement-ingress.ts";
+import type { V4SponsorSendResult }
+  from "./referral-v4-sponsor-sender.ts";
 import type { EngineStore, RoundRecord } from "./store.ts";
 
 export interface VaultSnapshot {
@@ -81,6 +86,14 @@ export interface V4CashoutGateway {
   status(placementKey: string): V4CashoutAttemptStatus;
 }
 
+/** Supplied only with the matching V4 cashout gateway after coordinated
+ * deployment. The live V2 engine never constructs this interface. */
+export interface V4PlacementGateway {
+  capabilities(): V4CashoutCapabilities;
+  submit(request: V4PlacementRequest): Promise<V4SponsorSendResult>;
+  status(owner: string, roundId: string): V4PlacementAttemptStatus;
+}
+
 class V4CashoutHttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -136,6 +149,7 @@ export class EngineApi {
   private readonly referralCampaign: { service: ReferralCampaignService; id: string } | null;
   private readonly playRelay: PlayRelay | null;
   private readonly v4Cashout: V4CashoutGateway | null;
+  private readonly v4Placement: V4PlacementGateway | null;
   private readonly playIdentity: Pick<PlayRelayCapabilities, "programId" | "genesisHash">;
   private readonly referralBindingEnabled: boolean;
   private readonly http;
@@ -153,7 +167,8 @@ export class EngineApi {
     playIdentity: Pick<PlayRelayCapabilities, "programId" | "genesisHash"> = { programId: "", genesisHash: "" },
     referralCampaign: { service: ReferralCampaignService; id: string } | null = null,
     referralBindingEnabled = false,
-    v4Cashout: V4CashoutGateway | null = null) {
+    v4Cashout: V4CashoutGateway | null = null,
+    v4Placement: V4PlacementGateway | null = null) {
     if (v4Cashout) {
       const capability = v4Cashout.capabilities();
       if (capability.version !== 4 || capability.enabled !== true ||
@@ -163,6 +178,17 @@ export class EngineApi {
         throw new Error("V4 cashout gateway differs from the engine deployment");
       }
     }
+    if (v4Placement) {
+      const placement = v4Placement.capabilities();
+      const cashout = v4Cashout?.capabilities();
+      if (!cashout || ["programId", "genesisHash", "sponsor",
+        "programDataSha256", "idlSha256"].some((key) =>
+          placement[key as keyof V4CashoutCapabilities] !==
+            cashout[key as keyof V4CashoutCapabilities]) ||
+          placement.version !== 4 || placement.enabled !== true) {
+        throw new Error("V4 placement and cashout gateways differ");
+      }
+    }
     this.store = store;
     this.state = state;
     this.bankroll = bankroll;
@@ -170,6 +196,7 @@ export class EngineApi {
     this.referralCampaign = referralCampaign;
     this.playRelay = playRelay;
     this.v4Cashout = v4Cashout;
+    this.v4Placement = v4Placement;
     this.playIdentity = playIdentity;
     this.referralBindingEnabled = referralBindingEnabled && referrals !== null;
     this.origins = new Set(allowedOrigins);
@@ -427,14 +454,15 @@ export class EngineApi {
       }
     }
     if (this.v4Rate.size >= 10_000 && !this.v4Rate.has(key)) {
-      throw new V4CashoutHttpError(429, "V4 cashout rate limit exceeded");
+      throw new V4CashoutHttpError(429, "V4 request rate limit exceeded");
     }
-    const limit = action === "ticket" ? 12 : action === "click" ? 30 : 60;
+    const limit = action === "ticket" || action === "placement" ? 12 :
+      action === "click" ? 30 : 60;
     const entry = this.v4Rate.get(key);
     if (!entry || entry.resetAt <= now) {
       this.v4Rate.set(key, { resetAt: now + 60_000, count: 1 });
     } else if (++entry.count > limit) {
-      throw new V4CashoutHttpError(429, "V4 cashout rate limit exceeded");
+      throw new V4CashoutHttpError(429, "V4 request rate limit exceeded");
     }
   }
 
@@ -446,7 +474,7 @@ export class EngineApi {
     }
     const length = Number(request.headers["content-length"] ?? 0);
     if (!Number.isSafeInteger(length) || length < 0 || length > 3_072) {
-      throw new V4CashoutHttpError(413, "V4 cashout request is too large");
+      throw new V4CashoutHttpError(413, "V4 request is too large");
     }
     const chunks: Buffer[] = [];
     let bytes = 0;
@@ -454,22 +482,101 @@ export class EngineApi {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       bytes += buffer.length;
       if (bytes > 3_072) {
-        throw new V4CashoutHttpError(413, "V4 cashout request is too large");
+        throw new V4CashoutHttpError(413, "V4 request is too large");
       }
       chunks.push(buffer);
     }
     let body: unknown;
     try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
-    catch { throw new V4CashoutHttpError(400, "invalid V4 cashout JSON"); }
+    catch { throw new V4CashoutHttpError(400, "invalid V4 JSON"); }
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).sort().join(",") !== keys) {
-      throw new V4CashoutHttpError(400, "invalid V4 cashout request fields");
+      throw new V4CashoutHttpError(400, "invalid V4 request fields");
     }
     return body as Record<string, unknown>;
   }
 
   private async handleV4Cashout(request: IncomingMessage,
     response: ServerResponse, url: URL): Promise<void> {
+    if (request.method === "GET" && url.pathname === "/api/play-v4/placement-capabilities") {
+      json(response, 200, this.v4Placement
+        ? this.v4Placement.capabilities()
+        : { version: 4, enabled: false,
+          reason: "V4 placement has not been enabled on this deployment" });
+      return;
+    }
+    if (url.pathname === "/api/play-v4/placement-status" &&
+        request.method === "GET") {
+      if (!this.v4Placement) {
+        throw new V4CashoutHttpError(503, "V4 placement is disabled");
+      }
+      this.checkV4Rate(request, "placement-status");
+      const owner = url.searchParams.get("owner");
+      const roundId = url.searchParams.get("roundId");
+      if (!owner || !roundId || url.searchParams.size !== 2 ||
+          owner.length > 44 || !/^[1-9][0-9]{0,19}$/.test(roundId) ||
+          BigInt(roundId) > 0xffff_ffff_ffff_ffffn) {
+        throw new V4CashoutHttpError(400, "invalid V4 placement status query");
+      }
+      try { json(response, 200, this.v4Placement.status(owner, roundId)); }
+      catch (error) {
+        json(response, error instanceof V4PlacementInputError ? 400 : 503,
+          { error: error instanceof V4PlacementInputError
+            ? "invalid V4 placement status query" : "V4 placement status unavailable" });
+      }
+      return;
+    }
+    if (url.pathname === "/api/play-v4/placement" &&
+        request.method === "POST" && url.searchParams.size === 0) {
+      if (!this.v4Placement) {
+        throw new V4CashoutHttpError(503, "V4 placement is disabled");
+      }
+      if (!request.headers.origin || !this.origins.has(request.headers.origin)) {
+        throw new V4CashoutHttpError(403, "V4 placement requires an allowed browser origin");
+      }
+      this.checkV4Rate(request, "placement");
+      const body = await this.readV4Body(request,
+        "maxCashoutBps,owner,roundId,stake,transactionBase64");
+      const { owner, roundId, stake, maxCashoutBps,
+        transactionBase64 } = body;
+      if (typeof owner !== "string" || owner.length < 32 || owner.length > 44 ||
+          typeof roundId !== "string" ||
+          !/^[1-9][0-9]{0,19}$/.test(roundId) ||
+          BigInt(roundId) > 0xffff_ffff_ffff_ffffn ||
+          typeof stake !== "string" || !/^[1-9][0-9]{0,10}$/.test(stake) ||
+          !Number.isSafeInteger(maxCashoutBps) ||
+          (maxCashoutBps as number) < 10_103 ||
+          (maxCashoutBps as number) > 1_000_000 ||
+          typeof transactionBase64 !== "string" ||
+          transactionBase64.length === 0 ||
+          transactionBase64.length > 1_644 ||
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(transactionBase64)) {
+        throw new V4CashoutHttpError(400, "invalid V4 placement input");
+      }
+      const bytes = Buffer.from(transactionBase64, "base64");
+      if (bytes.length === 0 || bytes.length > 1_232 ||
+          bytes.toString("base64") !== transactionBase64) {
+        throw new V4CashoutHttpError(400, "invalid V4 placement transaction encoding");
+      }
+      try {
+        json(response, 202, await this.v4Placement.submit({ owner, roundId,
+          stake, maxCashoutBps: maxCashoutBps as number,
+          delegateSignedTransaction: bytes }));
+      } catch (error) {
+        if (error instanceof V4PlacementInputError) {
+          json(response, 400, { error: error.message });
+          return;
+        }
+        let attempt: V4PlacementAttemptStatus | null = null;
+        try { attempt = this.v4Placement.status(owner, roundId); }
+        catch { /* journal status may be unavailable during recovery */ }
+        json(response, 409, {
+          error: "V4 placement unresolved; check on-chain position before retrying",
+          attempt,
+        });
+      }
+      return;
+    }
     if (request.method === "GET" && url.pathname === "/api/play-v4/capabilities") {
       json(response, 200, this.v4Cashout
         ? this.v4Cashout.capabilities()

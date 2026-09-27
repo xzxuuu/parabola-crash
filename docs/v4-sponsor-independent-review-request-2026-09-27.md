@@ -35,8 +35,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/src/referral-v4-close-proof.ts` | `62275334946679d3a5c5af21b1526bf2dfe4bb79baae39021a7f3137d1aba945` |
 | `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
 | `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |
-| `apps/engine/src/referral-v4-placement-ingress.ts` | `7de32755c27b1cba9b6e731b3af98c1c34f9f909d0b3196f846b71b614ac9169` |
-| `apps/engine/test/referral-v4-placement-ingress.test.ts` | `b1c6449a9b3870ec2fa7ee1666bc4bcf0e9421d0c251db2ca2d024445e7da0a1` |
+| `apps/engine/src/referral-v4-placement-ingress.ts` | `293510606dec4d88bee1158ae9f68d10a5f2b61b1b6cf9d3bcb084a5823441c5` |
+| `apps/engine/test/referral-v4-placement-ingress.test.ts` | `6474dde6510d1c6e95db6133e4de5bc9b681ce317c703e32a7a8723451100724` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
 | `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |
@@ -48,8 +48,8 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
 | `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `fa4512f7d6b21a0ecd780c9985a0742ec19c55417a995bea0be1638c2052a5e7` |
 | `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
-| `apps/engine/src/api.ts` | `40f361843d96ffc06e2c07a1bd54c03a84843f24da3eb15f2e91c16623d4bbb2` |
-| `apps/engine/test/api.test.ts` | `2382b96723523debc938bbdac3e90c4b4861f6a3dc4e8541b8b0dcd2df953882` |
+| `apps/engine/src/api.ts` | `f00f0b21bf28785c7004ff1e17801f7e69688c0f9fed649dd7d8298ef26f4e4a` |
+| `apps/engine/test/api.test.ts` | `8d514731ce94ad7ab3cb2f90d5100dbd9c9eba96a007c41b382f6a9e711e4e2d` |
 | `apps/engine/src/controller.ts` | `1567c2da669145de406a4cabe2ea6cb9990af92acb5ed54df8c4640a5b27b4c5` |
 | `apps/engine/test/controller.test.ts` | `5ca6ae9c643f10e7b5c6a4dcaee4c4f41ae74c2741749a8ab9bb3a6085c76c81` |
 | `apps/engine/src/mixed-v4-settlement.ts` | `b58e47344f463498d167b667695ec6209b6913c709c04cf020375a0285b1cc7b` |
@@ -171,10 +171,18 @@ substitution. The bundle deliberately excludes the Devnet program keypair.
    Review the new ticket pool and delegate click signature: can a different
    browser trigger a pre-signed cashout, can an older refreshed challenge be
    replayed, or can an HTTP adapter choose a different placement or digest?
+9. For the source-only V4 placement HTTP route, confirm that it cannot accept
+   browser-selected sponsor, referrer, campaign, policy, or epoch; that its
+   identity matches the cashout gateway and deployed code; and that malformed
+   delegate-signed bytes are rejected before sponsor work. Check that an
+   ambiguous send remains journaled, that the read-only placement status does
+   not represent a chain receipt, and that the optional gateway is absent
+   from the live V2 entry point.
 
 ## Local evidence and remaining gates
 
-The engine suite passed 319/319 after checked cashout absence recovery, the
+The engine suite passed 328/328 after the source-only V4 placement HTTP
+boundary and checked cashout absence recovery, the
 mixed-settlement finalized-failure halt and acknowledgment test, and startup
 replay of all three absence transcripts, including the three optional V4
 controller boundary tests. Startup rejects missing or
