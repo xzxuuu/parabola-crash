@@ -449,7 +449,8 @@ and LiteSVM contract evidence and exact candidate hashes are in
    The [source-only cutover assembly](../apps/engine/src/v4-cutover-runtime.ts)
    now joins that sponsor runtime to the checked mixed settlement planner and
    durable operator sender. It requires a held operator lease, distinct
-   operator and sponsor signers, the same ProgramData and IDL identity on
+   operator and sponsor signers, two matching finalized Vault accounts whose
+   on-chain operator is the supplied key, the same ProgramData and IDL identity on
    settlement and both sponsor gateways, and drains the sponsor worker if
    assembly fails. Its focused tests cover assembly, signer mismatch, and
    lease loss. A second source-only function constructs an inert controller
@@ -459,7 +460,8 @@ and LiteSVM contract evidence and exact candidate hashes are in
    archival retention refresh blocks new admission.
    Its idempotent shutdown stops the controller, closes HTTP while accepted
    sponsor work can finish, waits for controller idle, then drains the sponsor
-   journal and releases its worker lock. It does not start an HTTP server or
+   journal and releases its worker lock. The caller must then release the
+   operator lease and close the engine store. It does not start an HTTP server or
    attach to the live process by itself.
    The live V2 entry point does not instantiate this runtime or expose V4
    paid routes; independent review and a deployed Devnet drill remain.

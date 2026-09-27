@@ -20,12 +20,14 @@ const elf = readFileSync(new URL("crash_bankroll.so", bundle));
 const loader = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const programId = new PublicKey(DEVNET_PROGRAM_ID);
 const dataAddress = PublicKey.findProgramAddressSync([programId.toBuffer()], loader)[0];
+const [vaultAddress, vaultBump] = PublicKey.findProgramAddressSync([
+  Buffer.from("vault")], programId);
 const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 const headerHash = Keypair.generate().publicKey.toBase58();
 const previousHeaderHash = Keypair.generate().publicKey.toBase58();
 
 function rpc(endpoint: string, program: AccountInfo<Buffer>,
-  data: AccountInfo<Buffer>): Connection {
+  data: AccountInfo<Buffer>, vault: AccountInfo<Buffer>): Connection {
   return {
     rpcEndpoint: endpoint,
     async getGenesisHash() { return DEVNET_GENESIS_HASH; },
@@ -33,6 +35,7 @@ function rpc(endpoint: string, program: AccountInfo<Buffer>,
       assert.equal(commitment, "finalized");
       if (address.equals(programId)) return program;
       if (address.equals(dataAddress)) return data;
+      if (address.equals(vaultAddress)) return vault;
       return null;
     },
     async getSlot(commitment?: string) {
@@ -51,6 +54,7 @@ function rpc(endpoint: string, program: AccountInfo<Buffer>,
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "v4-runtime-"));
   const sponsor = Keypair.generate();
+  const operator = Keypair.generate();
   const keyPath = join(directory, "sponsor.json");
   writeFileSync(keyPath, JSON.stringify(Array.from(sponsor.secretKey)),
     { mode: 0o600 });
@@ -65,8 +69,14 @@ function fixture() {
     ({ data: bytes, owner: loader, executable, lamports: 1, rentEpoch: 0 });
   const program = account(programBytes, true);
   const data = account(dataBytes, false);
-  const primary = rpc("https://one.example/rpc", program, data);
-  const audit = rpc("https://two.example/rpc", program, data);
+  const vaultBytes = Buffer.alloc(198);
+  createHash("sha256").update("account:Vault").digest().copy(vaultBytes, 0, 0, 8);
+  operator.publicKey.toBuffer().copy(vaultBytes, 40);
+  vaultBytes[197] = vaultBump;
+  const vault: AccountInfo<Buffer> = { data: vaultBytes, owner: programId,
+    executable: false, lamports: 1, rentEpoch: 0 };
+  const primary = rpc("https://one.example/rpc", program, data, vault);
+  const audit = rpc("https://two.example/rpc", program, data, vault);
   const campaignIdHash = createHash("sha256").update("campaign").digest();
   const policyHash = createHash("sha256").update("policy").digest();
   const escrow = PublicKey.findProgramAddressSync([
@@ -86,7 +96,7 @@ function fixture() {
       campaigns: { [escrow]: { permanentLamports: 100_000n } } },
     campaignIdHash, policyHash,
     cashoutReview: { minimumSponsorReserveLamports: 100n } };
-  return { directory, input, keyPath, data };
+  return { directory, input, keyPath, data, vault, operator };
 }
 
 test("source-only V4 runtime assembles one journal and matched gateways after deployment review", async () => {
@@ -245,7 +255,7 @@ test("source-only V4 runtime pauses and resumes new admission as retention chang
 test("V4 cutover assembles matched settlement and sponsor under one operator lease", async () => {
   const f = fixture();
   const store = new EngineStore(":memory:", randomBytes(32));
-  const operator = Keypair.generate();
+  const operator = f.operator;
   try {
     const runtime = await createSourceOnlyV4CutoverRuntime({
       ...f.input, store, operator,
@@ -309,7 +319,7 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
 test("V4 cutover rejects signer mismatch before creating a sponsor journal", async () => {
   const f = fixture();
   const store = new EngineStore(":memory:", randomBytes(32));
-  const operator = Keypair.generate();
+  const operator = f.operator;
   try {
     await assert.rejects(createSourceOnlyV4CutoverRuntime({
       ...f.input, store, operator,
@@ -323,10 +333,55 @@ test("V4 cutover rejects signer mismatch before creating a sponsor journal", asy
   }
 });
 
+test("V4 cutover rejects an operator absent from the finalized Vault before journaling", async () => {
+  const f = fixture();
+  const store = new EngineStore(":memory:", randomBytes(32));
+  const wrongOperator = Keypair.generate();
+  try {
+    await assert.rejects(createSourceOnlyV4CutoverRuntime({
+      ...f.input, store, operator: wrongOperator,
+      expectedOperatorAddress: wrongOperator.publicKey.toBase58(),
+      assertLease: () => true,
+    }), /finalized Vault or operator differs/);
+    assert.equal(existsSync(f.input.journalPath), false);
+  } finally {
+    store.close();
+    rmSync(f.directory, { recursive: true, force: true });
+  }
+});
+
+test("V4 cutover rejects finalized Vault disagreement between providers", async () => {
+  const f = fixture();
+  const store = new EngineStore(":memory:", randomBytes(32));
+  const audit = f.input.providers[1] as unknown as {
+    getAccountInfo: (address: PublicKey, commitment: string) =>
+      Promise<AccountInfo<Buffer> | null>;
+  };
+  const original = audit.getAccountInfo.bind(audit);
+  audit.getAccountInfo = async (address, commitment) => {
+    const account = await original(address, commitment);
+    if (!address.equals(vaultAddress) || !account) return account;
+    const changed = Buffer.from(account.data);
+    changed[184] ^= 1;
+    return { ...account, data: changed };
+  };
+  try {
+    await assert.rejects(createSourceOnlyV4CutoverRuntime({
+      ...f.input, store, operator: f.operator,
+      expectedOperatorAddress: f.operator.publicKey.toBase58(),
+      assertLease: () => true,
+    }), /finalized Vault or operator differs/);
+    assert.equal(existsSync(f.input.journalPath), false);
+  } finally {
+    store.close();
+    rmSync(f.directory, { recursive: true, force: true });
+  }
+});
+
 test("V4 cutover drains and releases sponsor worker if operator lease is lost", async () => {
   const f = fixture();
   const store = new EngineStore(":memory:", randomBytes(32));
-  const operator = Keypair.generate();
+  const operator = f.operator;
   let leaseHeld = true;
   let reads = 0;
   (f.input.archivalProviders[1] as unknown as {

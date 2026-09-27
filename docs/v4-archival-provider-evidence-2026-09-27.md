@@ -32,6 +32,14 @@ These are point-in-time observations. They do not prove that the providers use
 independent archival backends, retain every intermediate block, or will keep
 this lookback available after a prolonged outage.
 
+A new provider-only read at finalized slot **504933827** on 28 September
+reported first available blocks **116113408** and **503645613**. The two
+providers agreed on full parsed-block digests at slots **504933827** and
+**504932803**, with finalized head skew of four slots, and still reported
+the exact live V2 ProgramData. The shallower provider's boundary continues
+to advance. This sample adds current compatibility evidence, not a continuous
+coverage or future-retention guarantee.
+
 ## Evidence required to clear this gate
 
 Ask each provider to confirm, in writing, for its **specific configured Devnet

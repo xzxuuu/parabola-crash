@@ -16,6 +16,24 @@ import type { V4SponsorLedgerLimits }
   from "./referral-v4-sponsor-ledger.ts";
 import type { EngineStore } from "./store.ts";
 
+async function assertV4OperatorVaultPair(providers: readonly [Connection, Connection],
+  programId: PublicKey, operator: PublicKey): Promise<void> {
+  const [vault, bump] = PublicKey.findProgramAddressSync([Buffer.from("vault")], programId);
+  let accounts: Awaited<ReturnType<Connection["getAccountInfo"]>>[];
+  try { accounts = await Promise.all(providers.map((rpc) =>
+    rpc.getAccountInfo(vault, "finalized"))); }
+  catch { throw new Error("V4 cutover finalized Vault evidence is unavailable"); }
+  const discriminator = createHash("sha256").update("account:Vault").digest().subarray(0, 8);
+  if (accounts.some((account) => !account || account.executable ||
+      !account.owner.equals(programId) || account.data.length !== 198 ||
+      !account.data.subarray(0, 8).equals(discriminator) ||
+      !account.data.subarray(40, 72).equals(operator.toBuffer()) ||
+      account.data[197] !== bump) ||
+      !accounts[0]!.data.equals(accounts[1]!.data)) {
+    throw new Error("V4 cutover finalized Vault or operator differs between providers");
+  }
+}
+
 /** Source-only operator/sponsor assembly. The live V2 entry point never imports
  * this module. A release entry point must still attach the returned components
  * to one controller/API and close the API before calling shutdown. */
@@ -64,6 +82,7 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
       network: "devnet", programDataSha256, idlSha256,
       candidateIdlBytes: idlBytes,
     });
+  await assertV4OperatorVaultPair(providers, programId, operator.publicKey);
   if (!assertLease()) throw new Error("V4 cutover operator lease was lost");
   const sponsor = await createSourceOnlyV4SponsorRuntime({
     providers, archivalProviders, programDataSha256, idlBytes,
@@ -105,8 +124,9 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
 type V4CutoverRuntime = Awaited<ReturnType<typeof createSourceOnlyV4CutoverRuntime>>;
 
 /** Builds an inert controller and HTTP API for a reviewed cutover. The caller
- * must explicitly start both, close the API, wait for controller idle, and
- * then drain the runtime. The live V2 main.ts never calls this function. */
+ * explicitly starts both, then calls the returned shutdown before releasing
+ * the operator lease and closing EngineStore. The live V2 main.ts never calls
+ * this function. */
 export function attachSourceOnlyV4ControllerApi(input: {
   runtime: V4CutoverRuntime;
   store: EngineStore;
