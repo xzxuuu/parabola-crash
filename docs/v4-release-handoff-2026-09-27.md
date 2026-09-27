@@ -113,6 +113,16 @@ service, checked absence recovery, live route, or V4 latency drill yet.
   Balance test (1/1, 138 seconds) and direct V4 referral test (1/1, 24 seconds)
   passed with eight ticks per local slot. These are localnet contract checks,
   not a deployed Devnet V4 smoke test.
+- The extended V4 Play localnet run placed five unsettled bets spanning legacy
+  wallet, legacy Play Balance, direct V4 referral, and V4 referral Play Balance.
+  The source-only mixed planner matched the on-chain Round count and its
+  four-instruction batch limit. After one V4 Play settlement, its next four
+  prepared instructions were submitted together and settled all four remaining
+  generations in one transaction; Round.outstanding_bets became zero. The
+  same test prepared the checked V4 Play refund from a cancelled round before
+  executing it. This proves the planner's account and instruction ABI against
+  the localnet candidate, but not the durable operator sender or a Devnet V4
+  deployment. The extended test passed 1/1 in 126 seconds.
 - `npm run test:engine`: 315/315 passed after checked cashout absence recovery
   and mandatory startup replay of placement, close, and cashout absence proofs.
   Startup also rejects orphaned transcript tables.

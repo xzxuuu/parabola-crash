@@ -4,8 +4,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import * as anchor from '@coral-xyz/anchor';
-import { Keypair, LAMPORTS_PER_SOL, PublicKey, SYSVAR_SLOT_HASHES_PUBKEY,
-  SystemProgram, Transaction } from '@solana/web3.js';
+import { ComputeBudgetProgram, Keypair, LAMPORTS_PER_SOL, PublicKey,
+  SYSVAR_SLOT_HASHES_PUBKEY, SystemProgram, Transaction } from '@solana/web3.js';
+import { SourceOnlyMixedV4SettlementGateway } from
+  '../apps/engine/src/mixed-v4-settlement.ts';
 
 const idl = JSON.parse(readFileSync(process.env.CONTRACT_TEST_IDL_PATH ??
   new URL('../target/idl/crash_bankroll.json', import.meta.url)));
@@ -231,6 +233,7 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
     for (let index = 4; index >= 0; index -= 1) seeds[index] = sha(seeds[index + 1]);
     const stake = 400_000_000;
     const otherStake = 1_000_000_000;
+    const legacyStake = 10_000_000;
     const refundableStake = 100_000_000;
 
     await program.methods.initializeVault(operator.publicKey, funder.publicKey, [...sha(seeds[0])], 25)
@@ -294,6 +297,14 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
     await program.methods.activateReferralEscrowV4()
       .accountsStrict({ router, escrow, epoch, admin }).rpc();
     await waitForSlot(connection, start + 2);
+    const idlBytes = readFileSync(process.env.CONTRACT_TEST_IDL_PATH ??
+      new URL('../target/idl/crash_bankroll.json', import.meta.url));
+    const programDataInfo = await connection.getAccountInfo(programData, 'finalized');
+    assert.ok(programDataInfo, 'localnet ProgramData must exist before the mixed scan');
+    const mixedGateway = await SourceOnlyMixedV4SettlementGateway.create(
+      connection, programId, { network: 'localnet', allowLocalnet: true,
+        programDataSha256: sha(programDataInfo.data).toString('hex'),
+        idlSha256: sha(idlBytes).toString('hex'), candidateIdlBytes: idlBytes });
 
     const openRound = async (id, duration = 80) => {
       if (id > 0) {
@@ -301,7 +312,7 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
         await waitForSlot(connection, guard.nextRoundEarliestSlot.toNumber());
       }
       const round = pda(Buffer.from('round'), u64le(id));
-      const roundStart = (await connection.getSlot('confirmed')) + 80;
+      const roundStart = (await connection.getSlot('confirmed')) + 120;
       await program.methods.openRound(bn(id), bn(roundStart), bn(duration))
         .accountsStrict({ vault, exitGuard, round, operator: operator.publicKey,
           systemProgram: SystemProgram.programId }).signers([operator]).rpc();
@@ -388,6 +399,19 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
         assert.equal(cohort.pendingStake.toString(), String(2 * stake + otherStake));
         assert.equal((await program.account.ownerEpochVolumeV4.fetch(ownerVolume)).pendingStake.toString(),
           String(2 * stake));
+        const walletBet = pda(Buffer.from('bet'), current.round.toBuffer(),
+          owner.publicKey.toBuffer(), u64le(9));
+        const legacyPlayBet = pda(Buffer.from('play_bet'), current.round.toBuffer(),
+          owner.publicKey.toBuffer());
+        await program.methods.placeBet(bn(9), bn(legacyStake), 10_103)
+          .accountsStrict({ vault, round: current.round, bet: walletBet,
+            player: owner.publicKey, systemProgram: SystemProgram.programId })
+          .signers([owner]).rpc();
+        await program.methods.placePlayBet(bn(legacyStake), 10_103)
+          .accountsStrict({ vault, round: current.round, play, session,
+            playBet: legacyPlayBet, delegate: delegate.publicKey,
+            sponsor: sponsor.publicKey, systemProgram: SystemProgram.programId })
+          .signers([delegate, sponsor]).rpc();
       }
       await waitForSlot(connection, current.roundStart + 2);
       await assert.rejects(program.methods.requestReferralPlayCashoutV4()
@@ -411,13 +435,29 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
       const revealed = await reveal(current, roundId);
       const payout = requested <= revealed.crashBps
         ? Math.floor(stake * requested / 10_000) : 0;
+      if (roundId === 0) {
+        const scan = await mixedGateway.scanRound(String(roundId));
+        assert.equal(scan.action, 'settle');
+        assert.equal(scan.outstandingBets, '5');
+        assert.equal(scan.bets.filter((bet) => bet.kind === 'referral-play-v4').length, 2);
+        assert.equal(scan.bets.filter((bet) => bet.kind === 'referral-v4').length, 1);
+        assert.equal(scan.bets.filter((bet) => bet.kind === 'wallet').length, 1);
+        assert.equal(scan.bets.filter((bet) => bet.kind === 'play').length, 1);
+        const prepared = await mixedGateway.prepareNextBatch(scan);
+        assert.equal(prepared.length, 4);
+        assert.deepEqual(prepared.map((bet) => bet.betAddress),
+          scan.bets.slice(0, 4).map((bet) => bet.address));
+        const main = prepared.find((bet) => bet.betAddress === current.playBet.toBase58());
+        if (main) assert.equal(main.expectedPayoutLamports, BigInt(payout));
+        assert.ok(prepared.every((bet) => bet.instruction.programId.equals(programId)));
+      }
       await assert.rejects(program.methods.settleReferralPlayBetV4(bn(payout + 1))
         .accountsStrict(terminalAccounts(current, current.playBet, play, ownerVolume)).rpc(),
       /InvalidExpectedPayout/, 'the keeper cannot choose a different payout');
       await program.methods.settleReferralPlayBetV4(bn(payout))
         .accountsStrict(terminalAccounts(current, current.playBet, play, ownerVolume)).rpc();
       assert.equal((await program.account.playAccount.fetch(play)).balance.toNumber(),
-        beforePlay.balance.toNumber() - stake + payout);
+        beforePlay.balance.toNumber() - stake - (roundId === 0 ? legacyStake : 0) + payout);
       const settled = await program.account.playBetV4.fetch(current.playBet);
       assert.equal(settled.payout.toNumber(), payout);
       assert.equal(settled.settled, true);
@@ -425,14 +465,20 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
       if (playWin) winningPayout = payout;
       else playLosses += 1;
       if (roundId === 0) {
-        const directBet = pda(Buffer.from('bet_v4'), current.round.toBuffer(),
-          owner.publicKey.toBuffer(), u64le(7));
-        await program.methods.settleReferralPlayBetV4(bn(0))
-          .accountsStrict(terminalAccounts(current, current.otherBet, otherPlay,
-            otherOwnerVolume)).rpc();
-        await program.methods.settleReferralBetV4(bn(0))
-          .accountsStrict({ vault, exitGuard, round: current.round, bet: directBet,
-            escrow, epoch, ownerVolume, player: owner.publicKey }).rpc();
+        const afterMain = await mixedGateway.scanRound(String(roundId));
+        assert.equal(afterMain.outstandingBets, '4');
+        const remaining = await mixedGateway.prepareNextBatch(afterMain);
+        assert.equal(remaining.length, 4);
+        const kinds = new Set(remaining.map((bet) => bet.kind));
+        assert.ok(kinds.has('wallet') && kinds.has('play') &&
+          kinds.has('referral-v4') && kinds.has('referral-play-v4'));
+        assert.ok(remaining.every((bet) => bet.expectedPayoutLamports === 0n));
+        await provider.sendAndConfirm(new Transaction().add(
+          ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }),
+          ...remaining.map((bet) => bet.instruction)));
+        assert.equal((await program.account.round.fetch(current.round))
+          .outstandingBets.toString(), '0',
+        'one checked mixed batch must settle all four bet generations');
       }
       assert.equal((await program.account.referralEscrowV4.fetch(escrow)).pendingBets.toNumber(), 0);
     }
@@ -487,6 +533,14 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
     /BetNotSettled/);
     await waitForSlot(connection, cancelled.roundStart + cancelled.duration + 1 + 450 + 160 + 1);
     await program.methods.cancelRound().accountsStrict({ vault, round: cancelled.round }).rpc();
+    const refundScan = await mixedGateway.scanRound(String(roundId));
+    assert.equal(refundScan.action, 'refund');
+    assert.equal(refundScan.outstandingBets, '1');
+    const refundBatch = await mixedGateway.prepareNextBatch(refundScan);
+    assert.equal(refundBatch.length, 1);
+    assert.equal(refundBatch[0].kind, 'referral-play-v4');
+    assert.equal(refundBatch[0].betAddress, cancelled.playBet.toBase58());
+    assert.equal(refundBatch[0].expectedPayoutLamports, BigInt(refundableStake));
     await program.methods.refundReferralPlayBetV4()
       .accountsStrict(terminalAccounts(cancelled, cancelled.playBet, play, ownerVolume)).rpc();
     assert.equal((await program.account.playAccount.fetch(play)).balance.toNumber(),
