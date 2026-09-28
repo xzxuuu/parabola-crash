@@ -683,9 +683,15 @@ and replays the checked block transcript before permitting another signature.
 Fifteen focused sender and recovery tests passed, including inclusion, pruned
 history, disagreement, expiry boundary, scan retry, migration, and restart
 tampering. The keeper is not part of live V2 or the default engine scripts.
-Award-journal encrypted backup/restore, a supervised schedule, independent
-review of the new recovery path, provider retention, and a deployed V4 drill
-remain open before referral awards can be delivered automatically.
+A source-only [encrypted award-journal backup and restore](referral-v4-award-keeper-operations.md)
+now validates every signed row and replays all absence proofs on a throwaway
+copy before publishing a new archive. Four focused backup tests passed,
+including WAL inclusion, overwrite refusal, authentication failure, and
+tampering. A restored snapshot cannot safely resume signing without an
+independent record of signatures after the snapshot. Off-host continuity,
+a supervised schedule, independent review of the new recovery and backup
+paths, provider retention, and a deployed V4 drill remain open before
+referral awards can be delivered automatically.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet

@@ -94,11 +94,15 @@ header match.
 | `apps/engine/src/mixed-v4-settlement-absence.ts` | `c6ffb9d6001c48e6804bfd33050b2e9e86d5d8f487d0d22043b48057b196e6e1` |
 | `apps/engine/test/mixed-v4-settlement.test.ts` | `03f192f091cdb75872f0630c4003ea34bce74ab1f0e723f0a5bae84f8f52b860` |
 | `apps/engine/src/referral-v4-award-keeper.ts` | `68f3909467423e1053bf340c06d80965fd051bfd8b2fb8752b741349f84facec` |
-| `apps/engine/src/referral-v4-award-absence.ts` | `ebbaedab67f81c9de29ed01bd3c66552b8269f072b9b5705af7025631cfaf663` |
-| `apps/engine/src/referral-v4-award-sender.ts` | `4285ee0cd19b1f1c8a939d2c85b2788ac5c99617971928f61017f7094185891e` |
+| `apps/engine/src/referral-v4-award-absence.ts` | `48fb1e13f95f4962e5f3a11e4e0a9b902303e77cd3719ac2f0961878bd813793` |
+| `apps/engine/src/referral-v4-award-sender.ts` | `910527257f478812e1a6e54f71290180a70fa3af61cbe9067dc4a6dc60835102` |
+| `apps/engine/src/referral-v4-award-backup.ts` | `6506d3c1ecfd624e77ef0f32283154252e401682a711a4c865cac081b3f20912` |
+| `apps/engine/src/referral-v4-award-encrypted-backup.ts` | `018a86b021915e8b9911218fdc5fdd341b7e408de3843c9bb40277156a4dd83a` |
 | `apps/engine/src/run-v4-award-keeper.ts` | `b1c224d4a70e2a1e957eb0e89324bfc29a60cc4f684c8b759e19a4ad8ac5796f` |
 | `apps/engine/test/referral-v4-award-keeper.test.ts` | `0ce9837c3d1980c3a50ff3a1412882be2450b9d207abbaf1fa0aa71ef5380b42` |
-| `apps/engine/test/referral-v4-award-sender.test.ts` | `e7f2296d5e5223a7a7adc95869f93d77a228c8336ce0fe055dcb791091a022e3` |
+| `apps/engine/test/referral-v4-award-sender.test.ts` | `273d322138a74409e19b123a979e7974af74ef236762c04621a22e896813bfc1` |
+| `apps/engine/test/referral-v4-award-backup.test.ts` | `4e6e9b27fe0af441184f42c680fdb1c5650e1cd9e5453eb78226e879cff95ebd` |
+| `scripts/backup-v4-award-journal.mjs` | `e780593572eb3baa1c4c68d7255e6d53ace4df442949c4086335a9b4c2f151e6` |
 | `tests/contract-referral-v4.localnet.test.mjs` | `6e06771568fe388ae13139433f16e596958882e90f92f6c2a1546197863c4d0d` |
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `7305fd7bf21f55f846e955ea59f52f55995496f83ad09be71c9b2d9da3fbebf0` |
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `37d8b433da368ed57363012b10b3b89546909bc277048953f2ea5af8942bbf7c` |
@@ -271,7 +275,11 @@ header match.
    classification, atomic `proven_absent` transition, and startup transcript
    replay. Check the migration from earlier source-only award journals and
    whether a missing or pruned archive always leaves the payer halted.
-   Award-journal backup/restore and a deployed V4 drill remain open.
+   Review the local award backup and restore drill: it must preserve WAL
+   commits, validate each signed row and absence transcript, authenticate
+   ciphertext, and never overwrite an earlier archive. A restored older
+   snapshot can omit later signatures; independent off-host continuity and a
+   deployed V4 drill remain open.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet

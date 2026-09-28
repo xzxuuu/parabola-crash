@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "./cluster.ts";
+import type { V4AwardAction } from "./referral-v4-award-keeper.ts";
 import { MAX_FORWARD_SLOTS, MAX_TRANSCRIPT_BYTES, base58,
   pinnedProgramDataForIdentity, sameFinalizedBlock,
   type CheckedBlock, type V4SponsorAbsenceRpc }
@@ -10,12 +11,15 @@ import type { V4AwardSenderIdentity } from "./referral-v4-award-sender.ts";
 
 export type V4AwardAbsenceRpc = V4SponsorAbsenceRpc;
 export type V4AwardAbsenceRow = Record<string, unknown> & {
-  signature: string; epoch_index: string; action_kind: string;
+  signature: string; epoch_index: string; action_kind: V4AwardAction["kind"];
+  owner: string | null; referrer: string | null;
+  expected_pool: string | null; observed_slot: number;
   status: string; signed_transaction: Uint8Array; signed_sha256: string;
   last_valid_block_height: number; finalized_floor_slot: number | null;
   finalized_floor_height: number | null; finalized_floor_hash: string | null;
   absence_digest: string | null; absence_terminal_slot: number | null;
   absence_terminal_height: number | null;
+  finalized_slot: number | null;
 };
 export type V4AwardAbsenceProof = Readonly<{
   signature: string; epochIndex: string; actionKind: string;

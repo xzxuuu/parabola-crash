@@ -63,7 +63,32 @@ requires the journal's exact deployed ProgramData pin to remain current.
 Never delete the journal, clear its halt, reuse the payer with another award
 sender, or sign a replacement manually. Preserve a failed scan for review.
 
-The journal has no encrypted backup/restore workflow, scheduled backup, or
-off-host copy yet. A live award operation requires those controls and a
-restore drill before enabling this sender. Review the exact source pins in
-the [independent review request](v4-sponsor-independent-review-request-2026-09-27.md).
+## Local encrypted backup
+
+Use a separate award backup key and new output paths in owner-only directories:
+
+```sh
+node --experimental-strip-types scripts/backup-v4-award-journal.mjs \
+  keygen /private/award-backup-key.bin
+node --experimental-strip-types scripts/backup-v4-award-journal.mjs \
+  backup /private/award.sqlite /private/archive/award-001.pbe \
+  /private/award-backup-key.bin
+node --experimental-strip-types scripts/backup-v4-award-journal.mjs \
+  restore /private/archive/award-001.pbe /private/restore/award.sqlite \
+  /private/award-backup-key.bin
+```
+
+The source-only tool uses SQLite's online backup API, validates the snapshot
+and a throwaway restore, checks every signed award row, replays every durable
+absence proof, then encrypts with AES-256-GCM. It publishes only complete
+owner-only files and refuses to overwrite an archive or restore target.
+Keep the key separate from encrypted archives. The restore command checks
+authentication and journal integrity; it does **not** establish that the
+archive contains the latest signature. A restored older snapshot could omit
+an award signed after that snapshot. Never let a restored journal authorize
+new signing until an independent continuity record and all later signatures
+have been reconciled. That off-host continuity procedure, scheduled backups,
+and alerting are still open release gates.
+
+Review the exact source pins in the
+[independent review request](v4-sponsor-independent-review-request-2026-09-27.md).

@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { Keypair, PublicKey, Transaction, TransactionInstruction,
   type Connection } from "@solana/web3.js";
 import { SourceOnlyV4AwardSender, bootstrapV4AwardJournal }
   from "../src/referral-v4-award-sender.ts";
+import { backupV4AwardJournal }
+  from "../src/referral-v4-award-backup.ts";
 import { base58 } from "../src/referral-v4-sponsor-absence.ts";
 import type { SourceOnlyV4AwardKeeper, V4AwardAction }
   from "../src/referral-v4-award-keeper.ts";
@@ -314,6 +316,10 @@ test("expired award recovers only after a complete dual archive and replays on r
     assert.equal(proof.terminalSlot, 402);
     assert.equal(f.counts().sends, 1);
     await sender.close();
+    const backup = await backupV4AwardJournal(f.journalPath,
+      join(dirname(f.journalPath), "absence-copy.sqlite"));
+    assert.equal(backup.provenAbsences, 1);
+    assert.equal(backup.transcriptBlocks, 103);
     f.setNoAction();
     const restarted = f.open();
     assert.equal((await restarted.runOnce(0n)).kind, "idle");
@@ -329,6 +335,8 @@ test("expired award recovers only after a complete dual archive and replays on r
         WHERE signature=? AND sequence=1`).run(first.signature);
     } finally { db.close(); }
     assert.throws(() => f.open(), /transcript failed replay/);
+    await assert.rejects(backupV4AwardJournal(f.journalPath,
+      join(dirname(f.journalPath), "damaged-copy.sqlite")));
   } finally { f.cleanup(); }
 });
 

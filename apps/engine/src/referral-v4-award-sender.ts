@@ -20,7 +20,7 @@ type AwardRpc = Pick<Connection, "getLatestBlockhashAndContext" | "getBlockHeigh
   "getBlock"> & V4AwardAbsenceRpc;
 type Sender = Readonly<{ sendRawTransaction(bytes: Uint8Array,
   options: { skipPreflight: false; maxRetries: 0 }): Promise<string> }>;
-type Pending = {
+export type V4AwardSignedRow = {
   signature: string; epoch_index: string; action_kind: V4AwardAction["kind"];
   owner: string | null; referrer: string | null; expected_pool: string | null;
   signed_transaction: Uint8Array; signed_sha256: string;
@@ -29,6 +29,7 @@ type Pending = {
   finalized_floor_height: number | null;
   finalized_floor_hash: string | null;
 };
+type Pending = V4AwardSignedRow;
 export type V4AwardSenderIdentity = Readonly<{
   programId: string; genesisHash: string; programDataSha256: string;
   idlSha256: string; escrow: string; payer: string;
@@ -68,6 +69,59 @@ function validateIdentity(identity: V4AwardSenderIdentity): void {
   if (!SHA.test(identity.programDataSha256) || !SHA.test(identity.idlSha256) ||
       typeof identity.genesisHash !== "string" || identity.genesisHash.length < 16) {
     throw new Error("V4 award sender deployment identity is invalid");
+  }
+}
+/** Pure signed-row verifier shared by the sender and backup drill. It checks
+ * the exact one-instruction ABI without requiring the fee payer secret. */
+export function assertV4AwardSignedRow(row: V4AwardSignedRow,
+  identity: V4AwardSenderIdentity): void {
+  const epochIndex = BigInt(row.epoch_index);
+  const program = canonicalKey(identity.programId);
+  const escrow = canonicalKey(identity.escrow);
+  const [epoch] = PublicKey.findProgramAddressSync([
+    Buffer.from("referral_epoch_v4"), escrow.toBuffer(), u64(epochIndex),
+  ], program);
+  const tx = Transaction.from(Buffer.from(row.signed_transaction));
+  const ix = tx.instructions[0];
+  const kind = row.action_kind;
+  const expectedKeys = [escrow, epoch];
+  let expectedData: Buffer = disc(actionName[kind]);
+  if (kind === "publish") {
+    expectedData = Buffer.concat([expectedData, u64(epochIndex),
+      u64(BigInt(row.expected_pool!))]);
+  } else if (kind === "finalize" || kind === "claim") {
+    const owner = canonicalKey(row.owner!);
+    expectedKeys.push(PublicKey.findProgramAddressSync([
+      Buffer.from("referral_owner_epoch_v4"), escrow.toBuffer(),
+      u64(epochIndex), owner.toBuffer(),
+    ], program)[0]);
+    if (kind === "claim") expectedKeys.push(canonicalKey(row.referrer!));
+  }
+  const expectedWritables = kind === "claim"
+    ? [true, false, true, true] : expectedKeys.map(() => true);
+  const bytes = Buffer.from(row.signed_transaction);
+  if (!DECIMAL.test(row.epoch_index) || !Object.hasOwn(actionName, kind) ||
+      !Number.isSafeInteger(row.last_valid_block_height) ||
+      row.last_valid_block_height < 0 ||
+      !Number.isSafeInteger(row.observed_slot) || row.observed_slot < 0 ||
+      !Number.isSafeInteger(row.finalized_floor_slot) ||
+      row.finalized_floor_slot! < 0 ||
+      !Number.isSafeInteger(row.finalized_floor_height) ||
+      row.finalized_floor_height! < 0 ||
+      row.finalized_floor_height! >= row.last_valid_block_height ||
+      !row.finalized_floor_hash ||
+      canonicalKey(row.finalized_floor_hash).toBase58() !==
+        row.finalized_floor_hash ||
+      !tx.serialize().equals(bytes) || !tx.verifySignatures() ||
+      tx.signatures.length !== 1 ||
+      !tx.feePayer?.equals(canonicalKey(identity.payer)) ||
+      !tx.signature || base58(tx.signature) !== row.signature ||
+      hash(bytes) !== row.signed_sha256 ||
+      tx.instructions.length !== 1 || !ix.programId.equals(program) ||
+      !ix.data.equals(expectedData) || ix.keys.length !== expectedKeys.length ||
+      ix.keys.some((key, index) => !key.pubkey.equals(expectedKeys[index]) ||
+        key.isSigner || key.isWritable !== expectedWritables[index])) {
+    throw new Error("V4 award signed row differs from reviewed instruction");
   }
 }
 function checkedPrivatePath(path: string, existing: boolean): void {
@@ -297,55 +351,8 @@ export class SourceOnlyV4AwardSender {
     if (rows.length > 1) this.halt("multiple unresolved signatures");
     const row = rows[0];
     if (!row) return null;
-    try {
-      const epochIndex = BigInt(row.epoch_index);
-      const program = canonicalKey(this.identity.programId);
-      const escrow = canonicalKey(this.identity.escrow);
-      const [epoch] = PublicKey.findProgramAddressSync([
-        Buffer.from("referral_epoch_v4"), escrow.toBuffer(), u64(epochIndex),
-      ], program);
-      const tx = Transaction.from(Buffer.from(row.signed_transaction));
-      const ix = tx.instructions[0];
-      const kind = row.action_kind;
-      const expectedKeys = [escrow, epoch];
-      let expectedData: Buffer = disc(actionName[kind]);
-      if (kind === "publish") {
-        expectedData = Buffer.concat([expectedData, u64(epochIndex),
-          u64(BigInt(row.expected_pool!))]);
-      } else if (kind === "finalize" || kind === "claim") {
-        const owner = canonicalKey(row.owner!);
-        expectedKeys.push(PublicKey.findProgramAddressSync([
-          Buffer.from("referral_owner_epoch_v4"), escrow.toBuffer(),
-          u64(epochIndex), owner.toBuffer(),
-        ], program)[0]);
-        if (kind === "claim") expectedKeys.push(canonicalKey(row.referrer!));
-      }
-      const expectedWritables = kind === "claim"
-        ? [true, false, true, true] : expectedKeys.map(() => true);
-      const bytes = Buffer.from(row.signed_transaction);
-      if (!DECIMAL.test(row.epoch_index) || !Object.hasOwn(actionName, kind) ||
-          !Number.isSafeInteger(row.last_valid_block_height) ||
-          row.last_valid_block_height < 0 ||
-          !Number.isSafeInteger(row.observed_slot) || row.observed_slot < 0 ||
-          !Number.isSafeInteger(row.finalized_floor_slot) ||
-          row.finalized_floor_slot! < 0 ||
-          !Number.isSafeInteger(row.finalized_floor_height) ||
-          row.finalized_floor_height! < 0 ||
-          row.finalized_floor_height! >= row.last_valid_block_height ||
-          !row.finalized_floor_hash ||
-          canonicalKey(row.finalized_floor_hash).toBase58() !==
-            row.finalized_floor_hash ||
-          !tx.serialize().equals(bytes) || !tx.verifySignatures() ||
-          tx.signatures.length !== 1 || !tx.feePayer?.equals(this.payer.publicKey) ||
-          !tx.signature || base58(tx.signature) !== row.signature ||
-          hash(bytes) !== row.signed_sha256 ||
-          tx.instructions.length !== 1 || !ix.programId.equals(program) ||
-          !ix.data.equals(expectedData) || ix.keys.length !== expectedKeys.length ||
-          ix.keys.some((key, index) => !key.pubkey.equals(expectedKeys[index]) ||
-            key.isSigner || key.isWritable !== expectedWritables[index])) {
-        this.halt("persisted signed award differs from reviewed instruction");
-      }
-    } catch { this.halt("persisted signed award is malformed"); }
+    try { assertV4AwardSignedRow(row, this.identity); }
+    catch { this.halt("persisted signed award is malformed"); }
     return row;
   }
 
