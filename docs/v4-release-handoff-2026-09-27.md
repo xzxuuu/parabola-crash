@@ -413,6 +413,31 @@ latency drill yet.
 
 ## Evidence produced locally
 
+- On 28 September, the contract harness gained an opt-in reviewed-bundle mode
+  that deploys the exact committed Devnet-address candidate ELF and IDL into
+  an ephemeral local validator. It verifies the bundle hashes before starting
+  and refuses a rebuild or a served-IDL copy in this mode. These commands
+  passed against the 1,300,104-byte ELF with SHA-256
+  `e8ad8cc923cff7f47ceb2aa852d292114c31cf93eb49e6b5d492d4521fd0ffd8`:
+
+  ```sh
+  CONTRACT_TEST_REVIEW_BUNDLE=1 CONTRACT_TEST_SKIP_BUILD=1 \
+    CONTRACT_TEST_TICKS_PER_SLOT=8 \
+    CONTRACT_TEST_FILE=tests/contract-referral-play-v4.localnet.test.mjs \
+    bash scripts/test-contract.sh
+  CONTRACT_TEST_REVIEW_BUNDLE=1 CONTRACT_TEST_SKIP_BUILD=1 \
+    CONTRACT_TEST_TICKS_PER_SLOT=8 \
+    CONTRACT_TEST_FILE=tests/contract-referral-v4.localnet.test.mjs \
+    bash scripts/test-contract.sh
+  ```
+
+  The V4 Play Balance test passed 1/1 in 138 seconds, including round-zero
+  owner cashout fallback and mixed automatic settlement/refund; the direct
+  V4 referral wager test passed 1/1 in 24 seconds. The harness also rejected
+  both a rebuild and a served-IDL sync in reviewed-bundle mode before starting
+  a validator. These runs exercise exact candidate bytes at its declared
+  address on localnet. They do not prove a Devnet upgrade, independent RPC
+  behavior, or live browser-to-sponsor latency.
 - A fresh Anchor 0.32.1 localnet build produced the 1,300,104-byte fixture ELF
   with SHA-256 `04d795fe6ccc13ea40fc87e858fedeff9c5d9e8d86249efbda677d7ff43c6bd8`.
   The contract harness now waits until the upgradeable Program and ProgramData

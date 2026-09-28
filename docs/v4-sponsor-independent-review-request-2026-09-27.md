@@ -169,6 +169,7 @@ header match.
 | `scripts/run-v4-sponsor-backup-cycle.test.mjs` | `805f439a65e8883a0ccf4cc60e01e5a581f428a45f8bbc19bc5012e7a0f52641` |
 | `scripts/check-v4-sponsor-backup-health.mjs` | `876fb2b545497a94bf67d676d8ea5e08d735308c07f940ff5a56edd6539be6d5` |
 | `scripts/check-v4-sponsor-backup-health.test.mjs` | `ac251183bb3b572d2e87badf3d6a59f7b03b5eee7693a203dca7b4f020557bce` |
+| `scripts/test-contract.sh` | `c26a39e35f914b5be1b57d4079138c53cfc61de9fc3e6066e418cb7738b5184a` |
 | `scripts/check-v4-review-pins.mjs` | `3b5996188c2bb09ab8fef8e5896a52d9e5d969e9e9a1fc14359551073342ca00` |
 | `scripts/smoke-v4-sponsor-close-absence.mjs` | `640b765d242879b60993de5c48a64d5c7e0d61678b0a3c86c7e2f27f08224fc2` |
 | `scripts/verify-v4-review-bundle.mjs` | `9477aa4a693f4f41c37bfa022886b5f0551305cdffe285c14dabba8fd92c7d88` |

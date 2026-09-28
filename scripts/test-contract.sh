@@ -19,16 +19,35 @@ if [[ "${CONTRACT_TEST_WARP_RENT:-0}" == "1" && "$(uname -s)" == "Darwin" ]]; th
   fi
 fi
 
-# Public, intentionally insecure fixture. It is only for ephemeral localnet tests.
-if [[ ! -f target/deploy/crash_bankroll-keypair.json ]]; then
-  cp tests/fixtures/localnet-crash-bankroll-keypair.json target/deploy/crash_bankroll-keypair.json
-  chmod 0600 target/deploy/crash_bankroll-keypair.json
-fi
-expected_program_id="5h1JXxJmqywbq1sPJipTTNWrwje9zPDb7BajcYhGFqEX"
-actual_program_id="$(solana-keygen pubkey target/deploy/crash_bankroll-keypair.json)"
-if [[ "$actual_program_id" != "$expected_program_id" ]]; then
-  echo "Localnet program keypair does not match declare_id: $actual_program_id" >&2
+review_bundle="${CONTRACT_TEST_REVIEW_BUNDLE:-0}"
+if [[ "$review_bundle" != "0" && "$review_bundle" != "1" ]]; then
+  echo "CONTRACT_TEST_REVIEW_BUNDLE must be 0 or 1" >&2
   exit 1
+fi
+if [[ "$review_bundle" == "1" ]]; then
+  if [[ "${CONTRACT_TEST_SKIP_BUILD:-0}" != "1" ||
+        "${CONTRACT_TEST_SYNC_IDL:-0}" == "1" ]]; then
+    echo "Reviewed V4 bundle test requires CONTRACT_TEST_SKIP_BUILD=1 and cannot sync the served IDL" >&2
+    exit 1
+  fi
+  node scripts/verify-v4-review-bundle.mjs
+  expected_program_id="9gVRGtjJ6kcP7d86Xy9ZdfCNqnKyz79PEANBmbqZogcB"
+  program_elf="$PWD/review-candidates/v4-devnet-2026-09-27/crash_bankroll.so"
+  test_idl="$PWD/review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json"
+else
+  # Public, intentionally insecure fixture for ephemeral localnet tests.
+  if [[ ! -f target/deploy/crash_bankroll-keypair.json ]]; then
+    cp tests/fixtures/localnet-crash-bankroll-keypair.json target/deploy/crash_bankroll-keypair.json
+    chmod 0600 target/deploy/crash_bankroll-keypair.json
+  fi
+  expected_program_id="5h1JXxJmqywbq1sPJipTTNWrwje9zPDb7BajcYhGFqEX"
+  actual_program_id="$(solana-keygen pubkey target/deploy/crash_bankroll-keypair.json)"
+  if [[ "$actual_program_id" != "$expected_program_id" ]]; then
+    echo "Localnet program keypair does not match declare_id: $actual_program_id" >&2
+    exit 1
+  fi
+  program_elf="$PWD/target/deploy/crash_bankroll.so"
+  test_idl="$PWD/target/idl/crash_bankroll.json"
 fi
 
 if [[ ! -f target/test-wallet.json ]]; then
@@ -36,7 +55,7 @@ if [[ ! -f target/test-wallet.json ]]; then
 fi
 
 if [[ "${CONTRACT_TEST_SKIP_BUILD:-0}" == "1" ]]; then
-  [[ -f target/deploy/crash_bankroll.so && -f target/idl/crash_bankroll.json ]] || {
+  [[ -f "$program_elf" && -f "$test_idl" ]] || {
     echo "CONTRACT_TEST_SKIP_BUILD needs an existing program ELF and generated IDL" >&2
     exit 1
   }
@@ -83,7 +102,7 @@ validator_args=(
   --ledger "$test_ledger"
   --rpc-port "$rpc_port"
   --faucet-port "$faucet_port"
-  --upgradeable-program "$expected_program_id" target/deploy/crash_bankroll.so "$test_admin"
+  --upgradeable-program "$expected_program_id" "$program_elf" "$test_admin"
 )
 if [[ -n "${CONTRACT_TEST_TICKS_PER_SLOT:-}" ]]; then
   validator_args+=(--ticks-per-slot "$CONTRACT_TEST_TICKS_PER_SLOT")
@@ -141,7 +160,7 @@ wait_for_validator
 # transaction simulation. Check the finalized Program and ProgramData bytes,
 # including the exact ELF under test, before submitting the first instruction.
 node --input-type=module - "$rpc_url" "$expected_program_id" \
-  "$PWD/target/deploy/crash_bankroll.so" <<'NODE'
+  "$program_elf" <<'NODE'
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Connection, PublicKey } from '@solana/web3.js';
@@ -212,7 +231,7 @@ fi
 run_contract_test() {
   ANCHOR_PROVIDER_URL="$rpc_url" \
   ANCHOR_WALLET="$PWD/target/test-wallet.json" \
-  CONTRACT_TEST_IDL_PATH="$PWD/target/idl/crash_bankroll.json" \
+  CONTRACT_TEST_IDL_PATH="$test_idl" \
   CONTRACT_TEST_USE_GENESIS_MINT="$contract_test_use_genesis_mint" \
   CONTRACT_TEST_WARP_STATE_FILE="$warp_state_file" \
   CONTRACT_TEST_WARP_PHASE="$1" \
