@@ -130,6 +130,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   const [notice, setNotice] = useState<Notice | null>(null);
   const [journalKind, setJournalKind] = useState<string | null>(null);
   const [ticketState, setTicketState] = useState("idle");
+  const [ticketRetry, setTicketRetry] = useState(0);
   const sessionRef = useRef<InMemoryPlaySession | null>(null);
   const flowRef = useRef<SourceOnlyV4PlayFlow |
     SourceOnlyV4UnboundPlayFlow | null>(null);
@@ -138,6 +139,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   const refreshEpoch = useRef(0);
   const scanRef = useRef<{ at: number; ids: bigint[] }>({ at: 0, ids: [] });
   const ticketPrepRef = useRef(false);
+  const ticketRetryTimerRef = useRef<number | null>(null);
   const idl = useMemo(() => deployment ? idlOf(deployment) : null, [deployment]);
   const programId = deployment?.review.programId || null;
   const stake = useMemo(() => { try { return toAtomic(betAmount); }
@@ -223,6 +225,10 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   useEffect(() => () => {
     sessionRef.current?.dispose(); sessionRef.current = null;
     flowRef.current?.dispose(); flowRef.current = null;
+    if (ticketRetryTimerRef.current !== null) {
+      window.clearTimeout(ticketRetryTimerRef.current);
+      ticketRetryTimerRef.current = null;
+    }
   }, [ownerText]);
 
   const refresh = useCallback(async (forceScan = false) => {
@@ -412,13 +418,28 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         position?.route !== flowRoute) return;
     ticketPrepRef.current = true;
     void flow.prepareCashout(() => setTicketState(flow.cashoutState))
-      .then(() => setTicketState(flow.cashoutState))
-      .catch((error) => setSponsorError(error instanceof Error
-        ? error.message : "V4 cashout ticket unavailable."))
+      .then(() => {
+        if (flowRef.current !== flow) return;
+        setTicketState(flow.cashoutState);
+        setSponsorError(null);
+      })
+      .catch((error) => {
+        if (flowRef.current !== flow) return;
+        setSponsorError(error instanceof Error
+          ? error.message : "V4 cashout ticket unavailable.");
+        // A processed-bank mismatch or temporary provider failure must not
+        // strand the no-popup path for the rest of a short flight.
+        if (ticketRetryTimerRef.current === null) {
+          ticketRetryTimerRef.current = window.setTimeout(() => {
+            ticketRetryTimerRef.current = null;
+            setTicketRetry((value) => value + 1);
+          }, 2_000);
+        }
+      })
       .finally(() => { ticketPrepRef.current = false; });
   }, [journalKind, openPosition, windowClosed, position?.roundId,
     position?.observedSlot, position?.route,
-    ticketState]);
+    ticketState, ticketRetry]);
 
   async function ownerAction(kind: "fund-authorize" | "fund" | "authorize" |
     "revoke" | "withdraw") {
