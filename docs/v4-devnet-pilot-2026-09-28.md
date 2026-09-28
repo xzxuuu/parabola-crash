@@ -235,6 +235,20 @@ a finalized read. The engine logs only the stage and error class for unexpected
 cashout provider failures, without private RPC URLs. These changes pass web
 and engine suites, but a new supervised browser cashout test remains required.
 
+The next empty round, 654, timed out without entropy and was refunded. The
+engine was stopped, the operator SQLite store was backed up locally, a new
+encrypted 256-seed chain was provisioned, and the admin rotated the vault
+commitment in transaction
+`28YV8nbpFp6eeFziAcd2QQ5MKKbEwz36gy7bZq9kceeMrJeWTkBYMqNrfCm3QtEU8dDaiLyowCWBPNHgbHZoyixs`.
+Both independent RPCs report that transaction finalized at slot `505286843`.
+The engine restarted and resumed at round 655. The sponsor journal also passed
+a fresh encrypted local backup cycle after round 653's settlement; the archive
+is `target/devnet/v4-pilot-backups/v4-sponsor-20260928T205340.852Z-cccc2ec2be8a2591.pbe`.
+The game layout now places Recent rounds in the same chart column as the graph,
+so opening the Play Balance controls does not widen the history panel or leave
+a gap under the graph. Desktop inspection with those controls expanded showed
+the panels aligned; the mobile grid keeps graph, bet, and history in that order.
+
 ## Remaining gates
 
 - Repeat early ticket preflight and owner fallback under normal browser use,

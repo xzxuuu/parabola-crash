@@ -475,6 +475,7 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
                   : <PlayBalancePanel key={wallet.publicKey?.toBase58() || "disconnected"} round={round} live={live} observedSlot={observedSlot} betAmount={betAmount} setBetAmount={setBetAmount} target={target} setTarget={setTarget} maxReachableBps={maxReachableBps} pendingInvite={Boolean(pendingInvite)} />}
               </div>
             </div>
+            <div className="history-panel panel"><div className="panel-header"><h2>Recent rounds</h2><button className="text-button" onClick={() => setHistoryOpen(!historyOpen)}>{historyOpen ? "Show less" : "Show more"}<ChevronRight size={15} /></button></div><div className="history-list">{recent.length === 0 ? <div className="empty-state">Results appear after reveal or refund.</div> : recent.slice(0, historyOpen ? 12 : 5).map((item) => <Link className="history-row" href={`/fairness?round=${encodeURIComponent(item.id)}`} aria-label={`Verify round ${item.id} on-chain`} key={item.id}><div className="round-icon"><Activity size={16} /></div><div><strong>Round #{item.id}</strong><span>{formatTime(item.revealedAt)}</span></div><span className={`history-multiplier ${item.phase === "refunded" ? "refund" : (item.crashMultiplierBps || 0) >= 20_000 ? "green" : ""}`}>{item.phase === "refunded" ? "REFUND" : formatMultiplier(item.crashMultiplierBps)}</span><ArrowUpRight className="history-verify-icon" size={14} /></Link>)}</div></div>
           </section>
 
           {!priorityCashout && showWalletCashout && cashoutPanel}
@@ -514,10 +515,6 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
           </section>
           <BankrollMetricsPanel positionShares={chain.positionShares} programId={chain.programId} />
           </>}
-
-          {mode === "game" && <section className="below-grid">
-            <div className="history-panel panel"><div className="panel-header"><h2>Recent rounds</h2><button className="text-button" onClick={() => setHistoryOpen(!historyOpen)}>{historyOpen ? "Show less" : "Show more"}<ChevronRight size={15} /></button></div><div className="history-list">{recent.length === 0 ? <div className="empty-state">Results appear after reveal or refund.</div> : recent.slice(0, historyOpen ? 12 : 5).map((item) => <Link className="history-row" href={`/fairness?round=${encodeURIComponent(item.id)}`} aria-label={`Verify round ${item.id} on-chain`} key={item.id}><div className="round-icon"><Activity size={16} /></div><div><strong>Round #{item.id}</strong><span>{formatTime(item.revealedAt)}</span></div><span className={`history-multiplier ${item.phase === "refunded" ? "refund" : (item.crashMultiplierBps || 0) >= 20_000 ? "green" : ""}`}>{item.phase === "refunded" ? "REFUND" : formatMultiplier(item.crashMultiplierBps)}</span><ArrowUpRight className="history-verify-icon" size={14} /></Link>)}</div></div>
-          </section>}
 
           <div className="page-footer"><a href={chain.programId ? `https://explorer.solana.com/address/${chain.programId}${explorerSuffix}` : "/fairness"} target={chain.programId ? "_blank" : undefined} rel="noreferrer">Program {shortAddress(chain.programId)} <ExternalLink size={13} /></a></div>
         </main>

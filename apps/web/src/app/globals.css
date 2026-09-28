@@ -113,8 +113,10 @@ h1, h2, h3, p { margin-top: 0; }
 .game-flow-number { flex: 0 0 auto; color: var(--mint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 850; line-height: 1.2; }
 .game-flow-step strong { display: block; color: var(--text); font-size: 12px; line-height: 1.2; }
 .game-flow-step p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
-.game-grid { display: grid; grid-template-columns: minmax(0, 1.86fr) minmax(300px, .83fr); align-items: start; gap: 16px; }
-.game-panel { align-self: start; }
+.game-grid { display: grid; grid-template-columns: minmax(0, 1.86fr) minmax(300px, .83fr); grid-template-areas: "graph bet" "history bet"; align-items: start; gap: 16px; }
+.game-panel { grid-area: graph; align-self: start; }
+.game-grid > .bet-panel { grid-area: bet; align-self: start; }
+.game-grid > .history-panel { grid-area: history; align-self: start; }
 .panel { overflow: hidden; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--panel); }
 .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 23px 18px; }
 .panel-header h2 { margin: 5px 0 0; font-size: 18px; line-height: 1.2; font-weight: 750; letter-spacing: -.045em; }
@@ -237,7 +239,6 @@ h1, h2, h3, p { margin-top: 0; }
 .vault-wallet-row { display: flex; justify-content: space-between; gap: 10px; margin: 11px 1px 26px; color: #839a99; font-size: 11px; }
 .vault-wallet-row strong { color: #c0cfc5; font-size: 11px; }
 .secondary-button { background: #9cfdc5; }
-.below-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); align-items: start; gap: 16px; margin-top: 24px; }
 .text-button { display: flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--mint); font-size: 11px; font-weight: 750; }
 .history-list { padding: 0 23px 11px; }
 .history-row { display: flex; align-items: center; gap: 12px; min-height: 57px; border-top: 1px solid #263535; }
@@ -350,12 +351,11 @@ h1, h2, h3, p { margin-top: 0; }
 
 @media (max-width: 970px) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .game-grid { grid-template-columns: 1fr; }
+  .game-grid { grid-template-columns: 1fr; grid-template-areas: "graph" "bet" "history"; }
   .bet-panel { padding: 0 22px 17px; }
   .bet-panel-header { padding-bottom: 18px; }
   .quick-values { margin-bottom: 18px; }
   .graph-wrap { height: 330px; }
-  .below-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 760px) {
