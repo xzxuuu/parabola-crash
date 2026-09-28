@@ -105,6 +105,7 @@ export class SourceOnlyV4CashoutTicketClient {
   private ready: Ready | null = null;
   private inflight: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private clicked = false;
   private enabled = false;
@@ -195,6 +196,7 @@ export class SourceOnlyV4CashoutTicketClient {
       }
       this.ready = { challenge, candidate, usableUntilMs,
         refreshAfterMs: begunAt + 8_000 };
+      this.armExpiry(usableUntilMs);
       this.onChange();
     })();
     this.inflight = job;
@@ -244,10 +246,23 @@ export class SourceOnlyV4CashoutTicketClient {
   private clearTimer(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.expiryTimer) clearTimeout(this.expiryTimer);
+    this.expiryTimer = null;
+  }
+
+  private armExpiry(usableUntilMs: number): void {
+    if (this.expiryTimer) clearTimeout(this.expiryTimer);
+    this.expiryTimer = setTimeout(() => {
+      this.expiryTimer = null;
+      // A quote refresh may still be in flight. Notify the UI at the exact
+      // local cutoff so an old ready button cannot remain enabled.
+      this.onChange();
+    }, Math.max(0, usableUntilMs - Date.now()));
   }
 
   private schedule(): void {
-    this.clearTimer();
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
     if (this.disposed || this.clicked || !this.enabled) return;
     const delay = this.ready
       ? Math.max(2_000, this.ready.refreshAfterMs - Date.now())

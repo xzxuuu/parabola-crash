@@ -152,8 +152,8 @@ header match.
 | `apps/web/scripts/sync-idl.mjs` | `74a38461e7c176437b18f0e3d57995aed319c2eb93840aadad2f43f24b7e7ddc` |
 | `apps/web/public/idl/crash_bankroll.v4.candidate.json` | `7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea` |
 | `apps/web/src/lib/play-session.test.ts` | `3ded77fa3b3fd78356abcce6dc0177e33e8eda11c1c4ab98f77fccb8b0a34c88` |
-| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `1e5dbb396b642804608cca3f350a73356486fc922ba7708b15f4213eda596bc0` |
-| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `f66812599cbaca5c226f62a0ba33f9a5bc5d2ecffd88fb89d8b8b35f8879bdac` |
+| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `aa91da5be26725d42a7c1d574b273ccc3a864f86df9fc393518cab7455a15bc0` |
+| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `eaa70b27aa5705a18d0bf3ca131375970ed3c773d9230c25cc81d9ce2697c929` |
 | `apps/web/src/lib/v4-cashout-snapshot.ts` | `7b06512f73a5b848f3b4ab1feff59a31921ece8245669feff4d82c9fee269d9f` |
 | `apps/web/package.json` | `40aa6f44cc49b6eb8fad6716026b94cfa2de13f35c64c9c4b35d629eaebfdbae` |
 | `package-lock.json` | `d435d76f67fe72adf66a219d4e0fc05503dc3c9fe8462e320df65c4a82e19010` |

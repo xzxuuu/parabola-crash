@@ -135,6 +135,54 @@ test("V4 browser click uses the delivered ticket during an in-flight refresh onc
   }
 });
 
+test("V4 ready ticket disables at its local expiry while renewal is stalled", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const f = fixture();
+  let releaseRefresh!: (value: unknown) => void;
+  const delayed = new Promise<unknown>((resolve) => { releaseRefresh = resolve; });
+  let markRefreshStarted!: () => void;
+  const refreshStarted = new Promise<void>((resolve) => {
+    markRefreshStarted = resolve;
+  });
+  let offers = 0;
+  let clicks = 0;
+  const states: string[] = [];
+  let client!: SourceOnlyV4CashoutTicketClient;
+  client = new SourceOnlyV4CashoutTicketClient(f.session, f.position,
+    async () => f.candidate(), {
+      capabilities: async () => f.capability(),
+      offer: async () => {
+        if (++offers === 1) return f.challenge("ab".repeat(32));
+        markRefreshStarted();
+        return delayed;
+      },
+      click: async () => { clicks++; return { kind: "submitted" }; },
+      status: async () => ({ kind: "none" }),
+    }, () => { states.push(client.state); });
+  try {
+    await client.start();
+    assert.equal(client.state, "ready");
+    const renewal = client.refresh();
+    await refreshStarted;
+    t.mock.timers.tick(17_999);
+    assert.equal(client.state, "ready");
+    const notices = states.length;
+    t.mock.timers.tick(1);
+    assert.equal(client.state, "refreshing");
+    assert.equal(states.length, notices + 1);
+    assert.equal(states.at(-1), "refreshing");
+    await assert.rejects(client.click(), /no usable prepared ticket/);
+    assert.equal(clicks, 0);
+    client.dispose();
+    releaseRefresh(f.challenge("ab".repeat(32)));
+    await renewal;
+  } finally {
+    client.dispose();
+    f.session.dispose();
+    t.mock.timers.reset();
+  }
+});
+
 test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () => {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
