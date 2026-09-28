@@ -4,7 +4,8 @@ import test from "node:test";
 import { Keypair, PublicKey, type AccountInfo, type Connection }
   from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
-import { createSourceOnlyV4PlacementWitnessResolver }
+import { createSourceOnlyV4PlacementWitnessResolver,
+  createSourceOnlyV4UnboundWitnessResolver }
   from "../src/referral-v4-placement-witness.ts";
 
 const program = new PublicKey(DEVNET_PROGRAM_ID);
@@ -112,4 +113,43 @@ test("server witness rejects changed binding, campaign, round and lagging RPC", 
   f.setGenesis(DEVNET_GENESIS_HASH);
   f.setHead(104);
   await assert.rejects(f.resolve(f.owner, f.roundId), /fallen behind/);
+});
+
+test("unbound witness requires an absent binding and a fresh eligible round", async () => {
+  const owner = Keypair.generate().publicKey;
+  const roundId = 0n;
+  const vault = pda("vault")[0];
+  const [roundAddress, bump] = pda("round", Buffer.alloc(8));
+  const bindingAddress = pda("referral_binding", owner.toBuffer())[0];
+  const round = account("Round", 191, bump);
+  putKey(round.data, 8, vault);
+  put64(round.data, 40, roundId);
+  put64(round.data, 48, 130n);
+  put64(round.data, 56, 250n);
+  const commitment = hash("unbound round");
+  commitment.copy(round.data, 64);
+  let binding: AccountInfo<Buffer> | null = null;
+  let head = 101;
+  const rpc = { rpcEndpoint: "https://primary.example/rpc",
+    async getGenesisHash() { return DEVNET_GENESIS_HASH; },
+    async getSlot() { return head; },
+    async getMultipleAccountsInfoAndContext(keys: PublicKey[]) {
+      assert.deepEqual(keys.map((key) => key.toBase58()),
+        [roundAddress, bindingAddress].map((key) => key.toBase58()));
+      return { context: { slot: 100 }, value: [round, binding] };
+    },
+  } as unknown as Pick<Connection, "rpcEndpoint" | "getGenesisHash" |
+    "getMultipleAccountsInfoAndContext" | "getSlot">;
+  const resolve = createSourceOnlyV4UnboundWitnessResolver({ rpc });
+  const witness = await resolve(owner, roundId);
+  assert.equal(witness.roundStartSlot, 130n);
+  assert.deepEqual(Buffer.from(witness.seedCommitment), commitment);
+  binding = account("ReferralBinding", 81, 0);
+  await assert.rejects(resolve(owner, roundId), /binding snapshot/);
+  binding = null;
+  round.data[189] = 1;
+  await assert.rejects(resolve(owner, roundId), /ineligible/);
+  round.data[189] = 0;
+  head = 104;
+  await assert.rejects(resolve(owner, roundId), /fell behind/);
 });

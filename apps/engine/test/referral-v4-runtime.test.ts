@@ -11,7 +11,7 @@ import { createSourceOnlyV4SponsorRuntime }
   from "../src/referral-v4-runtime.ts";
 import { initializeSourceOnlyV4SponsorJournal }
   from "../src/referral-v4-sponsor-bootstrap.ts";
-import { V4SponsorLedger }
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN }
   from "../src/referral-v4-sponsor-ledger.ts";
 import { EngineStore } from "../src/store.ts";
 import { ReferralService } from "../src/referrals.ts";
@@ -125,6 +125,8 @@ test("source-only V4 runtime assembles one journal and matched gateways after de
       assert.deepEqual(runtime.placement.capabilities(),
         runtime.cashout.capabilities());
       assert.equal(runtime.placement.capabilities().sponsor, f.input.sponsor);
+      assert.equal(runtime.unboundPlacement, null,
+        "unbound ingress must require an explicit private campaign cap");
       assert.equal(runtime.retentionAtStartup.status, "healthy");
       assert.equal((await runtime.closeMaintenance.runOnce()).kind, "idle");
       await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
@@ -133,6 +135,21 @@ test("source-only V4 runtime assembles one journal and matched gateways after de
     const reopened = await createSourceOnlyV4SponsorRuntime(f.input);
     await reopened.shutdown();
     assert.equal(reopened.admissionOpen(), false);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("source-only V4 runtime admits unbound route only with its own campaign cap", async () => {
+  const f = fixture();
+  try {
+    f.input.limits.campaigns[V4_UNBOUND_CAMPAIGN] = {
+      permanentLamports: 20_000n,
+    };
+    const runtime = await createSourceOnlyV4SponsorRuntime(f.input);
+    try {
+      assert.ok(runtime.unboundPlacement);
+      assert.deepEqual(runtime.unboundPlacement.capabilities(),
+        runtime.cashout.capabilities());
+    } finally { await runtime.shutdown(); }
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 

@@ -150,6 +150,7 @@ export class EngineApi {
   private readonly playRelay: PlayRelay | null;
   private readonly v4Cashout: V4CashoutGateway | null;
   private readonly v4Placement: V4PlacementGateway | null;
+  private readonly v4UnboundPlacement: V4PlacementGateway | null;
   private readonly playIdentity: Pick<PlayRelayCapabilities, "programId" | "genesisHash">;
   private readonly referralBindingEnabled: boolean;
   private readonly http;
@@ -168,7 +169,8 @@ export class EngineApi {
     referralCampaign: { service: ReferralCampaignService; id: string } | null = null,
     referralBindingEnabled = false,
     v4Cashout: V4CashoutGateway | null = null,
-    v4Placement: V4PlacementGateway | null = null) {
+    v4Placement: V4PlacementGateway | null = null,
+    v4UnboundPlacement: V4PlacementGateway | null = null) {
     if (v4Cashout) {
       const capability = v4Cashout.capabilities();
       if (capability.version !== 4 || capability.enabled !== true ||
@@ -189,6 +191,17 @@ export class EngineApi {
         throw new Error("V4 placement and cashout gateways differ");
       }
     }
+    if (v4UnboundPlacement) {
+      const placement = v4UnboundPlacement.capabilities();
+      const cashout = v4Cashout?.capabilities();
+      if (!cashout || ["programId", "genesisHash", "sponsor",
+        "programDataSha256", "idlSha256"].some((key) =>
+          placement[key as keyof V4CashoutCapabilities] !==
+            cashout[key as keyof V4CashoutCapabilities]) ||
+          placement.version !== 4 || placement.enabled !== true) {
+        throw new Error("V4 unbound placement and cashout gateways differ");
+      }
+    }
     this.store = store;
     this.state = state;
     this.bankroll = bankroll;
@@ -197,6 +210,7 @@ export class EngineApi {
     this.playRelay = playRelay;
     this.v4Cashout = v4Cashout;
     this.v4Placement = v4Placement;
+    this.v4UnboundPlacement = v4UnboundPlacement;
     this.playIdentity = playIdentity;
     this.referralBindingEnabled = referralBindingEnabled && referrals !== null;
     this.origins = new Set(allowedOrigins);
@@ -498,19 +512,23 @@ export class EngineApi {
 
   private async handleV4Cashout(request: IncomingMessage,
     response: ServerResponse, url: URL): Promise<void> {
-    if (request.method === "GET" && url.pathname === "/api/play-v4/placement-capabilities") {
-      json(response, 200, this.v4Placement
-        ? this.v4Placement.capabilities()
+    const unbound = url.pathname.startsWith("/api/play-v4/unbound-placement");
+    const placementPath = unbound ? "unbound-placement" : "placement";
+    const placement = unbound ? this.v4UnboundPlacement : this.v4Placement;
+    if (request.method === "GET" &&
+        url.pathname === `/api/play-v4/${placementPath}-capabilities`) {
+      json(response, 200, placement
+        ? placement.capabilities()
         : { version: 4, enabled: false,
-          reason: "V4 placement has not been enabled on this deployment" });
+          reason: `V4 ${placementPath} has not been enabled on this deployment` });
       return;
     }
-    if (url.pathname === "/api/play-v4/placement-status" &&
+    if (url.pathname === `/api/play-v4/${placementPath}-status` &&
         request.method === "GET") {
-      if (!this.v4Placement) {
+      if (!placement) {
         throw new V4CashoutHttpError(503, "V4 placement is disabled");
       }
-      this.checkV4Rate(request, "placement-status");
+      this.checkV4Rate(request, `${placementPath}-status`);
       const owner = url.searchParams.get("owner");
       const roundId = url.searchParams.get("roundId");
       if (!owner || !roundId || url.searchParams.size !== 2 ||
@@ -518,7 +536,7 @@ export class EngineApi {
           BigInt(roundId) > 0xffff_ffff_ffff_ffffn) {
         throw new V4CashoutHttpError(400, "invalid V4 placement status query");
       }
-      try { json(response, 200, this.v4Placement.status(owner, roundId)); }
+      try { json(response, 200, placement.status(owner, roundId)); }
       catch (error) {
         json(response, error instanceof V4PlacementInputError ? 400 : 503,
           { error: error instanceof V4PlacementInputError
@@ -526,15 +544,15 @@ export class EngineApi {
       }
       return;
     }
-    if (url.pathname === "/api/play-v4/placement" &&
+    if (url.pathname === `/api/play-v4/${placementPath}` &&
         request.method === "POST" && url.searchParams.size === 0) {
-      if (!this.v4Placement) {
+      if (!placement) {
         throw new V4CashoutHttpError(503, "V4 placement is disabled");
       }
       if (!request.headers.origin || !this.origins.has(request.headers.origin)) {
         throw new V4CashoutHttpError(403, "V4 placement requires an allowed browser origin");
       }
-      this.checkV4Rate(request, "placement");
+      this.checkV4Rate(request, placementPath);
       const body = await this.readV4Body(request,
         "maxCashoutBps,owner,roundId,stake,transactionBase64");
       const { owner, roundId, stake, maxCashoutBps,
@@ -559,7 +577,7 @@ export class EngineApi {
         throw new V4CashoutHttpError(400, "invalid V4 placement transaction encoding");
       }
       try {
-        json(response, 202, await this.v4Placement.submit({ owner, roundId,
+        json(response, 202, await placement.submit({ owner, roundId,
           stake, maxCashoutBps: maxCashoutBps as number,
           delegateSignedTransaction: bytes }));
       } catch (error) {
@@ -568,7 +586,7 @@ export class EngineApi {
           return;
         }
         let attempt: V4PlacementAttemptStatus | null = null;
-        try { attempt = this.v4Placement.status(owner, roundId); }
+        try { attempt = placement.status(owner, roundId); }
         catch { /* journal status may be unavailable during recovery */ }
         json(response, 409, {
           error: "V4 placement unresolved; check on-chain position before retrying",

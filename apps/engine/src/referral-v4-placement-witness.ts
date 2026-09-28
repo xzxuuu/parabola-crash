@@ -3,6 +3,8 @@ import { PublicKey, type AccountInfo, type Connection } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "./cluster.ts";
 import type { V4PlacementResolver, V4PlacementWitness }
   from "./referral-v4-placement-ingress.ts";
+import type { V4UnboundPlacementWitness }
+  from "./v4-unbound-placement-ingress.ts";
 
 /** One server-owned RPC supplies only a candidate witness. The serial worker
  * independently checks every value against two RPCs before reserving fees. */
@@ -116,6 +118,57 @@ export function createSourceOnlyV4PlacementWitnessResolver(input: {
     }
     return Object.freeze({ referrer, epochIndex,
       roundStartSlot: start, roundEndSlot: end,
+      seedCommitment: Uint8Array.from(round.subarray(64, 96)) });
+  };
+}
+
+/** Candidate round read for an unbound wager. The serial worker's two-RPC
+ * quote independently verifies this round and the absence of a binding. */
+export function createSourceOnlyV4UnboundWitnessResolver(input: {
+  rpc: WitnessRpc; minimumRemainingSlots?: bigint;
+}): (owner: PublicKey, roundId: bigint) => Promise<V4UnboundPlacementWitness> {
+  const { rpc } = input;
+  const lead = input.minimumRemainingSlots ?? 3n;
+  if (!rpc || new URL(rpc.rpcEndpoint).protocol !== "https:" ||
+      typeof lead !== "bigint" || lead < 3n || lead > 50n) {
+    throw new Error("V4 unbound witness configuration is invalid");
+  }
+  const vault = pda("vault")[0];
+  return async (owner: PublicKey, roundId: bigint) => {
+    if (!(owner instanceof PublicKey) || owner.equals(PublicKey.default) ||
+        typeof roundId !== "bigint" || roundId < 0n || roundId > U64_MAX) {
+      return fail("unbound owner or round ID is invalid");
+    }
+    const roundSeed = Buffer.alloc(8);
+    roundSeed.writeBigUInt64LE(roundId);
+    const [roundAddress, roundBump] = pda("round", roundSeed);
+    const [bindingAddress] = pda("referral_binding", owner.toBuffer());
+    const [genesis, snapshot] = await Promise.all([
+      rpc.getGenesisHash(),
+      rpc.getMultipleAccountsInfoAndContext([roundAddress, bindingAddress],
+        "processed"),
+    ]);
+    if (genesis !== DEVNET_GENESIS_HASH ||
+        !Number.isSafeInteger(snapshot.context.slot) ||
+        snapshot.context.slot <= 0 || snapshot.value.length !== 2 ||
+        snapshot.value[1] !== null) {
+      return fail("unbound round or binding snapshot is ineligible");
+    }
+    const round = checked(snapshot.value[0] ?? null, "Round", 191, roundBump);
+    const start = read64(round, 48);
+    const end = read64(round, 56);
+    const slot = BigInt(snapshot.context.slot);
+    if (!key(round, 8).equals(vault) || read64(round, 40) !== roundId ||
+        round[189] !== 0 || start <= slot + lead || end <= start ||
+        round.subarray(64, 96).every((byte) => byte === 0)) {
+      return fail("unbound betting round is ineligible");
+    }
+    const head = await rpc.getSlot("processed");
+    if (!Number.isSafeInteger(head) || head < snapshot.context.slot ||
+        BigInt(head) - slot > 2n) {
+      return fail("unbound round context fell behind the processed tip");
+    }
+    return Object.freeze({ roundStartSlot: start, roundEndSlot: end,
       seedCommitment: Uint8Array.from(round.subarray(64, 96)) });
   };
 }

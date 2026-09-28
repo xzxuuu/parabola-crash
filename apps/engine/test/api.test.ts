@@ -76,7 +76,15 @@ test("HTTP and WebSocket publish confirmed round references and reject disallowe
       version: 4, enabled: false,
       reason: "V4 placement has not been enabled on this deployment",
     });
+    assert.deepEqual(await (await fetch(`http://127.0.0.1:${port}/api/play-v4/unbound-placement-capabilities`)).json(), {
+      version: 4, enabled: false,
+      reason: "V4 unbound-placement has not been enabled on this deployment",
+    });
     assert.equal((await fetch(`http://127.0.0.1:${port}/api/play-v4/placement`, {
+      method: "POST", headers: { Origin: "http://localhost:3000",
+        "Content-Type": "application/json" }, body: "{}",
+    })).status, 503);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/play-v4/unbound-placement`, {
       method: "POST", headers: { Origin: "http://localhost:3000",
         "Content-Type": "application/json" }, body: "{}",
     })).status, 503);

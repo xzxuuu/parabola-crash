@@ -128,13 +128,16 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
     if (!assertLease()) throw new Error("V4 cutover operator lease was lost");
     const identity = settlement.candidateIdentity;
     const placement = sponsor.placement.capabilities();
+    const unboundPlacement = sponsor.unboundPlacement?.capabilities();
     const cashout = sponsor.cashout.capabilities();
     if (identity.network !== "devnet" ||
         placement.programId !== programId.toBase58() ||
         placement.genesisHash !== DEVNET_GENESIS_HASH ||
         placement.programDataSha256 !== identity.programDataSha256 ||
         placement.idlSha256 !== identity.idlSha256 ||
-        JSON.stringify(placement) !== JSON.stringify(cashout)) {
+        JSON.stringify(placement) !== JSON.stringify(cashout) ||
+        unboundPlacement &&
+          JSON.stringify(unboundPlacement) !== JSON.stringify(cashout)) {
       throw new Error("V4 cutover settlement and sponsor identities differ");
     }
     const executor = new SourceOnlyMixedV4SettlementExecutor({
@@ -144,6 +147,7 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
     });
     if (!assertLease()) throw new Error("V4 cutover operator lease was lost");
     return Object.freeze({ settlement: executor, placement: sponsor.placement,
+      unboundPlacement: sponsor.unboundPlacement,
       cashout: sponsor.cashout,
       runCloseMaintenanceOnce: () => {
         if (!assertLease()) throw new Error("V4 close maintenance requires operator lease");
@@ -192,7 +196,8 @@ export function attachSourceOnlyV4ControllerApi(input: {
   const api = new EngineApi(store, controller, input.allowedOrigins,
     input.bankroll ?? null, input.referrals ?? null, null,
     { programId: runtime.programId, genesisHash: runtime.genesisHash },
-    null, Boolean(input.referrals), runtime.cashout, runtime.placement);
+    null, Boolean(input.referrals), runtime.cashout, runtime.placement,
+    runtime.unboundPlacement);
   controller.setViewerCountProvider(() => api.viewerCount());
   api.setFirstViewerHandler(() => { void controller.poll(); });
   controller.setBroadcaster((type, data) => api.broadcast(type, data));

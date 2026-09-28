@@ -11,9 +11,11 @@ import { EngineApi, type ApiState, type V4CashoutGateway }
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { SourceOnlyV4PlacementIngress }
   from "../src/referral-v4-placement-ingress.ts";
+import { SourceOnlyV4UnboundPlacementIngress }
+  from "../src/v4-unbound-placement-ingress.ts";
 import { V4SponsorLedger, type V4SponsorLedgerLimits }
   from "../src/referral-v4-sponsor-ledger.ts";
-import { v4SponsorIntentKey }
+import { V4_UNBOUND_CAMPAIGN, v4SponsorIntentKey }
   from "../src/referral-v4-sponsor-ledger.ts";
 import type { V4SponsorSerialWorker }
   from "../src/referral-v4-sponsor-serial-worker.ts";
@@ -45,7 +47,8 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
     uniqueOwnersPerEpoch: 10, uniqueOwnersPerReferrerEpoch: 10,
     ownerActionsPerWindow: 10, referrerActionsPerWindow: 10,
     globalActionsPerWindow: 10, actionWindowMs: 60_000,
-    campaigns: { [escrow]: { permanentLamports: 100_000n } },
+    campaigns: { [escrow]: { permanentLamports: 100_000n },
+      [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 50_000n } },
   };
   const ledger = new V4SponsorLedger(join(directory, "sponsor.sqlite"), {
     genesisHash: DEVNET_GENESIS_HASH, programId: DEVNET_PROGRAM_ID,
@@ -64,7 +67,10 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
     Buffer.from("round"), Buffer.alloc(8),
   ], programId)[0].toBase58();
   const intentKey = v4SponsorIntentKey(escrow, round, owner.toBase58());
+  const unboundKey = v4SponsorIntentKey(V4_UNBOUND_CAMPAIGN, round,
+    owner.toBase58(), "unbound");
   let calls = 0;
+  let unboundCalls = 0;
   const worker = { async place(bytes: Uint8Array,
     _pins: unknown, expected: { owner: PublicKey; referrer: PublicKey;
       sponsor: PublicKey; campaignIdHash: Uint8Array; stake: bigint;
@@ -79,7 +85,18 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
     assert.equal(expected.maxCashoutBps, 20_000);
     return { kind: "submission_unknown", intentKey,
       signature: "2".repeat(87) };
-  } } as unknown as Pick<V4SponsorSerialWorker, "place">;
+  }, async placeUnbound(bytes: Uint8Array,
+    _pins: unknown, expected: { owner: PublicKey; sponsor: PublicKey;
+      stake: bigint; roundId: bigint }) {
+    unboundCalls++;
+    assert.deepEqual(Buffer.from(bytes), raw);
+    assert.equal(expected.owner.toBase58(), owner.toBase58());
+    assert.equal(expected.sponsor.toBase58(), sponsor.publicKey.toBase58());
+    assert.equal(expected.stake, 10_000_000n);
+    assert.equal(expected.roundId, 0n);
+    return { kind: "submission_unknown", intentKey: unboundKey,
+      signature: "3".repeat(87) };
+  } } as unknown as Pick<V4SponsorSerialWorker, "place" | "placeUnbound">;
   const placement = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
     campaignIdHash, policyHash, canAdmit: () => true,
     resolveWitness: async (key, roundId) => {
@@ -89,6 +106,11 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
         roundStartSlot: 130n, roundEndSlot: 250n,
         seedCommitment: hash("sealed round") };
     } });
+  const unboundPlacement = new SourceOnlyV4UnboundPlacementIngress({
+    ledger, worker, pins, canAdmit: () => true,
+    resolveWitness: async () => ({ roundStartSlot: 130n,
+      roundEndSlot: 250n, seedCommitment: hash("sealed round") }),
+  });
   let ticketOffers = 0;
   const cashout: V4CashoutGateway = {
     capabilities: () => placement.capabilities(),
@@ -105,7 +127,8 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
   };
   const api = new EngineApi(store, state, ["http://localhost:3000"],
     null, null, null, { programId: DEVNET_PROGRAM_ID,
-      genesisHash: DEVNET_GENESIS_HASH }, null, false, cashout, placement);
+      genesisHash: DEVNET_GENESIS_HASH }, null, false, cashout, placement,
+    unboundPlacement);
   try {
     await api.listen("127.0.0.1", 0);
     const base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
@@ -123,6 +146,24 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
     assert.deepEqual(await response.json(), { kind: "submission_unknown",
       intentKey, signature: "2".repeat(87) });
     assert.equal(calls, 1);
+    const unboundPost = (payload: unknown, origin = "http://localhost:3000") =>
+      fetch(`${base}/api/play-v4/unbound-placement`, {
+        method: "POST", headers: { Origin: origin,
+          "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+    assert.equal((await unboundPost({ ...body,
+      campaign: "browser-controlled" })).status, 400);
+    assert.equal((await unboundPost(body, "http://evil.example")).status, 403);
+    const unboundResponse = await unboundPost(body);
+    assert.equal(unboundResponse.status, 202);
+    assert.deepEqual(await unboundResponse.json(), {
+      kind: "submission_unknown", intentKey: unboundKey,
+      signature: "3".repeat(87),
+    });
+    assert.equal(unboundCalls, 1);
+    assert.equal(calls, 1, "unbound request must not reach referral worker");
+    assert.equal((await fetch(`${base}/api/play-v4/unbound-placement-status?owner=${owner.toBase58()}&roundId=0`)).status, 200);
+    assert.equal((await fetch(`${base}/api/play-v4/unbound-placement-capabilities`)).status, 200);
     assert.equal((await post({ ...body, roundId: "00" })).status, 400);
     const status = await fetch(`${base}/api/play-v4/placement-status?owner=${owner.toBase58()}&roundId=0`);
     assert.equal(status.status, 200);

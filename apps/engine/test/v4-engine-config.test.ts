@@ -10,7 +10,8 @@ import test from "node:test";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { EngineStore } from "../src/store.ts";
-import { V4SponsorLedger } from "../src/referral-v4-sponsor-ledger.ts";
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN }
+  from "../src/referral-v4-sponsor-ledger.ts";
 import { DEVNET_GENESIS_HASH } from "../src/cluster.ts";
 import { assertExistingV4SponsorJournal, loadV4EngineConfig }
   from "../src/v4-engine-config.ts";
@@ -54,6 +55,31 @@ test("private V4 engine config derives one campaign budget from the reviewed IDL
     assert.deepEqual(Object.keys(config.limits.campaigns), [escrow]);
     assert.equal(config.limits.campaigns[escrow]?.permanentLamports, 50_000_000n);
     assert.equal(config.cashoutReview.minimumRemainingBlockHeights, 20n);
+  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+});
+
+test("private unbound budget is explicit and separate from the referral campaign", () => {
+  const f = fixture();
+  try {
+    const limits = f.config.limits as Record<string, unknown>;
+    limits.unboundCampaignPermanentLamports = "20000000";
+    f.save();
+    const config = loadV4EngineConfig(f.path);
+    assert.equal(config.limits.campaigns[V4_UNBOUND_CAMPAIGN]?.permanentLamports,
+      20_000_000n);
+    assert.equal(Object.keys(config.limits.campaigns).length, 2);
+    limits.unboundCampaignPermanentLamports = "100000001";
+    f.save();
+    assert.throws(() => loadV4EngineConfig(f.path),
+      /campaign cap exceeds the global daily cap/);
+    limits.unboundCampaignPermanentLamports = "0";
+    f.save();
+    assert.throws(() => loadV4EngineConfig(f.path),
+      /unbound campaign cap is outside u64/);
+    delete limits.unboundCampaignPermanentLamports;
+    f.save();
+    assert.equal(loadV4EngineConfig(f.path).limits.campaigns[V4_UNBOUND_CAMPAIGN],
+      undefined);
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 

@@ -6,14 +6,18 @@ import { sampleV4ArchivalHeaderAgreement }
 import { assertIndependentReferralRpc } from "./referral-campaign-chain.ts";
 import { verifySourceOnlyV4DeploymentPair }
   from "./referral-v4-deployment-gate.ts";
-import { createSourceOnlyV4PlacementWitnessResolver }
+import { createSourceOnlyV4PlacementWitnessResolver,
+  createSourceOnlyV4UnboundWitnessResolver }
   from "./referral-v4-placement-witness.ts";
 import { SourceOnlyV4PlacementIngress }
   from "./referral-v4-placement-ingress.ts";
+import { SourceOnlyV4UnboundPlacementIngress }
+  from "./v4-unbound-placement-ingress.ts";
 import { SourceOnlyV4CashoutTicketPool }
   from "./referral-v4-cashout-ticket-pool.ts";
 import type { V4CashoutReview } from "./referral-v4-cashout-quote.ts";
-import { V4SponsorLedger, type V4SponsorLedgerLimits }
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN,
+  type V4SponsorLedgerLimits }
   from "./referral-v4-sponsor-ledger.ts";
 import { evaluateV4SponsorRetention,
   readV4SponsorRetentionJournal, type V4SponsorRetentionResult }
@@ -47,6 +51,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   recoveryMode?: boolean;
 }): Promise<Readonly<{
   placement: SourceOnlyV4PlacementIngress;
+  unboundPlacement: SourceOnlyV4UnboundPlacementIngress | null;
   cashout: SourceOnlyV4CashoutTicketPool;
   closeMaintenance: V4SponsorCloseMaintenance;
   recovery: V4SponsorRecovery | null;
@@ -205,6 +210,11 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     const placement = new SourceOnlyV4PlacementIngress({ ledger, worker,
       pins, campaignIdHash, policyHash, resolveWitness: witness,
       canAdmit: admissionOpen });
+    const unboundPlacement = Object.hasOwn(limits.campaigns,
+      V4_UNBOUND_CAMPAIGN)
+      ? new SourceOnlyV4UnboundPlacementIngress({ ledger, worker, pins,
+        resolveWitness: createSourceOnlyV4UnboundWitnessResolver({
+          rpc: providers[0] }), canAdmit: admissionOpen }) : null;
     const cashout = new SourceOnlyV4CashoutTicketPool(ledger, worker,
       pins, cashoutReview);
     const timer = setInterval(() => { void refreshRetention().catch(() => {}); },
@@ -214,7 +224,8 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
       closed = true;
       clearInterval(timer);
     };
-    return Object.freeze({ placement, cashout, closeMaintenance, recovery,
+    return Object.freeze({ placement, unboundPlacement, cashout,
+      closeMaintenance, recovery,
       retentionAtStartup,
       admissionOpen, refreshRetention, close: () => {
         stopAdmission();

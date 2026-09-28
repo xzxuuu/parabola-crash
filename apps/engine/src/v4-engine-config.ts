@@ -8,7 +8,7 @@ import { DEVNET_PROGRAM_ID } from "./cluster.ts";
 import { REVIEW_CANDIDATE_V4_IDL_SHA256 }
   from "./referral-v4-deployment-gate.ts";
 import type { V4CashoutReview } from "./referral-v4-cashout-quote.ts";
-import type { V4SponsorLedgerLimits }
+import { V4_UNBOUND_CAMPAIGN, type V4SponsorLedgerLimits }
   from "./referral-v4-sponsor-ledger.ts";
 
 export type V4EngineConfig = Readonly<{
@@ -160,12 +160,15 @@ export function loadV4EngineConfig(path: string): V4EngineConfig {
     Buffer.from("referral_escrow_v4"), campaignIdHash,
   ], new PublicKey(DEVNET_PROGRAM_ID))[0].toBase58();
   const limitsRaw = record(parsed!.limits);
+  const unboundEnabled = Object.hasOwn(limitsRaw,
+    "unboundCampaignPermanentLamports");
   exactKeys(limitsRaw, ["rollingDayPermanentLamports",
     "outstandingPlayBetRentLamports", "minimumWalletReserveLamports",
     "uniqueOwnersPerEpoch", "uniqueOwnersPerReferrerEpoch",
     "ownerActionsPerWindow", "referrerActionsPerWindow",
     "globalActionsPerWindow", "actionWindowMs",
-    "campaignPermanentLamports"]);
+    "campaignPermanentLamports",
+    ...(unboundEnabled ? ["unboundCampaignPermanentLamports"] : [])]);
   const limits: V4SponsorLedgerLimits = {
     rollingDayPermanentLamports: decimal(limitsRaw.rollingDayPermanentLamports,
       "rolling day cap", 1n),
@@ -183,10 +186,13 @@ export function loadV4EngineConfig(path: string): V4EngineConfig {
       "global actions", 100_000),
     actionWindowMs: count(limitsRaw.actionWindowMs, "action window", 86_400_000),
     campaigns: { [escrow]: { permanentLamports:
-      decimal(limitsRaw.campaignPermanentLamports, "campaign cap", 1n) } },
+      decimal(limitsRaw.campaignPermanentLamports, "campaign cap", 1n) },
+      ...(unboundEnabled ? { [V4_UNBOUND_CAMPAIGN]: {
+        permanentLamports: decimal(limitsRaw.unboundCampaignPermanentLamports,
+          "unbound campaign cap", 1n) } } : {}) },
   };
-  if (limits.campaigns[escrow]!.permanentLamports >
-      limits.rollingDayPermanentLamports) {
+  if (Object.values(limits.campaigns).some((campaign) =>
+    campaign.permanentLamports > limits.rollingDayPermanentLamports)) {
     fail("campaign cap exceeds the global daily cap");
   }
   const cashoutRaw = record(parsed!.cashoutReview);

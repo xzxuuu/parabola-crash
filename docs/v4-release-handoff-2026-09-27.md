@@ -303,12 +303,17 @@ delegate, sponsor rent payer, live round, session, fee, code, and cutoff before
 the existing ticket and exclusive sponsor worker can save exact signed bytes.
 The journal binds the unbound action to the placement; finalized receipt and
 archival absence paths retain their fee-only accounting, and restart holds an
-uncertain signed request. No browser cashout route is enabled yet.
-Private
-runtime budget configuration, HTTP ingress, and browser routing remain open.
-No unbound route is enabled in the live V2 engine or V4 runtime.
-All 415 engine tests, engine typecheck, and the 128-file review-pin check pass
-for this source snapshot.
+uncertain signed request. The private V4 configuration now accepts a separate,
+explicit unbound campaign cap. With that cap, the source-only V4 runtime
+assembles an unbound witness and ingress under the same exclusive sponsor
+worker, journal, retention gate, deployment pins, and cashout gateway.
+Separate `/api/play-v4/unbound-placement` and read-only status/capability
+routes enforce the same bounded body and browser-origin checks as referral
+placement. The browser cannot choose the route or sponsor campaign. The live
+V2 engine supplies no V4 gateway, and no browser unbound placement flow is
+enabled. An independent review, deployed candidate, and Devnet drill remain
+required before enabling paid sponsorship. All 418 engine tests and engine
+typecheck pass for this source snapshot.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet
@@ -591,8 +596,7 @@ and LiteSVM contract evidence and exact candidate hashes are in
    client with deployment-capability checks. A cross-boundary test passes the
    browser's signed bytes through the engine's exact placement inspector and
    candidate IDL. The live game still needs the
-   actual V4 route integration, an integrated V4 engine configuration, and a
-   real V4 latency drill.
+   actual V4 browser route integration and a real V4 latency drill.
    An in-process HTTP-to-ingress fixture verifies that a browser cannot
    replace the server-owned referrer or campaign, and the ingress rejects a
    worker result for another intent.
