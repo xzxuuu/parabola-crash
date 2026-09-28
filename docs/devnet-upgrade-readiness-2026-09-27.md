@@ -497,6 +497,16 @@ cutover because rent, balance, and vault state can change. Funding clears the
 previous shortage; independent review, archival operations, coordinated
 runtime/ABI integration, and a paused/drained cutover remain open.
 
+After that snapshot, the V2 engine and web server were restarted. The engine
+initially reported `/readyz` 503 because its separate operator wallet held
+0.042818920 SOL, below the 0.043585520 SOL round-opening reserve. An airdrop
+attempt failed. A disposable project test player wallet then sent **0.010000000
+Devnet SOL** to the operator in finalized transaction
+`1yscLX3g76CAVp3WQ1FzAGpCh7PubFazJbZmzHxkrvRQUejHHEVDXAuQySLDuALduqobMxS4cL5sNZvjB3mykfV`.
+The upgrade admin was not charged. The engine opened V2 round 579 and `/readyz`
+and `/game` both returned HTTP 200. This is a short-lived operating top-up,
+not evidence of V4 readiness; the operator's rent reserve needs monitoring.
+
 ## Earlier read-only quote at finalized slot 504929073
 
 The pinned staged V4 ELF and Devnet IDL again matched their exact review
