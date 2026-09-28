@@ -156,7 +156,15 @@ export class EngineController implements ApiState {
   snapshot(now = performance.now()): EngineSnapshot {
     const active = this.store.getActiveRound();
     const latest = active ?? this.store.listRounds(1)[0] ?? null;
-    const stale = this.lastVaultAt > 0 && now - this.lastVaultAt > this.freshnessMs();
+    // An empty-round cooldown deliberately skips RPC reads for longer than
+    // the ordinary freshness window. Keep its actionable status visible;
+    // active rounds and transport failures must still fail closed as stale.
+    const plannedIdlePause = !active &&
+      now < this.idlePollNotBefore + this.freshnessMs() &&
+      (this.lastError === "new rounds are cooling down after an empty flight" ||
+        this.lastError === "round opening budget reached for the last 24 hours");
+    const stale = !plannedIdlePause && this.lastVaultAt > 0 &&
+      now - this.lastVaultAt > this.freshnessMs();
     let multiplierBps: number | null = null;
     if (!stale && active && this.currentSlot && active.startSlot && active.endSlot && active.phase === "live") {
       const slot = BigInt(this.currentSlot);

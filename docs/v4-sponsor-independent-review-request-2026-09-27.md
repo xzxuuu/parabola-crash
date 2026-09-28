@@ -75,8 +75,8 @@ header match.
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
 | `apps/engine/src/api.ts` | `33bd21249b9adf3e4727c0f7d24d7b56889b852b1f950341ae3ae1bfa769e495` |
 | `apps/engine/test/api.test.ts` | `8d514731ce94ad7ab3cb2f90d5100dbd9c9eba96a007c41b382f6a9e711e4e2d` |
-| `apps/engine/src/controller.ts` | `1567c2da669145de406a4cabe2ea6cb9990af92acb5ed54df8c4640a5b27b4c5` |
-| `apps/engine/test/controller.test.ts` | `5ca6ae9c643f10e7b5c6a4dcaee4c4f41ae74c2741749a8ab9bb3a6085c76c81` |
+| `apps/engine/src/controller.ts` | `d2f8a43adcdec552ece659954e11caa6101b52ace53bf04c0dc12be739de1c1b` |
+| `apps/engine/test/controller.test.ts` | `612c63f36e5295923c6051f1efc9ae2ba1d07f3d93d943e938b76d819d871c82` |
 | `apps/engine/src/mixed-v4-settlement.ts` | `b58e47344f463498d167b667695ec6209b6913c709c04cf020375a0285b1cc7b` |
 | `apps/engine/src/mixed-v4-settlement-executor.ts` | `0a9b045b8efd694c44f0485b2ba83c621feb30727d73a799b6be8b5f87681776` |
 | `apps/engine/src/mixed-v4-settlement-receipt.ts` | `dc595691249cf01365ea385a4edfe9bcf0a85ce72b6811d51b8815711f2dea12` |

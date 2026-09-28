@@ -282,6 +282,33 @@ test("a frozen confirmed vault slot halts round mutations until context advances
   } finally { store.close(); }
 });
 
+test("planned idle backoff keeps the cooldown reason visible without hiding real stale RPC", () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  try {
+    const chain = new FakeChain(store.provisionChain(2).anchor);
+    const controller = new EngineController(store, chain);
+    const now = 20_000;
+    Object.assign(controller, {
+      status: "degraded",
+      lastVaultAt: now - 10_001,
+      idlePollNotBefore: now + 2_000,
+      lastError: "new rounds are cooling down after an empty flight",
+    });
+    assert.equal(controller.snapshot(now).error,
+      "new rounds are cooling down after an empty flight");
+    assert.equal(controller.snapshot(now + 2_001).error,
+      "new rounds are cooling down after an empty flight");
+    assert.equal(controller.snapshot(now + 12_001).error,
+      "confirmed RPC state is stale");
+    Object.assign(controller, {
+      idlePollNotBefore: now + 2_000,
+      lastError: "RPC unavailable",
+    });
+    assert.equal(controller.snapshot(now).error,
+      "confirmed RPC state is stale");
+  } finally { store.close(); }
+});
+
 test("round opens, captures future-slot entropy, reveals a verified proof, then links next commitment", async () => {
   const store = new EngineStore(":memory:", randomBytes(32));
   try {
