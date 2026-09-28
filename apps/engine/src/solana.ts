@@ -38,6 +38,37 @@ const SERVED_IDL = JSON.parse(readFileSync(
       accounts?: Array<{ name: string; writable?: boolean; signer?: boolean }> }>;
   };
 
+/** The V4 candidate reuses this gateway for round mutation and legacy account
+ * reads. Refuse to start if the staged IDL changes any of those exact shapes. */
+export function assertV4SharedRoundGatewayAbi(candidateBytes: Uint8Array,
+  programId: string): void {
+  let candidate: { address?: string; instructions?: Array<{ name: string }>;
+    accounts?: Array<{ name: string }>; types?: Array<{ name: string }> };
+  try { candidate = JSON.parse(Buffer.from(candidateBytes).toString("utf8")); }
+  catch { throw new Error("V4 shared gateway IDL is invalid JSON"); }
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    throw new Error("V4 shared gateway IDL is invalid JSON");
+  }
+  const names = ["open_round", "capture_entropy", "reveal_round", "cancel_round"];
+  const accountNames = ["Vault", "Round", "ExitGuard", "Bet", "PlayBet"];
+  const sameNamed = (a: Array<{ name: string }> | undefined,
+    b: Array<{ name: string }> | undefined, name: string) => {
+    const left = a?.filter((item) => item.name === name) ?? [];
+    const right = b?.filter((item) => item.name === name) ?? [];
+    return left.length === 1 && right.length === 1 &&
+      JSON.stringify(left[0]) === JSON.stringify(right[0]);
+  };
+  const served = SERVED_IDL as typeof candidate;
+  if (candidate.address !== programId ||
+      names.some((name) => !sameNamed(served.instructions,
+        candidate.instructions, name)) ||
+      accountNames.some((name) => !sameNamed(served.accounts,
+        candidate.accounts, name) ||
+        !sameNamed(served.types, candidate.types, name))) {
+    throw new Error("V4 shared round gateway ABI differs from the served layout");
+  }
+}
+
 export const SETTLEMENT_PAYOUT_ARGUMENT = (() => {
   const shapes = ["settle_bet", "settle_play_bet"].map((name) =>
     SERVED_IDL.instructions?.find((instruction) => instruction.name === name)?.args);

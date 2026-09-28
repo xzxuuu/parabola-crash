@@ -64,8 +64,9 @@ header match.
 | `apps/engine/src/referral-v4-archival-header.ts` | `df85c45a16e9054b27bbfc1a13610b3617922ed0f0dca1823efcb9dfc3f4bc70` |
 | `apps/engine/test/referral-v4-archival-header.test.ts` | `6d1622a70140c0cdb769862b4a34593ff466274fb51051b23fc01a543cce1f8c` |
 | `apps/engine/src/referral-v4-runtime.ts` | `c4a2bb0b1aaccce8b7d7917ea120597874383bc55088df3fc6216ccb5618cc5c` |
-| `apps/engine/src/v4-cutover-runtime.ts` | `895d9a45ea06108064b1ee51e40964a697b1247a805fe5117646feef273fa5d3` |
-| `apps/engine/test/referral-v4-runtime.test.ts` | `c5d0c86c7e108f4dcf821489472caa24643743cd89ec96685ab8dd7576117cea` |
+| `apps/engine/src/solana.ts` | `a24cb4934b0ff89d6e9212db5ad926915e6c317af2516f5245af50fc2a1077bd` |
+| `apps/engine/src/v4-cutover-runtime.ts` | `f15fb36e37eb4bb713a59c2cb612b899a9d62ddcc1c120e9efeae1f6bcc235e1` |
+| `apps/engine/test/referral-v4-runtime.test.ts` | `2ab83671961476d4113012c5eeb90bc2f1ec051f82d1066dcbfc208b40f7a214` |
 | `apps/engine/src/v4-engine-config.ts` | `77e47c1314831f130c68366ff745bec265fd1d2343761a5ddb0fe8b93fcc1763` |
 | `apps/engine/src/main-v4-candidate.ts` | `a296e23d07965a60608713a191dcdb822f613300bebf35aa0e71963161762549` |
 | `apps/engine/src/operator-lease-heartbeat.ts` | `18310370a5e2305e759c19abd8e0cb84e9c325fbea4618e38b18ff3c76e0b026` |

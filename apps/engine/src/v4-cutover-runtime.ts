@@ -17,6 +17,7 @@ import type { V4SponsorLedgerLimits }
   from "./referral-v4-sponsor-ledger.ts";
 import type { EngineStore } from "./store.ts";
 import type { ReferralService } from "./referrals.ts";
+import { assertV4SharedRoundGatewayAbi } from "./solana.ts";
 
 async function assertV4OperatorVaultPair(providers: readonly [Connection, Connection],
   programId: PublicKey, operator: PublicKey): Promise<void> {
@@ -112,6 +113,7 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
   }
   const programId = new PublicKey(DEVNET_PROGRAM_ID);
   assertV4BindingAbi(idlBytes, programId);
+  assertV4SharedRoundGatewayAbi(idlBytes, programId.toBase58());
   const settlement = await SourceOnlyMixedV4SettlementGateway.create(
     providers[0], programId, {
       network: "devnet", programDataSha256, idlSha256,

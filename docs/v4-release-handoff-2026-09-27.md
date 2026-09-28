@@ -725,6 +725,13 @@ both custody directories, rejects partial publication, drills an authenticated
 restore, and compares the restored signature chain with the current journal.
 It returns unhealthy if the local pair is stale or the journal has advanced.
 This is not an off-host checkpoint or a scheduled monitor.
+The candidate cutover now compares its reviewed V4 IDL with the served round
+gateway's exact open, capture, reveal, and cancel instructions and the Vault,
+Round, ExitGuard, Bet, and PlayBet layouts before opening sponsor custody.
+The staged candidate passes; mutated round metas and PlayBet fields fail the
+focused fixture. This protects the V4 process from running its shared round
+gateway against a changed ABI, but does not replace a deployed transaction
+rehearsal.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet

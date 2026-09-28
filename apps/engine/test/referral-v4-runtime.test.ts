@@ -18,6 +18,7 @@ import { ReferralService } from "../src/referrals.ts";
 import { assertV4BindingAbi, attachSourceOnlyV4ControllerApi,
   createSourceOnlyV4CutoverRuntime }
   from "../src/v4-cutover-runtime.ts";
+import { assertV4SharedRoundGatewayAbi } from "../src/solana.ts";
 
 const bundle = new URL("../../../review-candidates/v4-devnet-2026-09-27/",
   import.meta.url);
@@ -41,6 +42,23 @@ test("V4 invite binding ABI matches the wallet instruction builder", () => {
   binding.accounts[1]!.signer = false;
   assert.throws(() => assertV4BindingAbi(Buffer.from(JSON.stringify(altered)),
     programId), /binding instruction differs/);
+});
+
+test("V4 candidate preserves the shared round gateway ABI and legacy layouts", () => {
+  assert.doesNotThrow(() => assertV4SharedRoundGatewayAbi(idlBytes,
+    programId.toBase58()));
+  const changedRound = JSON.parse(idlBytes.toString("utf8"));
+  changedRound.instructions.find((item: { name: string }) =>
+    item.name === "open_round").accounts[3].writable = false;
+  assert.throws(() => assertV4SharedRoundGatewayAbi(
+    Buffer.from(JSON.stringify(changedRound)), programId.toBase58()),
+  /shared round gateway ABI differs/);
+  const changedAccount = JSON.parse(idlBytes.toString("utf8"));
+  changedAccount.types.find((item: { name: string }) =>
+    item.name === "PlayBet").type.fields.pop();
+  assert.throws(() => assertV4SharedRoundGatewayAbi(
+    Buffer.from(JSON.stringify(changedAccount)), programId.toBase58()),
+  /shared round gateway ABI differs/);
 });
 
 function rpc(endpoint: string, program: AccountInfo<Buffer>,

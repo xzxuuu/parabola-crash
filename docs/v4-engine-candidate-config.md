@@ -42,7 +42,8 @@ or reset its rent liabilities.
     "referrerActionsPerWindow": 8,
     "globalActionsPerWindow": 20,
     "actionWindowMs": 60000,
-    "campaignPermanentLamports": "50000000"
+    "campaignPermanentLamports": "50000000",
+    "unboundCampaignPermanentLamports": "50000000"
   },
   "cashoutReview": {
     "minimumSponsorReserveLamports": "10000000",
@@ -57,8 +58,13 @@ loader derives the single allowed escrow PDA from `campaignIdHash` and the
 fixed Devnet program ID. It rejects extra fields, noncanonical decimal
 amounts, a campaign cap above the rolling day cap, weak cashout bounds, a
 public config file or parent directory, and IDL bytes outside the exact
-reviewed candidate hash. The sponsor runtime verifies its keypair only after
-acquiring the exclusive journal lock.
+reviewed candidate hash. The optional unbound cap enables ordinary play for a
+wallet without a finalized invite binding; omit it only if general play is
+intentionally closed. Adding it to an existing journal changes the journal's
+settings identity and requires a reviewed transition. The cutover also checks
+that the reviewed V4 IDL preserves the shared round gateway instructions and
+legacy account layouts before it opens a sponsor journal. The sponsor runtime
+verifies its keypair only after acquiring the exclusive journal lock.
 
 ## First-time journal provisioning
 
