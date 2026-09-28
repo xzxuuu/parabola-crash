@@ -1,5 +1,18 @@
 # V4 paid referral release handoff — 27 September 2026
 
+## Local V2-to-V4 upgrade rehearsal — 28 September 2026
+
+`bash scripts/test-v2-v4-upgrade.sh` loads the pinned V2 rollback ELF at the
+Devnet program address in a disposable local validator, creates a V2 vault,
+ExitGuard, and LP position, and upgrades that address to the exact staged V4
+ELF. The test confirms ProgramData bytes, unchanged legacy account bytes and
+balances, V4 decoding of the legacy accounts, creation of the V4 referral
+router, and a post-upgrade LP withdrawal. This passed locally on 28 September.
+Its pinned V2 inputs are in
+[`review-candidates/v2-devnet-2026-09-28`](../review-candidates/v2-devnet-2026-09-28/README.md).
+It does not replace a live Devnet upgrade smoke test, an independent review, or
+the sponsor archival and off-host backup gates.
+
 ## Current state
 
 The live Devnet program and served web IDL remain V2. V4 paid referrals are

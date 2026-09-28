@@ -190,7 +190,7 @@ header match.
 | `scripts/check-v4-award-backup-health.mjs` | `aae9780d9b6e33a4c24a90cc78b0ae99ce7a9a2eec166063cc0df490a099fc7d` |
 | `scripts/check-v4-sponsor-backup-health.mjs` | `876fb2b545497a94bf67d676d8ea5e08d735308c07f940ff5a56edd6539be6d5` |
 | `scripts/check-v4-sponsor-backup-health.test.mjs` | `ac251183bb3b572d2e87badf3d6a59f7b03b5eee7693a203dca7b4f020557bce` |
-| `scripts/test-contract.sh` | `e3af73fccb0ef082e8cf11598af0979aa72dbb5098c1b86862bb7df7a0071968` |
+| `scripts/test-contract.sh` | `4c0db52f0886095b830c9ec5645f0b7f79c736dbf8f22ab7c921c72367f03fb2` |
 | `scripts/test-v4-candidate-contracts.sh` | `20b72335b80567313c22bd8a8d2b4bc40b8d34fe40b8ca3a543c5b4da2546269` |
 | `tests/contract-referral-play-v4.localnet.test.mjs` | `128f6058f82a077091649c9ec7b65c012db0cf6cce04c32dfada92e47c4328a4` |
 | `tests/contract-v4-rent-litesvm.test.mjs` | `5f2220d48afb40d720607220df0db3196f259978a99622c4ebf4eacd8ff77bd9` |

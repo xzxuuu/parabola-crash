@@ -34,6 +34,25 @@ if [[ "$review_bundle" == "1" ]]; then
   expected_program_id="9gVRGtjJ6kcP7d86Xy9ZdfCNqnKyz79PEANBmbqZogcB"
   program_elf="$PWD/review-candidates/v4-devnet-2026-09-27/crash_bankroll.so"
   test_idl="$PWD/review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json"
+  if [[ "${CONTRACT_TEST_V2_UPGRADE:-0}" == "1" ]]; then
+    v4_program_elf="$program_elf"
+    v4_test_idl="$test_idl"
+    v2_program_elf="${CONTRACT_TEST_V2_ELF:?V2 upgrade rehearsal needs CONTRACT_TEST_V2_ELF}"
+    v2_test_idl="${CONTRACT_TEST_V2_IDL:?V2 upgrade rehearsal needs CONTRACT_TEST_V2_IDL}"
+    node --input-type=module - "$v2_program_elf" "$v2_test_idl" <<'NODE'
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+const [, , elfPath, idlPath] = process.argv;
+const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
+assert.equal(sha(elfPath), '5d0ebc121af6b9bb7f9cc0db44189bd6e293c47d45b649d9cbd425bdfefecbbd',
+  'V2 ELF differs from the saved live Devnet rollback artifact');
+assert.equal(sha(idlPath), '02b66cd693550c00424271680daa8a966739d0cc6b99613c544a0d05fd980948',
+  'V2 IDL differs from the saved rollback artifact');
+NODE
+    program_elf="$v2_program_elf"
+    test_idl="$v2_test_idl"
+  fi
 else
   # Public, intentionally insecure fixture for ephemeral localnet tests.
   if [[ ! -f target/deploy/crash_bankroll-keypair.json ]]; then
@@ -233,6 +252,8 @@ run_contract_test() {
   ANCHOR_WALLET="$PWD/target/test-wallet.json" \
   CONTRACT_TEST_IDL_PATH="$test_idl" \
   CONTRACT_TEST_BINARY_PATH="$program_elf" \
+  CONTRACT_TEST_V4_ELF="${v4_program_elf:-}" \
+  CONTRACT_TEST_V4_IDL="${v4_test_idl:-}" \
   CONTRACT_TEST_PROGRAM_ID="$expected_program_id" \
   CONTRACT_TEST_USE_GENESIS_MINT="$contract_test_use_genesis_mint" \
   CONTRACT_TEST_WARP_STATE_FILE="$warp_state_file" \
