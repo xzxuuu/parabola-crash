@@ -340,6 +340,14 @@ context slot. This is arithmetic verification of reported account bytes, not
 proof of canonical transaction history or deployed program identity. All 169
 web tests, web typecheck, and the production web build pass for this source
 snapshot. No live Devnet V4 transaction has exercised this panel.
+The V4 panel now reads its active wager and sponsor journal before the broad
+open-position recovery scan. A verified finalized placement can start cashout
+ticket preparation without waiting for that scan or for a fresh engine
+WebSocket phase message. Ticket preparation still independently requires a
+finalized sponsor placement, an open processed-bank position, and the
+reviewed candidate identity. The 3-second account poll, finalization delay,
+ticket quote, and sponsor click path have not been measured against a V4
+Devnet deployment; this UI change alone does not establish cashout latency.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet

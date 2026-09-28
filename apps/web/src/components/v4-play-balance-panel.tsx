@@ -247,6 +247,36 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       }
       return;
     }
+    // Read the active wager before the broad recovery scan. A slow archival
+    // getProgramAccounts call must not delay the already-finalized cashout path.
+    const activeFlow = flowRef.current;
+    const activeRound = flowRoundRef.current;
+    let activePositionError: string | null = null;
+    if (activeFlow && activeRound !== null) {
+      try {
+        const observed = await activeFlow.observe("finalized");
+        if (epoch !== refreshEpoch.current || flowRef.current !== activeFlow) return;
+        const route = activeFlow instanceof SourceOnlyV4UnboundPlayFlow
+          ? "unbound" as const : "referral" as const;
+        if (positionChoice === "auto" ||
+            positionChoice === `${route}:${activeRound.toString()}`) {
+          setPosition({ ...observed.position, route } as V4AnyPlayPosition);
+        }
+        const kind = String((observed.journal as { kind?: unknown }).kind || "unverified");
+        setJournalKind(kind);
+        if ((observed.position.kind === "missing" &&
+            ["finalized_failure", "proven_absent", "rent_recovered"].includes(kind)) ||
+            (observed.position.kind === "present" &&
+            ["won", "lost", "refunded"].includes(observed.position.outcome))) {
+          activeFlow.dispose(); flowRef.current = null; flowRoundRef.current = null;
+          setTicketState("idle");
+        }
+      } catch (error) {
+        activePositionError = error instanceof Error
+          ? error.message : "Active V4 position read unavailable.";
+        if (epoch === refreshEpoch.current) setPositionError(activePositionError);
+      }
+    }
     try {
       const ids: bigint[] = [];
       const add = (id: bigint | null) => {
@@ -327,30 +357,13 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         foundPositions.find((item) => item.roundId === flowRoundRef.current &&
           item.route === activeRoute) || null;
       if (epoch === refreshEpoch.current) {
-        setPositions(foundPositions); setPosition(selected);
-        setPositionError(null);
-      }
-      const flow = flowRef.current;
-      if (flow && flowRoundRef.current !== null) {
-        const observed = await flow.observe("finalized");
-        if (epoch !== refreshEpoch.current) return;
-        const route = flow instanceof SourceOnlyV4UnboundPlayFlow
-          ? "unbound" as const : "referral" as const;
-        if (positionChoice === "auto" ||
-            positionChoice === `${route}:${flowRoundRef.current.toString()}`) {
-          setPosition({ ...observed.position, route } as V4AnyPlayPosition);
+        setPositions(foundPositions);
+        if (activePositionError || !activeFlow || flowRef.current !== activeFlow ||
+            (positionChoice !== "auto" &&
+            positionChoice !== `${activeRoute}:${activeRound?.toString()}`)) {
+          setPosition(selected);
         }
-        setJournalKind(String((observed.journal as { kind?: unknown }).kind || "unverified"));
-        if (observed.position.kind === "missing" &&
-            ["finalized_failure", "proven_absent", "rent_recovered"].includes(
-              String((observed.journal as { kind?: unknown }).kind))) {
-          flow.dispose(); flowRef.current = null; flowRoundRef.current = null;
-          setTicketState("idle");
-        } else if (observed.position.kind === "present" &&
-            ["won", "lost", "refunded"].includes(observed.position.outcome)) {
-          flow.dispose(); flowRef.current = null; flowRoundRef.current = null;
-          setTicketState("idle");
-        }
+        setPositionError(activePositionError);
       }
     } catch (error) {
       if (epoch === refreshEpoch.current) setPositionError(error instanceof Error
@@ -374,7 +387,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   useEffect(() => {
     const flow = flowRef.current;
     if (!flow || ticketPrepRef.current || flow.cashoutState !== "idle" ||
-        !live || round?.phase !== "live" || !openPosition || windowClosed ||
+        !openPosition || windowClosed ||
         journalKind !== "finalized_success" ||
         position?.roundId !== flowRoundRef.current ||
         position?.route !== flowRoute) return;
@@ -384,8 +397,8 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       .catch((error) => setSponsorError(error instanceof Error
         ? error.message : "V4 cashout ticket unavailable."))
       .finally(() => { ticketPrepRef.current = false; });
-  }, [journalKind, live, openPosition, windowClosed, position?.roundId,
-    position?.observedSlot, position?.route, round?.phase,
+  }, [journalKind, openPosition, windowClosed, position?.roundId,
+    position?.observedSlot, position?.route,
     ticketState]);
 
   async function ownerAction(kind: "fund-authorize" | "fund" | "authorize" |

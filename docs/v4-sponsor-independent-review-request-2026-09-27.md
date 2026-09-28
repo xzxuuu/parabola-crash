@@ -131,7 +131,7 @@ header match.
 | `apps/web/src/lib/v4-game-activation.test.ts` | `21e486e34edce955062eb2614de6f0620740b2633a12ab203cb09ec1d9673093` |
 | `apps/web/src/lib/v4-game-browser.ts` | `4f120d0d76ce3848db5ec5bbe8aca4380385dfbcb96a13a129440d2561748d06` |
 | `apps/web/src/components/dashboard.tsx` | `5fadb592c4cdf0945e214fb7f4bf6b137f643d82cf960046c8b56caa32949ced` |
-| `apps/web/src/components/v4-play-balance-panel.tsx` | `124d463295e07cedbe232886fcf797ab53d48d283a8b7e249d934ea75c0bbc11` |
+| `apps/web/src/components/v4-play-balance-panel.tsx` | `e77083f6e694131dfa6d21513e0dd16da9ae298c774f25867c49cb129760e444` |
 | `apps/web/src/components/fairness-verifier.tsx` | `a44ae0c30963166e858db7f3d1957484b2e967a5adc871c79a69c9f9f11ca420` |
 | `apps/web/src/components/play-balance-panel.module.css` | `d8c5ee4d6017a28eba4cb71da01f74e316f800068f42e63e38674e5848269ae8` |
 | `apps/web/src/app/vaporwave.css` | `ef3f6a2dbe9516032e353eec0067b0887da88765265afbd702d74847d28e1a42` |
