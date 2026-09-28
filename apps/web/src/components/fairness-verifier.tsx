@@ -13,6 +13,7 @@ import { normalizeDecodedBet, normalizeDecodedRound } from "@/lib/decoded-accoun
 import { decodePlayBetAccount, PLAY_BET_ACCOUNT_BYTES } from "@/lib/play-bet-account";
 import { playBetPda } from "@/lib/play-session";
 import { portableFairnessProofJson } from "@/lib/portable-fairness-proof";
+import { readV4BetProof } from "@/lib/v4-bet-proof";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 
 type Proof = {
@@ -28,7 +29,8 @@ type Proof = {
 
 type BetProof = {
   address: string;
-  betType: "Wallet bet" | "Play balance bet";
+  betType: "Wallet bet" | "Play balance bet" |
+    "V4 invite Play balance" | "V4 standard Play balance";
   roundId: string;
   player: string;
   stakeLamports: string;
@@ -152,6 +154,12 @@ export function FairnessVerifier() {
       ]);
       const betInfo = betObserved.value;
       if (!betInfo || !betInfo.owner.equals(programId)) throw new Error("Bet account was not found for this program and network.");
+      if (betInfo.data.length === 298 ||
+          process.env.NEXT_PUBLIC_V4_GAME_ENABLED === "true" &&
+            betInfo.data.length === 186) {
+        setBetProof(await verifyV4Bet(address));
+        return;
+      }
       const coder = new BorshAccountsCoder(await loadProgramIdl());
       const isPlayBet = betInfo.data.length === PLAY_BET_ACCOUNT_BYTES;
       const bet = isPlayBet
@@ -218,6 +226,93 @@ export function FairnessVerifier() {
         roundState, ok: errors.length === 0, errors, portableProof });
     } catch (cause) { setBetError(cause instanceof Error ? cause.message : "Bet verification failed."); }
     finally { setBetWorking(false); }
+  }
+
+  async function verifyV4Bet(address: PublicKey): Promise<BetProof> {
+    if (!programId) throw new Error("Configure a program ID to verify V4 play.");
+    const evidence = await readV4BetProof({ connection, programId, address });
+    const position = evidence.position;
+    if (!["won", "lost", "refunded"].includes(position.outcome)) {
+      throw new Error("This V4 bet has not settled on-chain yet.");
+    }
+    const coder = new BorshAccountsCoder(await loadProgramIdl());
+    const round = normalizeDecodedRound(coder.decode("Round",
+      evidence.round.data) as Record<string, unknown>);
+    const roundId = position.roundId.toString();
+    if (round.id !== roundId ||
+        !roundPda(programId, roundId).equals(position.round) ||
+        !round.vault.equals(vaultPda(programId)) ||
+        (position.roundState === "revealed" &&
+          (Number(round.state) !== 1 || !round.entropyCaptured)) ||
+        (position.roundState === "cancelled" && Number(round.state) !== 2)) {
+      throw new Error("V4 round proof differs from the checked PlayBet snapshot.");
+    }
+    const roundState = position.roundState;
+    if (roundState === "open") {
+      throw new Error("The V4 round has not revealed or cancelled on-chain.");
+    }
+    const maxPayout = position.stake *
+      BigInt(position.maxCashoutBps) / 10_000n;
+    const settlement = verifyBetSettlement({
+      startSlot: position.startSlot.toString(),
+      endSlot: position.endSlot.toString(),
+      stakeLamports: position.stake.toString(),
+      maxCashoutBps: position.maxCashoutBps,
+      maxPayoutLamports: maxPayout.toString(),
+      requestedBps: position.requestedBps,
+      cashoutSlot: position.cashoutSlot.toString(),
+      payoutLamports: position.payout.toString(), settled: true,
+      roundState,
+      ...(roundState === "revealed" ? { crashBps: round.crashBps } : {}),
+    });
+    const errors = [...settlement.errors];
+    let roundVerification: Verification | null = null;
+    if (roundState === "revealed") {
+      roundVerification = await verifyRoundProof({ roundId,
+        seed: hex(round.revealedSeed),
+        commitment: hex(round.seedCommitment),
+        slotHash: hex(round.entropyHash), crashBps: round.crashBps });
+      errors.push(...roundVerification.errors);
+    }
+    const player = new PublicKey(evidence.bet.data.subarray(40, 72));
+    const portableProof = portableFairnessProofJson({
+      kind: "bet", networkHint: network,
+      genesisHash: evidence.genesisHash, programId: programId.toBase58(),
+      accounts: [
+        { role: "bet", address: address.toBase58(),
+          owner: evidence.bet.owner.toBase58(), data: evidence.bet.data,
+          contextSlot: evidence.contextSlot },
+        { role: "round", address: position.round.toBase58(),
+          owner: evidence.round.owner.toBase58(), data: evidence.round.data,
+          contextSlot: evidence.contextSlot },
+      ],
+      inputs: { betType: evidence.route === "referral"
+        ? "v4-referral-play" : "v4-unbound-play", roundId,
+        player: player.toBase58(),
+        stakeLamports: position.stake.toString(),
+        maxCashoutBps: position.maxCashoutBps,
+        maxPayoutLamports: maxPayout.toString(),
+        requestedBps: position.requestedBps,
+        cashoutSlot: position.cashoutSlot.toString(),
+        payoutLamports: position.payout.toString(), settled: true,
+        roundState, startSlot: position.startSlot.toString(),
+        endSlot: position.endSlot.toString(), crashBps: round.crashBps,
+        commitment: hex(round.seedCommitment),
+        seed: hex(round.revealedSeed), slotHash: hex(round.entropyHash) },
+      check: { ok: errors.length === 0,
+        expectedPayoutLamports: settlement.expectedPayoutLamports,
+        computedCrashBps: roundVerification?.computedCrashBps ?? null,
+        digest: roundVerification?.digest ?? null, errors },
+    });
+    return { address: address.toBase58(),
+      betType: evidence.route === "referral" ? "V4 invite Play balance"
+        : "V4 standard Play balance",
+      roundId, player: player.toBase58(),
+      stakeLamports: position.stake.toString(),
+      requestedBps: position.requestedBps,
+      payoutLamports: position.payout.toString(),
+      expectedPayoutLamports: settlement.expectedPayoutLamports,
+      roundState, ok: errors.length === 0, errors, portableProof };
   }
 
   return <div className="site-frame verifier-page">
