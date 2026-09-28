@@ -54,7 +54,7 @@ was left untouched. The web app is serving the tested build on localhost:3000.
 
 `scripts/preflight-devnet-upgrade.mjs` is a read-only, fail-closed budget and
 quiescence check. It requires the reviewed ELF and generated IDL, each with
-its exact SHA-256:
+its exact SHA-256, and both owner-only Devnet RPC files in `target/devnet`:
 
 ```sh
 DEVNET_CANDIDATE_ELF=/absolute/path/to/reviewed/crash_bankroll.so \
@@ -67,9 +67,14 @@ node scripts/preflight-devnet-upgrade.mjs
 It verifies Devnet genesis, the linked upgradeable program, admin authority,
 the current full ProgramData pin, vault layout, and both candidate hashes. It
 also rejects malformed, duplicate, or colliding IDL instruction discriminators.
-The admin balance, ProgramData, and vault are read together from one finalized
-account snapshot. The admin must still be an empty-data System wallet able to
-pay upgrade rent.
+The program, ProgramData, vault, and admin balance are read together from a
+finalized account snapshot on **each** of two distinct RPC provider hosts.
+Their account bytes, ownership, balances, and executable flags must agree;
+the observed heads and snapshot slots must be within 128 slots. Both providers
+must also agree on the quoted buffer and ProgramData rent. This catches a
+lagging or contradictory provider during a cutover preflight, but a matching
+sample does not prove independent ownership or archival retention. The admin
+must still be an empty-data System wallet able to pay upgrade rent.
 The hashes pin reviewed artifacts; they do not prove the ELF and IDL correspond
 to each other. A candidate IDL with the wrong program address is rejected.
 The generated localnet IDL carries the local fixture address; a
@@ -480,6 +485,13 @@ request or rollout approval. Requote immediately before any upgrade.
   vault admin remain open. See the [custody migration note](v4-custody-migration.md).
 
 ## Fresh read-only quote at finalized slot 505056376 — 28 September 2026
+
+A paired-provider recheck at finalized slot **505062269** agreed on all four
+accounts and rent quotes. The provider heads were 505062272 and 505062273.
+The admin remained at 9.973789480 SOL and the temporary requirement remained
+9.725385720 SOL. The vault was still unpaused with zero active exposure;
+`budgetReady` was true and `quiescent` false. This later sample does not change
+the release gates below.
 
 The user's **1.500000000 Devnet SOL** transfer to the admin finalized in
 transaction `4uGHjr2euH4sQyxEawVMwpmRHGZoS95K7AHjtNsHpF1zaZLvZD5jdA5R6h5stRmTCf9713kHjYRnvPYdDKaG6WPR`

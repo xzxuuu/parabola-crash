@@ -544,7 +544,10 @@ and LiteSVM contract evidence and exact candidate hashes are in
    requirement. The 0.248403760 SOL margin clears the earlier funding
    shortage, but the vault remained unpaused and all independent review and
    operations gates above remain open. Recompute the quote and verify a
-   paused, drained vault at the actual cutover.
+   paused, drained vault at the actual cutover. A strengthened read-only
+   preflight subsequently compared finalized program, ProgramData, vault,
+   admin, and rent quotes on both configured providers at slot 505062269;
+   both agreed. This sample does not establish archival retention.
 5. **Devnet smoke before paid routing:** with the exact deployed ProgramData
    pin, run the release-mode archival preflight, first-owner and repeat-owner
    sponsor placement, finalized receipt reconciliation, failed placement fee,
