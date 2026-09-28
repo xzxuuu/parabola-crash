@@ -30,7 +30,7 @@ async function sha(path) {
   for await (const chunk of createReadStream(path)) digest.update(chunk);
   return digest.digest('hex');
 }
-function checkedWitness(journalPath) {
+export function checkedV4AwardJournalWitness(journalPath) {
   const db = new DatabaseSync(journalPath, { readOnly: true });
   try {
     const row = db.prepare('SELECT identity FROM award_meta WHERE id=1')
@@ -73,11 +73,11 @@ export async function runV4AwardLocalCycle(journalPath, archiveDirectory,
   const lock = V4SponsorWorkerLock.acquire(journal);
   try {
     return await lock.runExclusive(journal, async () => {
-      const before = checkedWitness(journal);
+      const before = checkedV4AwardJournalWitness(journal);
       const saved = await encryptV4AwardJournalBackup(journal, archive, keyPath);
       const witness = encryptV4AwardWitnessCheckpoint(journal,
         checkpoint, keyPath);
-      const after = checkedWitness(journal);
+      const after = checkedV4AwardJournalWitness(journal);
       if (before.sequence !== after.sequence ||
           before.head_sha256 !== after.head_sha256 ||
           witness.plaintextSha256 !== await sha(v4AwardWitnessPath(journal))) {
@@ -89,7 +89,7 @@ export async function runV4AwardLocalCycle(journalPath, archiveDirectory,
         await restoreV4AwardJournalBackup(archive, restored, keyPath);
         const restoredWitnessSha = restoreV4AwardWitnessCheckpoint(checkpoint,
           v4AwardWitnessPath(restored), keyPath, witness.encryptedSha256);
-        const replayed = checkedWitness(restored);
+        const replayed = checkedV4AwardJournalWitness(restored);
         if (replayed.sequence !== before.sequence ||
             replayed.head_sha256 !== before.head_sha256 ||
             restoredWitnessSha !== witness.plaintextSha256) {

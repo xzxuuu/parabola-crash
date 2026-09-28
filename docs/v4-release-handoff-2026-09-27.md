@@ -720,6 +720,11 @@ checkpoint in distinct owner-only directories. It drills a joint restore and
 replays the witness against every signed attempt. Three focused cycle tests
 pass. The pair remains on one host; off-host continuity and scheduling are
 still open gates.
+A read-only award backup health command now selects the newest pair across
+both custody directories, rejects partial publication, drills an authenticated
+restore, and compares the restored signature chain with the current journal.
+It returns unhealthy if the local pair is stale or the journal has advanced.
+This is not an off-host checkpoint or a scheduled monitor.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet

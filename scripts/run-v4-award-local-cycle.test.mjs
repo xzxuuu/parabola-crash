@@ -21,6 +21,8 @@ import { advanceV4AwardWitness }
   from '../apps/engine/src/referral-v4-award-witness.ts';
 import { base58 } from '../apps/engine/src/referral-v4-sponsor-absence.ts';
 import { runV4AwardLocalCycle } from './run-v4-award-local-cycle.mjs';
+import { checkV4AwardBackupHealth }
+  from './check-v4-award-backup-health.mjs';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'parabola-award-cycle-'));
@@ -101,6 +103,20 @@ test('award local cycle restores journal with separately encrypted witness',
       assert.equal(report.healthy, true);
       assert.equal(report.witnessSequence, 1);
       assert.equal(report.pendingAttempts, 1);
+      const health = () => checkV4AwardBackupHealth(f.journal,
+        f.archiveDirectory, f.witnessDirectory, f.key, 3600,
+        new Date('2026-09-28T12:00:10.000Z'));
+      assert.deepEqual(await health(), {
+        mode: 'v4-award-local-backup-health', sourceOnly: true,
+        healthy: true, reason: 'healthy', ageSeconds: 10 });
+      const incomplete = join(f.archiveDirectory,
+        'v4-award-20260928T120005.000Z-1111111111111111.pbe');
+      writeFileSync(incomplete, 'partial pair', { mode: 0o600 });
+      assert.equal((await health()).reason, 'incomplete_pair');
+      rmSync(incomplete);
+      assert.equal((await checkV4AwardBackupHealth(f.journal,
+        f.archiveDirectory, f.witnessDirectory, f.key, 3600,
+        new Date('2026-09-28T13:00:01.000Z'))).reason, 'stale');
       const archive = join(f.archiveDirectory, report.archiveName);
       const witness = join(f.witnessDirectory, report.witnessName);
       const archiveBytes = readFileSync(archive);
@@ -133,6 +149,13 @@ test('award local cycle restores journal with separately encrypted witness',
       createV4AwardBackupKey(wrongKey);
       assert.throws(() => restoreV4AwardWitnessCheckpoint(witness,
         join(f.witnessDirectory, 'wrong-key.json'), wrongKey));
+      const db = new DatabaseSync(f.journal);
+      try { db.exec("UPDATE award_attempts SET status='finalized_success'"); }
+      finally { db.close(); }
+      f.addPending();
+      assert.equal((await health()).reason, 'source_ahead_or_changed');
+      writeFileSync(witness, damaged, { mode: 0o600 });
+      assert.equal((await health()).reason, 'restore_or_source_unavailable');
     } finally { f.cleanup(); }
   });
 
@@ -155,5 +178,8 @@ test('award local cycle refuses a lost witness before publishing an archive',
         f.archiveDirectory, f.witnessDirectory, f.key));
       assert.deepEqual(readdirSync(f.archiveDirectory), []);
       assert.deepEqual(readdirSync(f.witnessDirectory), []);
+      assert.equal((await checkV4AwardBackupHealth(f.journal,
+        f.archiveDirectory, f.witnessDirectory, f.key, 3600)).reason,
+      'missing_pair');
     } finally { f.cleanup(); }
   });

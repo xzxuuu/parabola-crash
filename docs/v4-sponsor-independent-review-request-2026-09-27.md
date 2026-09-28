@@ -180,8 +180,9 @@ header match.
 | `scripts/run-v4-sponsor-local-cycle.mjs` | `4ec298337968890f9922f294e583f0c4271b345b6134e4a00bcbd1e9cb28d2b5` |
 | `scripts/run-v4-sponsor-backup-cycle.mjs` | `1d7bcc3ddb790bd0699d02042f6a88c678fd95277a5c20d1c3a9b61ba6569813` |
 | `scripts/run-v4-sponsor-backup-cycle.test.mjs` | `805f439a65e8883a0ccf4cc60e01e5a581f428a45f8bbc19bc5012e7a0f52641` |
-| `scripts/run-v4-award-local-cycle.mjs` | `e87d2a612fae145c018f9834014fd9417488f42e37d999ce7ea4602080107ebd` |
-| `scripts/run-v4-award-local-cycle.test.mjs` | `9db92608eb827ef3a390ce51cdc7735420fcaaf8ea245f1c39eb183c1471dc84` |
+| `scripts/run-v4-award-local-cycle.mjs` | `1aa72a11604194784f7b6ad63a0835449e1afb7d3c99416fcc6c05256cbd233c` |
+| `scripts/run-v4-award-local-cycle.test.mjs` | `d51c870d9670e94fb390ed98d6369799bbd657fa6ae84f92b2e9dff28cc73385` |
+| `scripts/check-v4-award-backup-health.mjs` | `aae9780d9b6e33a4c24a90cc78b0ae99ce7a9a2eec166063cc0df490a099fc7d` |
 | `scripts/check-v4-sponsor-backup-health.mjs` | `876fb2b545497a94bf67d676d8ea5e08d735308c07f940ff5a56edd6539be6d5` |
 | `scripts/check-v4-sponsor-backup-health.test.mjs` | `ac251183bb3b572d2e87badf3d6a59f7b03b5eee7693a203dca7b4f020557bce` |
 | `scripts/test-contract.sh` | `e3af73fccb0ef082e8cf11598af0979aa72dbb5098c1b86862bb7df7a0071968` |
@@ -299,6 +300,9 @@ header match.
    checkpoint, authenticated joint restore, no-overwrite publication, and
    behavior when only one artifact was published before a failure. Its local
    checkpoint does not replace independent off-host continuity.
+   Review the award health check's newest-pair selection, authenticated
+   restore, and comparison to the current signed-attempt witness. It is an
+   operator check, not an independent continuity authority.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet

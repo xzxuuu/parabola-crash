@@ -131,6 +131,23 @@ missing witness or running signer causes failure. Use a separate backup key
 from the sponsor journal. This local pair is **not** an off-host continuity
 record, a schedule, or permission to resume from an older snapshot.
 
+Run a read-only health check after each cycle and before using a local pair:
+
+```sh
+node --experimental-strip-types scripts/check-v4-award-backup-health.mjs \
+  /private/award.sqlite /private/award-archives \
+  /private/award-witness-checkpoints /private/award-backup-key.bin 86400
+```
+
+The final argument is the maximum age in seconds. This check chooses the
+newest named artifact from **both** directories, rejects an incomplete pair,
+authenticates and restores the pair into a disposable copy, and requires its
+complete signed-attempt chain to equal the current journal and witness. It
+exits nonzero on stale, missing, changed, or unrestorable state. Run it while
+the award keeper is quiescent to avoid a transient witness change during the
+check. Healthy local output does not establish off-host custody, historical
+RPC coverage, or safe recovery after losing the current witness.
+
 Keep the key separate from encrypted archives. The restore command checks
 authentication and journal integrity; it does **not** establish that the
 archive contains the latest signature. A restored older snapshot could omit
