@@ -14,7 +14,7 @@ A cashout request is the player's final required transaction. It records a quote
 | [`apps/engine`](apps/engine) | Encrypted seed-chain storage, on-chain relayer, slot loop, permissionless settlement crank, REST and WebSocket feed |
 | [`apps/web`](apps/web) | Separate landing, game, bankroll, fairness, and Invite pages with wallet transactions and a Canvas round graph |
 | [`packages/fairness`](packages/fairness) | Shared integer math and proof checks usable in browser or Node |
-| [`packages/idl/crash_bankroll.json`](packages/idl/crash_bankroll.json) | Served interface for the current V2 Devnet program; V3/V4 candidate ABIs are staged separately and are not live |
+| [`packages/idl/crash_bankroll.json`](packages/idl/crash_bankroll.json) | Shared legacy vault and wallet ABI; the Devnet V4 game loads its separately pinned candidate IDL |
 | [`docs/fairness.md`](docs/fairness.md) | Exact bytes, mathematical rules, proof procedure, and trust limits |
 | [`docs/mainnet-token-design.md`](docs/mainnet-token-design.md) | Proposed separation of vault shares, a possible community token, and treasury funding |
 | [`docs/token-architecture.md`](docs/token-architecture.md) | Player balance, LP share, platform-token, and 1:1 redemption boundaries |
@@ -26,6 +26,7 @@ A cashout request is the player's final required transaction. It records a quote
 | [`docs/referral-v4-play-balance-plan.md`](docs/referral-v4-play-balance-plan.md) | Required popup-free Play Balance referral route and release tests |
 | [`docs/v4-custody-migration.md`](docs/v4-custody-migration.md) | Source-only governance/treasury CPI proof and remaining mainnet custody migration |
 | [`docs/devnet-upgrade-readiness-2026-09-27.md`](docs/devnet-upgrade-readiness-2026-09-27.md) | Staged V4 candidate, read-only Devnet budget preflight, and remaining upgrade gates |
+| [`docs/v4-devnet-pilot-2026-09-28.md`](docs/v4-devnet-pilot-2026-09-28.md) | Finalized V4 Devnet deployment evidence, limited pilot scope, and remaining gates |
 | [`docs/dependency-audit-2026-09-27.md`](docs/dependency-audit-2026-09-27.md) | Current transitive dependency findings and migration gate |
 
 ## Local run

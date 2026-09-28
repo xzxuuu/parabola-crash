@@ -1,9 +1,10 @@
 # V4 Devnet engine candidate configuration
 
-`apps/engine/src/main-v4-candidate.ts` is a separate, source-only rehearsal
+`apps/engine/src/main-v4-candidate.ts` is the separate V4 Devnet pilot
 entry point. The default `npm run dev:engine` and `npm run start -w @crash/engine`
-still execute the V2 process. Do not run this candidate against the live V2
-program: its exact V4 executable and IDL checks must fail before listening.
+still execute the V2 process and must not be used against the deployed V4
+program. The pilot deployment and release pins are recorded in
+[`v4-devnet-pilot-2026-09-28.md`](v4-devnet-pilot-2026-09-28.md).
 The sponsor runtime now exposes a bounded `closeMaintenance.runOnce()` pass
 through its serial worker, and the cutover runtime wraps it in an operator
 lease check. The candidate entry point does not schedule that
