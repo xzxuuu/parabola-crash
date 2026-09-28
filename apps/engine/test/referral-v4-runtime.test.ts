@@ -208,7 +208,7 @@ test("bootstrap abandons staging if the sponsor becomes funded before publicatio
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 
-test("recovery mode holds placement admission closed and accepts only the restart halt", async () => {
+test("recovery mode accepts exact recovery halts but never opens placement admission", async () => {
   const f = fixture();
   try {
     const initial = await createSourceOnlyV4SponsorRuntime(f.input);
@@ -245,6 +245,24 @@ test("recovery mode holds placement admission closed and accepts only the restar
     journal.close();
     await assert.rejects(createSourceOnlyV4SponsorRuntime({ ...f.input,
       recoveryMode: true }), /requires reconciliation/);
+    journal = new V4SponsorLedger(f.input.journalPath, identity,
+      f.input.limits);
+    journal.halt("V4 sponsor absence proof in progress; pending intent remains held");
+    journal.close();
+    const resumedProof = await createSourceOnlyV4SponsorRuntime({ ...f.input,
+      recoveryMode: true });
+    assert.equal(resumedProof.admissionOpen(), false);
+    await resumedProof.shutdown();
+    (f.input.archivalProviders[1] as unknown as {
+      getFirstAvailableBlock: () => Promise<number>;
+    }).getFirstAvailableBlock = async () => 499_000;
+    const shallowRecovery = await createSourceOnlyV4SponsorRuntime({ ...f.input,
+      recoveryMode: true });
+    assert.equal(shallowRecovery.retentionAtStartup.status, "blocked");
+    assert.equal(shallowRecovery.admissionOpen(), false);
+    await shallowRecovery.shutdown();
+    await assert.rejects(createSourceOnlyV4SponsorRuntime(f.input),
+      /recovery window is not healthy/);
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 

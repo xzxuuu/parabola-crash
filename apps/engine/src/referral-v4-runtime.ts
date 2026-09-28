@@ -28,7 +28,7 @@ import { V4SponsorSerialWorker }
   from "./referral-v4-sponsor-serial-worker.ts";
 import { V4SponsorCloseMaintenance }
   from "./referral-v4-close-maintenance.ts";
-import { V4SponsorRecovery, V4_RESTART_HALT }
+import { V4SponsorRecovery, isV4RecoverableHalt }
   from "./referral-v4-sponsor-recovery.ts";
 import { V4SponsorWorkerLock }
   from "./referral-v4-sponsor-worker-lock.ts";
@@ -128,7 +128,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     pendingFloors: [], pendingCloseFloors: [], pendingCashoutFloors: [],
     warningMarginSlots: 50_000,
   });
-  if (initialRetention.status !== "healthy") {
+  if (initialRetention.status !== "healthy" && !recoveryMode) {
     throw new Error("V4 runtime archival recovery window is not healthy");
   }
   await assertArchivalSample(initialObservation.finalizedHeads);
@@ -154,11 +154,11 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
       ...startupObservation, ...startupFloors,
       warningMarginSlots: 50_000,
     });
-    if (retentionAtStartup.status !== "healthy") {
+    if (retentionAtStartup.status !== "healthy" && !recoveryMode) {
       throw new Error("V4 runtime archival recovery window is not healthy");
     }
     await assertArchivalSample(startupObservation.finalizedHeads);
-    if (recoveryMode ? ledger.haltReason() !== V4_RESTART_HALT :
+    if (recoveryMode ? !isV4RecoverableHalt(ledger.haltReason()) :
         ledger.haltReason() !== null) {
       throw new Error("V4 sponsor journal requires reconciliation before startup");
     }

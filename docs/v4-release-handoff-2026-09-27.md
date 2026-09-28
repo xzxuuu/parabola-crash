@@ -712,6 +712,13 @@ and LiteSVM contract evidence and exact candidate hashes are in
    A prior manual halt is preserved on restart. Any recurring maintenance schedule,
    and a deployed Devnet rehearsal remain open release work. The engine suite
    passed 357/357 before this close-maintenance addition.
+   Offline recovery now also accepts only the three exact persistent
+   absence-proof halts left by an interrupted provider scan. It can retry the
+   same pending family or clear a fully committed proof after replaying saved
+   transcripts. It still rejects unrelated manual halts and keeps paid
+   placement admission closed. Recovery mode can start under a weak retention
+   observation to inspect receipts; a new paid runtime still requires healthy
+   retention, and absence proof itself still requires complete archival blocks.
    The candidate engine and one-shot command now require a pre-existing private
    SQLite sponsor journal. This prevents a path typo or lost file from silently
    creating a fresh liability ledger. A one-time

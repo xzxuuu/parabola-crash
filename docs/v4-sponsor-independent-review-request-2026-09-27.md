@@ -48,8 +48,8 @@ header match.
 | `apps/engine/src/referral-v4-close-proof.ts` | `41154cdb7a827e131acd2634f4d2de8fed76e98f832d64517fde38c1ae668289` |
 | `apps/engine/src/referral-v4-close-maintenance.ts` | `36c4830d26b7e45a4a8f1c9942cc5f1f7b1ad40cbfadf0fb5eeadc5a1c6b517c` |
 | `apps/engine/src/run-v4-close-maintenance.ts` | `b82f76a4ba629e0545ba80cfd5f7bf4ee7870f34bf14ccc09ddccb47ce9d6878` |
-| `apps/engine/src/referral-v4-sponsor-recovery.ts` | `228b5547c3f052fa5732098630421748385b4b7ec720bdf686f6c9dfdecc0d01` |
-| `apps/engine/test/referral-v4-sponsor-recovery.test.ts` | `b550c11bc5d8c33aacbe479f8258fed85a5c1c7f8aa91257bb2e2508aa4ec931` |
+| `apps/engine/src/referral-v4-sponsor-recovery.ts` | `cea9fb4b289d0e23c194bde354214bd285ddea172b6b3655afdb63e3e06721e3` |
+| `apps/engine/test/referral-v4-sponsor-recovery.test.ts` | `0d8050e10bf81d060d45bfbf3774216f4f1965aa47743c82bc1e394ca70de9bf` |
 | `apps/engine/test/referral-v4-close-maintenance.test.ts` | `8c91efa50ea4b3afe21f86b962eabc2483c9bf85efc7935dce11bfc8f6c3965c` |
 | `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
 | `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |
@@ -63,9 +63,9 @@ header match.
 | `apps/engine/test/referral-v4-deployment-gate.test.ts` | `f6446647ecb7f826ae5cd7a581dc50dd0645fc54e6dd9b9ab4a65657576f3532` |
 | `apps/engine/src/referral-v4-archival-header.ts` | `df85c45a16e9054b27bbfc1a13610b3617922ed0f0dca1823efcb9dfc3f4bc70` |
 | `apps/engine/test/referral-v4-archival-header.test.ts` | `6d1622a70140c0cdb769862b4a34593ff466274fb51051b23fc01a543cce1f8c` |
-| `apps/engine/src/referral-v4-runtime.ts` | `a536f1ed9d94c87ea1f5b0772d9ab20062ffd8f5c14ef59b32c4d05420598b0e` |
+| `apps/engine/src/referral-v4-runtime.ts` | `c4a2bb0b1aaccce8b7d7917ea120597874383bc55088df3fc6216ccb5618cc5c` |
 | `apps/engine/src/v4-cutover-runtime.ts` | `895d9a45ea06108064b1ee51e40964a697b1247a805fe5117646feef273fa5d3` |
-| `apps/engine/test/referral-v4-runtime.test.ts` | `e41991e8309ca62a6e8d11bbd7e9d55796f7575f714ffcec9c43f4b0a2b9ff85` |
+| `apps/engine/test/referral-v4-runtime.test.ts` | `c5d0c86c7e108f4dcf821489472caa24643743cd89ec96685ab8dd7576117cea` |
 | `apps/engine/src/v4-engine-config.ts` | `77e47c1314831f130c68366ff745bec265fd1d2343761a5ddb0fe8b93fcc1763` |
 | `apps/engine/src/main-v4-candidate.ts` | `a296e23d07965a60608713a191dcdb822f613300bebf35aa0e71963161762549` |
 | `apps/engine/src/operator-lease-heartbeat.ts` | `18310370a5e2305e759c19abd8e0cb84e9c325fbea4618e38b18ff3c76e0b026` |
@@ -208,6 +208,11 @@ header match.
 4. Are the SQLite migration and `proven_absent` invariants sound for both
    pre-existing NULL-floor close rows and signed/unsigned new rows? Are backup
    replay and halt-clear validation mandatory on every recovery path?
+   Review recovery after an interrupted absence scan: only an exact proof halt
+   may resume, the matching pending family has priority, an already committed
+   proof must replay before halt clearance, and other liabilities retain the
+   general restart halt. Receipt review may proceed with weak retention, but
+   absence still requires complete archival block coverage.
 5. Is the encrypted archive format, random key custody, atomic publication,
    authentication, restore validation, and failure cleanup suitable for the
    operating environment? What key rotation, off-host copy, and restore drill

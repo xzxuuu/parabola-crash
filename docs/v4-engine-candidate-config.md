@@ -125,8 +125,21 @@ the checked archival absence proof. An unsigned reservation is never signed
 again; `--recover` reports `needs_absence`. After blockhash expiry and when
 both archives cover the saved floor, run `--prove-absence` to prove it never
 landed. A too-early absence request reports `needs_absence` without changing
-the journal. Both modes clear the restart halt only when every pending intent is
+the journal. Both modes clear a recoverable halt only when every pending intent is
 resolved and all durable absence transcripts replay. Provider disagreement,
 pruned coverage, or another manual halt remains blocking. The command does
 not start game rounds or install a recurring schedule. It cannot pass the
 deployment gate while the live Devnet program is still V2.
+
+If an archival scan fails after recording its exact placement, cashout, or
+close "absence proof in progress" halt, the offline command can restart under
+that halt and retry the same pending family. It can also clear that halt after
+a proof committed but the process stopped before halt clearance, provided all
+pending intents are gone and every saved transcript replays. If that proof
+family has no pending intent but another family does, recovery restores the
+general restart halt before inspecting the next liability. Other halt reasons
+still require manual review. Recovery mode may start when the retention
+monitor reports a warning or blocked window so it can inspect a
+finalized receipt; this never opens placement admission or weakens an absence
+proof's complete-history requirement. A pruned archive can leave an absent
+intent unresolved.

@@ -11,9 +11,13 @@ import type { V4SponsorWorkerLock }
 
 function fixture(status: "signed" | "reserved_unsigned",
   options: { retryError?: boolean; halt?: string; height?: number;
-    unbound?: boolean } = {}) {
+    unbound?: boolean; cashout?: boolean; proofErrorOnce?: boolean;
+    retryHalt?: string; twoPending?: boolean } = {}) {
+  let proofErrorPending = options.proofErrorOnce === true;
   const state = { halt: options.halt ?? V4_RESTART_HALT,
-    pending: [{ close_key: "close-1", status }], calls: [] as string[] };
+    pending: [{ close_key: "close-1", status },
+      ...(options.twoPending ? [{ close_key: "close-2", status }] : [])],
+    calls: [] as string[] };
   const ledger = {
     journalPath: "/private/journal.sqlite",
     haltReason: () => state.halt,
@@ -24,7 +28,8 @@ function fixture(status: "signed" | "reserved_unsigned",
     },
     db: { prepare: (sql: string) => ({ get: () => {
       if (sql.includes(options.unbound ? "v4_sponsor_intents"
-        : "v4_sponsor_close_intents")) {
+        : options.cashout ? "v4_sponsor_cashout_intents"
+          : "v4_sponsor_close_intents")) {
         return state.pending[0] && { key: state.pending[0].close_key,
           status: state.pending[0].status,
           last_valid_block_height: "400",
@@ -37,22 +42,43 @@ function fixture(status: "signed" | "reserved_unsigned",
     retryUnboundPlacement: async () => {
       state.calls.push("retry unbound saved bytes");
       if (options.retryError) throw Error("receipt absent after expiry");
-      state.pending = [];
+      state.pending.shift();
       return { kind: "finalized_success", intentKey: "close-1" };
     },
     proveAndResolveUnboundPlacementAbsent: async () => {
-      state.calls.push("prove unbound absence"); state.pending = [];
+      state.calls.push("prove unbound absence"); state.pending.shift();
       state.halt = "V4 sponsor absence proof in progress; pending intent remains held";
     },
     retryClose: async () => {
       state.calls.push("retry saved bytes");
+      if (options.retryHalt) state.halt = options.retryHalt;
       if (options.retryError) throw Error("receipt absent after expiry");
-      state.pending = [];
+      state.pending.shift();
       return { kind: "finalized_success", closeKey: "close-1" };
     },
     proveAndResolveCloseAbsent: async () => {
-      state.calls.push("prove absence"); state.pending = [];
       state.halt = "V4 sponsor close absence proof in progress; pending close held";
+      state.calls.push("prove absence");
+      if (proofErrorPending) {
+        proofErrorPending = false;
+        throw Error("archival provider temporarily unavailable");
+      }
+      state.pending.shift();
+    },
+    retryCashout: async () => {
+      state.calls.push("retry cashout saved bytes");
+      if (options.retryError) throw Error("receipt absent after expiry");
+      state.pending.shift();
+      return { kind: "finalized_success", cashoutKey: "close-1" };
+    },
+    proveAndResolveCashoutAbsent: async () => {
+      state.halt = "V4 sponsor cashout absence proof in progress; pending cashout held";
+      state.calls.push("prove cashout absence");
+      if (proofErrorPending) {
+        proofErrorPending = false;
+        throw Error("archival provider temporarily unavailable");
+      }
+      state.pending.shift();
     },
   } as unknown as V4SponsorSerialWorker;
   const lock = {
@@ -88,7 +114,7 @@ test("expired saved close uses archival absence and a prior manual halt cannot b
     ["retry saved bytes", "prove absence", "clear"]);
   const manuallyHalted = fixture("signed", { halt: "provider disagreement" });
   await assert.rejects(manuallyHalted.recovery.runOnce("absence"),
-    /exact restart reconciliation halt/);
+    /exact restart or absence-proof halt/);
   assert.deepEqual(manuallyHalted.state.calls, []);
 });
 
@@ -98,6 +124,69 @@ test("an early absence request leaves the restart halt and liability untouched",
   assert.equal(f.state.halt, V4_RESTART_HALT);
   assert.equal(f.state.pending.length, 1);
   assert.deepEqual(f.state.calls, []);
+});
+
+test("failed close absence can resume under its exact persisted proof halt", async () => {
+  const f = fixture("reserved_unsigned", { proofErrorOnce: true });
+  await assert.rejects(f.recovery.runOnce("absence"),
+    /archival provider temporarily unavailable/);
+  assert.equal(f.state.halt,
+    "V4 sponsor close absence proof in progress; pending close held");
+  assert.equal(f.state.pending.length, 1);
+  assert.deepEqual(await f.recovery.runOnce("absence"), {
+    kind: "resolved", family: "close", key: "close-1",
+    outcome: "proven_absent" });
+  assert.deepEqual(f.state.calls, ["prove absence", "prove absence", "clear"]);
+});
+
+test("a committed proof can clear its exact halt after a crash before clear", async () => {
+  const f = fixture("reserved_unsigned", {
+    halt: "V4 sponsor close absence proof in progress; pending close held" });
+  f.state.pending = [];
+  assert.deepEqual(await f.recovery.runOnce("absence"), { kind: "ready" });
+  assert.deepEqual(f.state.calls, ["clear"]);
+});
+
+test("a resumed proof restores the restart halt while another liability remains", async () => {
+  const f = fixture("reserved_unsigned", { twoPending: true,
+    halt: "V4 sponsor close absence proof in progress; pending close held" });
+  assert.deepEqual(await f.recovery.runOnce("absence"), {
+    kind: "resolved", family: "close", key: "close-1",
+    outcome: "proven_absent" });
+  assert.equal(f.state.halt, V4_RESTART_HALT);
+  assert.equal(f.state.pending[0]?.close_key, "close-2");
+  assert.equal((await f.recovery.runOnce("absence")).kind, "resolved");
+  assert.deepEqual(f.state.calls, ["prove absence", "prove absence", "clear"]);
+});
+
+test("cashout absence resumes without re-signing after a provider failure", async () => {
+  const f = fixture("reserved_unsigned", { cashout: true,
+    proofErrorOnce: true });
+  await assert.rejects(f.recovery.runOnce("absence"),
+    /archival provider temporarily unavailable/);
+  assert.equal(f.state.halt,
+    "V4 sponsor cashout absence proof in progress; pending cashout held");
+  assert.equal((await f.recovery.runOnce("absence")).kind, "resolved");
+  assert.deepEqual(f.state.calls,
+    ["prove cashout absence", "prove cashout absence", "clear"]);
+});
+
+test("a completed proof halt moves to another pending family without opening admission", async () => {
+  const nextFamily = fixture("signed", {
+    halt: "V4 sponsor cashout absence proof in progress; pending cashout held" });
+  assert.deepEqual(await nextFamily.recovery.runOnce("receipt"), {
+    kind: "resolved", family: "close", key: "close-1",
+    outcome: "finalized_success" });
+  assert.deepEqual(nextFamily.state.calls, ["retry saved bytes", "clear"]);
+});
+
+test("a new manual halt cannot be replaced by an absence proof", async () => {
+  const manual = fixture("signed", { retryError: true,
+    retryHalt: "provider disagreement requires manual review" });
+  await assert.rejects(manual.recovery.runOnce("receipt"),
+    /halt changed during receipt review/);
+  assert.deepEqual(manual.state.calls, ["retry saved bytes"]);
+  assert.equal(manual.state.halt, "provider disagreement requires manual review");
 });
 
 test("unbound restart routes signed receipts and expired unknowns to separate workers", async () => {

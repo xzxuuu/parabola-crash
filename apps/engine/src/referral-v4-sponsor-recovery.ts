@@ -14,6 +14,10 @@ const ABSENCE_HALT: Record<Kind, string> = {
   cashout: "V4 sponsor cashout absence proof in progress; pending cashout held",
   close: "V4 sponsor close absence proof in progress; pending close held",
 };
+export function isV4RecoverableHalt(reason: string | null): boolean {
+  return reason === V4_RESTART_HALT ||
+    Object.values(ABSENCE_HALT).includes(reason ?? "");
+}
 type Pending = { kind: Kind; key: string; status: "signed" | "reserved_unsigned";
   last_valid_block_height: string; route_kind?: string };
 export type V4SponsorRecoveryResult = Readonly<
@@ -43,13 +47,14 @@ export class V4SponsorRecovery {
     this.rpcs = rpcs;
   }
 
-  private next(): Pending | null {
+  private next(family?: Kind): Pending | null {
     const families = [
       ["placement", "v4_sponsor_intents", "intent_key"],
       ["cashout", "v4_sponsor_cashout_intents", "cashout_key"],
       ["close", "v4_sponsor_close_intents", "close_key"],
     ] as const;
     for (const [kind, table, key] of families) {
+      if (family && kind !== family) continue;
       const route = kind === "placement" ? ",route_kind" : "";
       const row = this.ledger.db.prepare(`SELECT ${key} AS key,status,
         last_valid_block_height${route} FROM ${table}
@@ -66,13 +71,22 @@ export class V4SponsorRecovery {
     if (this.running) throw new Error("V4 sponsor recovery is already running");
     this.running = true;
     try {
-      if (this.ledger.haltReason() !== V4_RESTART_HALT) {
-        throw new Error("V4 recovery requires the exact restart reconciliation halt");
+      let initialHalt = this.ledger.haltReason();
+      if (!isV4RecoverableHalt(initialHalt)) {
+        throw new Error("V4 recovery requires an exact restart or absence-proof halt");
       }
-      const row = this.next();
+      const proofFamily = (Object.entries(ABSENCE_HALT) as [Kind, string][])
+        .find(([, reason]) => reason === initialHalt)?.[0];
+      let row = this.next(proofFamily);
       if (!row) {
-        await this.clearAfterReview();
-        return { kind: "ready" };
+        if (!this.next()) {
+          await this.clearAfterReview(initialHalt!);
+          return { kind: "ready" };
+        }
+        await this.restoreRestartHalt(initialHalt!);
+        initialHalt = V4_RESTART_HALT;
+        row = this.next();
+        if (!row) throw new Error("V4 recovery journal changed after halt restoration");
       }
       if (row.kind === "placement" &&
           row.route_kind !== "referral" && row.route_kind !== "unbound") {
@@ -100,13 +114,19 @@ export class V4SponsorRecovery {
         // A receipt may be genuinely absent after expiry. Only the checked
         // archival proof can release that uncertainty; if it fails, keep the
         // journal halted and surface the failure.
+        if (this.ledger.haltReason() !== initialHalt) {
+          throw new Error("V4 recovery journal halt changed during receipt review");
+        }
         if (!await this.absenceReady(row)) throw new Error(
           "V4 saved-byte retry failed before archival absence is eligible");
         return this.proveAbsent(row);
       }
       if (result.kind === "finalized_success" ||
           result.kind === "finalized_failure") {
-        if (!this.next()) await this.clearAfterReview(V4_RESTART_HALT);
+        if (!this.next()) await this.clearAfterReview(initialHalt!);
+        else if (initialHalt !== V4_RESTART_HALT) {
+          await this.restoreRestartHalt(initialHalt!);
+        }
         return { kind: "resolved", family: row.kind, key: row.key,
           outcome: result.kind };
       }
