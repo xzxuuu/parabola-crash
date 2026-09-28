@@ -237,10 +237,12 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       "latest blockhash expiry height");
     return height < bound ? height : bound;
   }, 0xffff_ffff_ffff_ffffn);
-  if (observedSlot <= round.startSlot ||
-      observedSlot + lead > round.endSlot ||
-      observedSlot + lead > expiresAt ||
-      curve(observedSlot + lead - round.startSlot) > BigInt(bet.maxCashoutBps) ||
+  const projected = observedSlot + lead;
+  const quoteSlot = projected > round.startSlot
+    ? projected : round.startSlot + 1n;
+  if (projected > round.endSlot ||
+      quoteSlot > expiresAt ||
+      curve(quoteSlot - round.startSlot) > BigInt(bet.maxCashoutBps) ||
       observedBlockHeight + heightLead >= lastValidBlockHeight) {
     fail("cashout or blockhash is too near its cutoff");
   }
@@ -268,8 +270,11 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const finalSlot = finalTips[0]! > finalTips[1]! ? finalTips[0]! : finalTips[1]!;
   const finalHeight = finalHeights[0]! > finalHeights[1]!
     ? finalHeights[0]! : finalHeights[1]!;
-  if (finalSlot + lead > round.endSlot || finalSlot + lead > expiresAt ||
-      curve(finalSlot + lead - round.startSlot) > BigInt(bet.maxCashoutBps) ||
+  const finalProjected = finalSlot + lead;
+  const finalQuoteSlot = finalProjected > round.startSlot
+    ? finalProjected : round.startSlot + 1n;
+  if (finalProjected > round.endSlot || finalQuoteSlot > expiresAt ||
+      curve(finalQuoteSlot - round.startSlot) > BigInt(bet.maxCashoutBps) ||
       finalHeight + heightLead >= lastValidBlockHeight) {
     fail("cashout cutoff advanced while proving the finalized floor");
   }

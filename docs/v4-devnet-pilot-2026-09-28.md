@@ -94,26 +94,40 @@ The sponsor cashout journal was reconciled to `finalized_success`, and the
 encrypted local backup passed restore, transcript replay, retention, and
 live-code checks. The requested multiplier was 2.2903x, above that round's
 1.4309x crash point, so the on-chain PlayBet settled as a **loss with zero
-payout**. This establishes a finalized popup-free request and automatic loss
-settlement; it does not yet establish a winning cashout payout. Ticket
-preparation during LIVE consumed much of the early flight. Preflight before
-LIVE, with a fresh click-time on-chain check, is the next latency improvement.
+payout**. This established a finalized popup-free request and automatic loss
+settlement before the winning payout test below. Ticket
+preparation during LIVE consumed much of the early flight.
+
+The browser and sponsor can now prepare a short-lived ticket after the bet
+lands but before the flight begins. A ticket cannot be claimed until a trusted
+LIVE slot, and the sponsor checks the signed blockhash again before reserving
+its fee. Read-only ticket preparation may be retried when the two RPCs have
+temporarily divergent processed tips. Round 635 demonstrated the preflight:
+the ticket was ready before the first flight slot, and the popup-free cashout
+request `5aonfqs1h7wRZbRUv1QqNcBduxCZCqED6457bnK8dXazKWMRxdEUBxhGnCh8BsybxFNKfyDVhoSJR1vNXF6MaLQc`
+finalized at slot `505267518`. Both independent RPCs agreed on the finalized
+Round and PlayBet: 0.01 SOL stake, 1.1807x recorded request, 1.5353x crash,
+and **0.011807 SOL automatically paid**. The player received 0.001807 SOL
+gross game profit before transaction fees. The finalized PlayAccount balance
+was 0.021807 SOL, matching the prior 0.02 SOL balance minus the 0.01 SOL
+stake plus the 0.011807 SOL payout. The sponsor cashout intent was
+then reconciled to `finalized_success` and included in a healthy encrypted
+backup.
 
 During the long first archival scan, an empty round timed out and was
 refunded. After settlement completed, the admin rotated a newly provisioned
 encrypted seed chain on-chain in transaction
 `3CU1rpR8tkeNSwjJdDExa1Q1JjkxZQSdAWmXCixUkfi6wq9jYJgLWzyFhqRab7165j2y5th9htdHHnzhArrZzzD6`.
 The site build serves `/game`, `/vault`, and `/fairness` locally. The pilot
-must remain supervised, with paid routing off, until a winning payout,
-owner recovery, and outage/restart smoke pass. The local test temporarily
-raised the engine's 24-hour round cap from 48 to 54, then stopped the engine
-after round 632 settled. The default cap remains 48 in configuration.
+must remain supervised, with paid routing off, until owner recovery and
+outage/restart smoke pass. The local test temporarily raised the engine's
+24-hour round cap from 48 to 58; the default cap remains 48 in configuration.
 
 ## Remaining gates
 
-- Complete a winning Devnet Play Balance cashout payout and owner-recovery
-  test against V4, including an RPC outage/restart case. Reduce ticket
-  preparation latency so a user can request cashout early in the flight.
+- Complete Devnet owner-recovery and RPC outage/restart tests against V4.
+  Repeat early ticket preflight under normal browser use, including refresh
+  across a transient RPC disagreement.
 - Independently audit the deployed binary and on-chain economics, especially
   referral liability, rent recovery, and automatic settlement under failures.
 - Put the engine, archival ingestion, backup cadence, and permissionless

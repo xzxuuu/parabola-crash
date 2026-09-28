@@ -199,7 +199,7 @@ async function main() {
       // Start the smoke near the opening of the 140-slot betting lead, not
       // near its final slots where a valid candidate can expire in transit.
       if (round?.phase === 'betting' && round.startSlot && round.endSlot &&
-          round.commitment && BigInt(snapshot.currentSlot) + 100n < BigInt(round.startSlot)) {
+          round.commitment && BigInt(snapshot.currentSlot) + 80n < BigInt(round.startSlot)) {
         try {
           const fresh = await readVerifiedPlaySessionGrant(connection,
             JSON.parse(idlBytes), programId, player.publicKey, genesis);
@@ -235,6 +235,9 @@ async function main() {
     assert.ok(flow, 'no eligible round opened before smoke deadline');
     viewer.close();
     const roundId = record.roundId;
+    let ticketPrepared = false;
+    let ticketAttempts = 0;
+    let nextTicketAttemptAt = 0;
     const cashoutDeadline = Date.now() + 100_000;
     while (Date.now() < cashoutDeadline) {
       const observed = await flow.observe('processed');
@@ -247,10 +250,26 @@ async function main() {
       if (['signed', 'finalized_success'].includes(observed.journal?.kind) &&
           observed.position.kind === 'present' &&
           observed.position.roundState === 'open' &&
+          observed.position.outcome === 'open') {
+        if (!ticketPrepared && Date.now() >= nextTicketAttemptAt) {
+          try {
+            await flow.prepareCashout();
+            ticketPrepared = true;
+            note({ action: 'ticket_ready', roundId,
+              beforeFlight: BigInt(current.currentSlot) <= observed.position.startSlot });
+          } catch (error) {
+            ticketAttempts++;
+            if (ticketAttempts >= 6) throw error;
+            nextTicketAttemptAt = Date.now() + 3_000;
+            note({ action: 'ticket_retry', roundId, attempt: ticketAttempts });
+          }
+        }
+      }
+      if (ticketPrepared && observed.position.kind === 'present' &&
+          observed.position.roundState === 'open' &&
           observed.position.outcome === 'open' &&
-          BigInt(current.currentSlot) > observed.position.startSlot) {
-        await flow.prepareCashout();
-        note({ action: 'ticket_ready', roundId });
+          BigInt(current.currentSlot) > observed.position.startSlot &&
+          flow.cashoutState === 'ready') {
         const clicked = await flow.clickCashout();
         record.actions.cashout = clicked;
         journal(record);

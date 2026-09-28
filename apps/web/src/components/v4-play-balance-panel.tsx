@@ -155,8 +155,14 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   const positionWindow = position?.kind === "present" && openPosition
     ? cashoutWindow(position.startSlot.toString(),
       position.endSlot.toString(), position.maxCashoutBps) : null;
+  const cashoutObservedSlot = position?.kind === "present"
+    ? (observed !== null && observed > BigInt(position.observedSlot)
+      ? observed.toString() : position.observedSlot.toString())
+    : observedSlot;
   const windowClosed = Boolean(positionWindow &&
-    cashoutWindowPhase(positionWindow, observedSlot) === "closed");
+    cashoutWindowPhase(positionWindow, cashoutObservedSlot) === "closed");
+  const flightOpen = Boolean(positionWindow &&
+    cashoutWindowPhase(positionWindow, cashoutObservedSlot) === "open");
   const sessionReady = Boolean(sessionRef.current && grant?.active &&
     grant.delegate.equals(sessionRef.current.delegate));
   const flowRoute = flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
@@ -402,7 +408,6 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         !openPosition || windowClosed ||
         !["signed", "finalized_success"].includes(journalKind ?? "") ||
         !position || position.kind !== "present" ||
-        BigInt(position.observedSlot) <= position.startSlot ||
         position?.roundId !== flowRoundRef.current ||
         position?.route !== flowRoute) return;
     ticketPrepRef.current = true;
@@ -688,8 +693,8 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         {position?.kind === "present" && <><small>{formatSol(position.stake, 3)} SOL · {formatMultiplier(position.maxCashoutBps, 4)} cap · {position.route === "referral" ? "invite" : "standard"}{journalKind && flowRoundRef.current === position.roundId && flowRoute === position.route ? ` · sponsor ${journalKind}` : ""}</small>
           {openPosition && <>{positionWindow && <div className={styles.cutoff}>Last eligible cashout slot <strong>{positionWindow.lastSlot}</strong>{windowClosed ? " · window closed" : ""}</div>}
             {flowRef.current && flowRoundRef.current === position.roundId && flowRoute === position.route &&
-            <button type="button" className={styles.cashout} disabled={!!busy || windowClosed || ticketState !== "ready"} onClick={() => void cashout()}>{ticketState === "ready" ? "Cash out · no wallet popup" : ticketState === "clicked" ? "Cashout sent · check chain" : "Preparing cashout…"}<ArrowUpRight size={16} /></button>}
-            <button type="button" className={flowRef.current ? styles.textButton : styles.cashout} disabled={!!busy || windowClosed} onClick={() => void ownerCashout()}>{flowRef.current ? "Use wallet approval instead" : "Cash out · approve in wallet"}</button><small>Execution slot sets the quote. Network delay can miss the cap. If both paths race, one transaction can fail and still cost a fee.</small></>}
+            <button type="button" className={styles.cashout} disabled={!!busy || !flightOpen || ticketState !== "ready"} onClick={() => void cashout()}>{ticketState === "ready" ? flightOpen ? "Cash out · no wallet popup" : "Cashout ready · flight opens soon" : ticketState === "clicked" ? "Cashout sent · check chain" : "Preparing cashout…"}<ArrowUpRight size={16} /></button>}
+            <button type="button" className={flowRef.current ? styles.textButton : styles.cashout} disabled={!!busy || !flightOpen} onClick={() => void ownerCashout()}>{flowRef.current ? "Use wallet approval instead" : "Cash out · approve in wallet"}</button><small>Execution slot sets the quote. Network delay can miss the cap. If both paths race, one transaction can fail and still cost a fee.</small></>}
           <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}&bet=${encodeURIComponent(position.address.toBase58())}`}>Verify payout <ArrowUpRight size={13} /></Link><a href={`https://explorer.solana.com/address/${position.address.toBase58()}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet account <ArrowUpRight size={13} /></a></>}
         <label htmlFor="v4-find-round">Find another round</label><div className={styles.inputRow}><input id="v4-find-round" type="text" inputMode="numeric" value={manualRound} onChange={(event) => setManualRound(event.target.value)} placeholder="Round ID" /><button type="button" onClick={() => void refresh(true)} disabled={!!busy}>LOOK UP</button></div>
       </div>}

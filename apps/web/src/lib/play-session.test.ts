@@ -183,8 +183,12 @@ test("sponsored cashout signs the same scoped session without a wallet popup", a
     { ...cashoutAction(), betRequestedBps: 11_000 })), /already requested/);
   await assert.rejects(client.prepareSponsoredTransaction(request(client, cashoutTransaction(client),
     { ...cashoutAction(), betMaxCashoutBps: 10_103 })), /past this bet/);
-  await assert.rejects(client.prepareSponsoredTransaction(request(client, cashoutTransaction(client), cashoutAction(),
-    { observedSlot: 100n })), /window is closed/);
+  assert.equal((await client.prepareSponsoredTransaction(request(client,
+    cashoutTransaction(client), cashoutAction(),
+    { observedSlot: 99n }))).action, "cashout");
+  await assert.rejects(client.prepareSponsoredTransaction(request(client,
+    cashoutTransaction(client), cashoutAction(),
+    { observedSlot: 261n })), /window is closed/);
   client.dispose();
 });
 
@@ -231,6 +235,12 @@ test("V4 cashout candidate signs only an open account at the canonical PDA", asy
   client.activate(grant(client), 110n);
   const input = v4CashoutInput(client);
   const prepared = await client.prepareV4SponsoredCashout(input);
+  const preFlightRound = { ...input.roundAccount!,
+    data: Buffer.from(input.roundAccount!.data) };
+  preFlightRound.data.writeBigUInt64LE(140n, 48);
+  assert.equal((await client.prepareV4SponsoredCashout({ ...input,
+    roundAccount: preFlightRound })).kind,
+  "source-only-v4-cashout-candidate");
   assert.equal(prepared.kind, "source-only-v4-cashout-candidate");
   assert.equal(prepared.playBet.toBase58(), input.betAddress.toBase58());
   assert.equal(prepared.round.toBase58(), input.roundAddress.toBase58());

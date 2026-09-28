@@ -92,7 +92,7 @@ async function fixture() {
   const connection = {
     getGenesisHash: async () => session.genesisHash,
     getMultipleAccountsInfoAndContext: async (keys: PublicKey[]) => ({
-      context: { slot: 109 },
+      context: { slot: tip - 1 },
       value: keys.map((key) => accounts.get(key.toBase58()) ?? null),
     }),
     getSlot: async () => tip,
@@ -132,6 +132,19 @@ test("unbound cashout candidate is accepted by the engine's exact legacy inspect
         sponsor: f.sponsor, roundId: 7n, routeKind: "unbound" });
     assert.equal(inspected.playBet, candidate.playBet.toBase58());
     assert.equal(inspected.routeKind, "unbound");
+  } finally { f.session.dispose(); }
+});
+
+test("unbound cashout candidate can be prepared before the first flight slot", async () => {
+  const f = await fixture();
+  try {
+    f.setTip(90);
+    const candidate = await prepareV4UnboundSponsoredCashout(f.input);
+    assert.equal(Transaction.from(candidate.serializedTransaction)
+      .verifySignatures(false), true);
+    f.setTip(221);
+    await assert.rejects(prepareV4UnboundSponsoredCashout(f.input),
+      /cap window closed|stale/);
   } finally { f.session.dispose(); }
 });
 

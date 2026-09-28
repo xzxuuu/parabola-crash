@@ -32,5 +32,9 @@ its successful signature. The sponsor journal recovered its receipt to
 `finalized_success` after the engine stopped. Its requested 2.2903x quote
 exceeded the 1.4309x crash point, so the wager settled with no payout. This
 does not test a winning payout or the checked absence branch on a live
-cashout. Independent review and continuous archival operations remain release
-gates.
+cashout. Round 635 then demonstrated a winning request: both RPCs agreed on
+the finalized 1.1807x request, 1.5353x crash, and 0.011807 SOL automatic
+payout from a 0.01 SOL stake. The journal recovered its successful receipt
+after settlement. The checked absence branch on a live cashout remains
+untested. Independent review and continuous archival operations remain
+release gates.

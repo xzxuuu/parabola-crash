@@ -693,8 +693,9 @@ export class InMemoryPlaySession {
       throw new Error("V4 cashout position is not an open delegated wager.");
     }
     const projected = input.observedSlot + lead;
-    if (input.observedSlot <= startSlot || projected > endSlot ||
-        multiplierAtSlot(String(startSlot), String(projected),
+    const quoteSlot = projected > startSlot ? projected : startSlot + 1n;
+    if (quoteSlot > input.grant.expiresAtSlot || projected > endSlot ||
+        multiplierAtSlot(String(startSlot), String(quoteSlot),
           String(endSlot)) > cap) {
       throw new Error("V4 cashout is too near its on-chain cap or round end.");
     }
@@ -764,13 +765,16 @@ export class InMemoryPlaySession {
     } else {
       assertU64(action.roundStartSlot, "Round start slot");
       assertU64(action.roundEndSlot, "Round end slot");
-      if (action.roundEndSlot < action.roundStartSlot || input.observedSlot <= action.roundStartSlot ||
+      if (action.roundEndSlot < action.roundStartSlot ||
         input.observedSlot > action.roundEndSlot) {
         throw new Error("The on-chain cashout window is closed or the round slots are invalid.");
       }
       if (action.betRequestedBps !== 0 || !Number.isInteger(action.betMaxCashoutBps) ||
         action.betMaxCashoutBps < 10_103 || action.betMaxCashoutBps > 1_000_000 ||
-        multiplierAtSlot(String(action.roundStartSlot), String(input.observedSlot), String(action.roundEndSlot)) > action.betMaxCashoutBps) {
+        multiplierAtSlot(String(action.roundStartSlot),
+          String(input.observedSlot > action.roundStartSlot
+            ? input.observedSlot : action.roundStartSlot + 1n),
+          String(action.roundEndSlot)) > action.betMaxCashoutBps) {
         throw new Error("Cashout was already requested or the observed quote is past this bet’s cap.");
       }
     }

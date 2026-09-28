@@ -120,11 +120,12 @@ export async function prepareV4UnboundSponsoredCashout(input: {
   const grant = decodePlaySessionGrant(idl, program, session.owner,
     sessionAddress, sessionInfo);
   const projected = BigInt(tip) + lead;
+  const firstExecutable = position.startSlot + 1n;
+  const quoteSlot = projected > firstExecutable ? projected : firstExecutable;
   if (!grant.active || !grant.delegate.equals(session.delegate) ||
-      grant.expiresAtSlot < projected ||
-      BigInt(tip) <= position.startSlot ||
+      grant.expiresAtSlot < quoteSlot ||
       projected > position.endSlot ||
-      multiplierAtSlot(String(position.startSlot), String(projected),
+      multiplierAtSlot(String(position.startSlot), String(quoteSlot),
         String(position.endSlot)) > position.maxCashoutBps) {
     throw new Error("V4 unbound cashout session or cap window closed.");
   }

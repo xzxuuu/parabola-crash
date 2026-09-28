@@ -244,6 +244,18 @@ test("cashout accepts a valid signed hash after one provider advances its tip", 
     f.expected, f.review, f.rpcs), /expired during the finalized floor proof/);
 });
 
+test("cashout ticket can be prepared before LIVE but cannot be claimed until LIVE", async () => {
+  const f = fixture("unbound");
+  const roundInfo = f.infos.get(f.round.toBase58())!;
+  roundInfo.data.writeBigUInt64LE(600n, 48);
+  const quote = await quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs);
+  const ticket = new SourceOnlyV4CashoutTicket(quote, f.raw);
+  assert.throws(() => ticket.claim(599n, 801n), /beyond the on-chain cashout window/);
+  const ready = new SourceOnlyV4CashoutTicket(quote, f.raw);
+  assert.equal(ready.claim(601n, 801n).quote.roundStartSlot, 600n);
+});
+
 test("cashout ticket pool reconciles a signed unbound placement before offering", async () => {
   const f = fixture("unbound");
   const directory = mkdtempSync(join(tmpdir(), "v4-unbound-cashout-pool-"));
