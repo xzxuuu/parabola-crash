@@ -79,6 +79,22 @@ function validateIdentity(identity: V4AwardSenderIdentity): void {
  * the exact one-instruction ABI without requiring the fee payer secret. */
 export function assertV4AwardSignedRow(row: V4AwardSignedRow,
   identity: V4AwardSenderIdentity): void {
+  if (!DECIMAL.test(row.epoch_index) ||
+      !Object.hasOwn(actionName, row.action_kind) ||
+      (row.action_kind === "publish" ?
+        row.owner !== null || row.referrer !== null ||
+        typeof row.expected_pool !== "string" ||
+        !DECIMAL.test(row.expected_pool) :
+      row.action_kind === "finalize" ?
+        row.owner === null || row.referrer !== null ||
+        row.expected_pool !== null :
+      row.action_kind === "claim" ?
+        row.owner === null || row.referrer === null ||
+        row.expected_pool !== null :
+        row.owner !== null || row.referrer !== null ||
+        row.expected_pool !== null)) {
+    throw new Error("V4 award signed row has noncanonical action fields");
+  }
   const epochIndex = BigInt(row.epoch_index);
   const program = canonicalKey(identity.programId);
   const escrow = canonicalKey(identity.escrow);
@@ -104,8 +120,7 @@ export function assertV4AwardSignedRow(row: V4AwardSignedRow,
   const expectedWritables = kind === "claim"
     ? [true, false, true, true] : expectedKeys.map(() => true);
   const bytes = Buffer.from(row.signed_transaction);
-  if (!DECIMAL.test(row.epoch_index) || !Object.hasOwn(actionName, kind) ||
-      !Number.isSafeInteger(row.last_valid_block_height) ||
+  if (!Number.isSafeInteger(row.last_valid_block_height) ||
       row.last_valid_block_height < 0 ||
       !Number.isSafeInteger(row.observed_slot) || row.observed_slot < 0 ||
       !Number.isSafeInteger(row.finalized_floor_slot) ||

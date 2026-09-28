@@ -7,7 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { Keypair, PublicKey, Transaction, TransactionInstruction,
   type Connection } from "@solana/web3.js";
-import { SourceOnlyV4AwardSender, bootstrapV4AwardJournal }
+import { SourceOnlyV4AwardSender, assertV4AwardSignedRow,
+  bootstrapV4AwardJournal }
   from "../src/referral-v4-award-sender.ts";
 import { backupV4AwardJournal }
   from "../src/referral-v4-award-backup.ts";
@@ -585,6 +586,30 @@ test("witness recovery refuses a missing witness or a journal with no gap", asyn
     rmSync(v4AwardWitnessPath(f.journalPath));
     assert.throws(() => f.openRecovery(), /witness/);
     assert.equal(f.counts().sends, 0);
+  } finally { f.cleanup(); }
+});
+
+test("signed award row rejects action metadata absent from the exact instruction", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    assert.equal((await sender.runOnce(0n)).kind, "submission_unknown");
+    await sender.close();
+    const db = new DatabaseSync(f.journalPath);
+    const row = db.prepare("SELECT * FROM award_attempts").get() as
+      Parameters<typeof assertV4AwardSignedRow>[0];
+    const id = JSON.parse((db.prepare("SELECT identity FROM award_meta")
+      .get() as { identity: string }).identity);
+    db.close();
+    assert.doesNotThrow(() => assertV4AwardSignedRow(row, id));
+    assert.throws(() => assertV4AwardSignedRow({ ...row,
+      referrer: Keypair.generate().publicKey.toBase58() }, id),
+    /noncanonical action fields/);
+    assert.throws(() => assertV4AwardSignedRow({ ...row,
+      owner: Keypair.generate().publicKey.toBase58() }, id),
+    /noncanonical action fields/);
+    assert.throws(() => assertV4AwardSignedRow({ ...row,
+      expected_pool: null }, id), /noncanonical action fields/);
   } finally { f.cleanup(); }
 });
 

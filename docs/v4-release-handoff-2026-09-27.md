@@ -697,9 +697,10 @@ The witness is not part of the encrypted journal archive, and copying a stale
 journal and witness together remains unsafe. An explicit recovery command now
 imports the exact one-entry witness-ahead crash gap without broadcasting;
 the journal stays halted until a dual finalized receipt or checked archival
-absence resolves that signature. The sender suite now passes 22 focused tests,
+absence resolves that signature. The sender suite now passes 23 focused tests,
 including failed SQLite commit, witnessed import without broadcast, finalized
-receipt reconciliation, and checked absence recovery. Off-host continuity,
+receipt reconciliation, checked absence recovery, and canonical action metadata.
+Off-host continuity,
 a supervised schedule, independent review of the new recovery and backup
 paths, provider retention, and a deployed V4 drill remain open before
 referral awards can be delivered automatically.

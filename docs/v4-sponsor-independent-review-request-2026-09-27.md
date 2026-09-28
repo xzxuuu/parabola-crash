@@ -95,13 +95,13 @@ header match.
 | `apps/engine/test/mixed-v4-settlement.test.ts` | `03f192f091cdb75872f0630c4003ea34bce74ab1f0e723f0a5bae84f8f52b860` |
 | `apps/engine/src/referral-v4-award-keeper.ts` | `68f3909467423e1053bf340c06d80965fd051bfd8b2fb8752b741349f84facec` |
 | `apps/engine/src/referral-v4-award-absence.ts` | `48fb1e13f95f4962e5f3a11e4e0a9b902303e77cd3719ac2f0961878bd813793` |
-| `apps/engine/src/referral-v4-award-sender.ts` | `21ffe1e407490d6335ba6c8f95c7c3d559afe97556d1b790a82297944c467b14` |
+| `apps/engine/src/referral-v4-award-sender.ts` | `88ad5f5605ac9c8261acee9181e90c37814dfddf07c8effbf00971cf84af8062` |
 | `apps/engine/src/referral-v4-award-witness.ts` | `260bb3473e804ceeaaf25d512e18a7aa09f4b1621f000acb3b7ecac0ef92b1e6` |
 | `apps/engine/src/referral-v4-award-backup.ts` | `a87ce085c0b3ee70be987ec6171b5604b7b599119b219de0ac920c768b15a7db` |
 | `apps/engine/src/referral-v4-award-encrypted-backup.ts` | `ffbbcc02bf472e150f968be106db138140d580c02bc650ddf825aadde77d496d` |
 | `apps/engine/src/run-v4-award-keeper.ts` | `fb9ac80ea2ec349975b7c2376fcb2a7e871cafda523166c328f5254a7fcbf959` |
 | `apps/engine/test/referral-v4-award-keeper.test.ts` | `0ce9837c3d1980c3a50ff3a1412882be2450b9d207abbaf1fa0aa71ef5380b42` |
-| `apps/engine/test/referral-v4-award-sender.test.ts` | `1510aa1dd7859814b4939ed989ff8e8f78f4e2331296a9a73001f9d27da0eabc` |
+| `apps/engine/test/referral-v4-award-sender.test.ts` | `5e05f4d4db16d0dce4c5acfdd680dec9a618dac30e39a95f15fde04152349a68` |
 | `apps/engine/test/referral-v4-award-backup.test.ts` | `eb96e49ef49f6e21f096ff648301743ce2068b6ec6912a57544bb3de88d72076` |
 | `scripts/backup-v4-award-journal.mjs` | `e780593572eb3baa1c4c68d7255e6d53ace4df442949c4086335a9b4c2f151e6` |
 | `tests/contract-referral-v4.localnet.test.mjs` | `6e06771568fe388ae13139433f16e596958882e90f92f6c2a1546197863c4d0d` |
@@ -284,6 +284,10 @@ header match.
    its fsynced replacement must precede SQLite signed-attempt persistence,
    and its full-chain comparison must halt on a missing file, stale restored
    journal, witness-ahead crash gap, or changed historical signature. Check
+   that witness-gap import enforces the signed instruction's canonical
+   publish/finalize/claim/release metadata and never broadcasts its bytes;
+   only a dual finalized receipt or checked archival absence may clear its
+   halt. Check
    the operational plan for independently preserving the latest witness;
    copying an old journal and old witness together is not safe recovery.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
