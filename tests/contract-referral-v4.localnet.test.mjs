@@ -4,12 +4,15 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import * as anchor from '@coral-xyz/anchor';
-import { Keypair, LAMPORTS_PER_SOL, PublicKey, SYSVAR_SLOT_HASHES_PUBKEY,
+import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SYSVAR_SLOT_HASHES_PUBKEY,
   sendAndConfirmTransaction,
   SystemProgram, Transaction } from '@solana/web3.js';
+import { SourceOnlyV4AwardKeeper }
+  from '../apps/engine/src/referral-v4-award-keeper.ts';
 
-const idl = JSON.parse(readFileSync(process.env.CONTRACT_TEST_IDL_PATH ??
-  new URL('../target/idl/crash_bankroll.json', import.meta.url)));
+const idlBytes = readFileSync(process.env.CONTRACT_TEST_IDL_PATH ??
+  new URL('../target/idl/crash_bankroll.json', import.meta.url));
+const idl = JSON.parse(idlBytes);
 const programId = new PublicKey(idl.address);
 const pda = (...seeds) => PublicKey.findProgramAddressSync(seeds, programId)[0];
 const sha = (value) => createHash('sha256').update(value).digest();
@@ -30,6 +33,14 @@ async function waitForSlot(connection, target, timeoutMs = 180_000) {
     await delay(150);
   }
   throw new Error(`slot ${target} was not reached`);
+}
+async function waitForFinalizedSlot(connection, target, timeoutMs = 180_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await connection.getSlot('finalized') >= target) return;
+    await delay(150);
+  }
+  throw new Error(`finalized slot ${target} was not reached`);
 }
 
 test('V4 direct wagers reserve referral liability through closeout without changing V3 bets',
@@ -56,6 +67,14 @@ test('V4 direct wagers reserve referral liability through closeout without chang
     const router = pda(Buffer.from('referral_router_v4'), vault.toBuffer());
     const campaignHash = sha('v4-isolated-direct-localnet');
     const policyHash = sha('v4-direct-volume-fee-cohort-policy');
+    // The source-only keeper pins the staged Devnet IDL, so its real-account
+    // rehearsal runs only with the exact candidate-key bundle.
+    const awardKeeper = process.env.CONTRACT_TEST_REVIEW_BUNDLE === '1'
+      ? new SourceOnlyV4AwardKeeper({
+        providers: [new Connection(connection.rpcEndpoint, 'finalized'),
+          new Connection(connection.rpcEndpoint, 'finalized')],
+        program: programId, idlBytes, campaignIdHash: campaignHash, policyHash,
+      }) : null;
     const escrow = pda(Buffer.from('referral_escrow_v4'), campaignHash);
     const epoch = pda(Buffer.from('referral_epoch_v4'), escrow.toBuffer(), u64le(0));
     const binding = pda(Buffer.from('referral_binding'), player.publicKey.toBuffer());
@@ -287,6 +306,14 @@ test('V4 direct wagers reserve referral liability through closeout without chang
     'a completed bet remains reserved until its epoch is published');
 
     await waitForSlot(connection, start + epochLength + 33);
+    if (awardKeeper) {
+      await waitForFinalizedSlot(connection, start + epochLength + 33);
+      const action = await awardKeeper.prepare(0n);
+      assert.equal(action?.kind, 'publish');
+      assert.equal(action?.expectedPool, 7_500_000n);
+      assert.deepEqual(action.instruction.keys.map((key) => key.pubkey.toBase58()),
+        [escrow, epoch].map((key) => key.toBase58()));
+    }
     await assert.rejects(program.methods.publishReferralEpochV4(bn(0), bn(30_000_000))
       .accountsStrict({ escrow, epoch }).rpc(), /InvalidExpectedPayout/,
     'publisher cannot choose a pool above the program-computed fee cap');
@@ -294,7 +321,12 @@ test('V4 direct wagers reserve referral liability through closeout without chang
       .accountsStrict({ escrow, epoch }).transaction();
     publishTx.feePayer = funder.publicKey;
     publishTx.recentBlockhash = (await connection.getLatestBlockhash('confirmed')).blockhash;
-    await sendAndConfirmTransaction(connection, publishTx, [funder], { commitment: 'confirmed' });
+    const publishSignature = await sendAndConfirmTransaction(connection, publishTx,
+      [funder], { commitment: 'confirmed' });
+    if (awardKeeper) {
+      await connection.confirmTransaction(publishSignature, 'finalized');
+      assert.equal((await awardKeeper.prepare(0n))?.kind, 'finalize');
+    }
     cohort = await program.account.referralEpochV4.fetch(epoch);
     const summary = createHash('sha256')
       .update(Buffer.from('PARABOLA_REFERRAL_V4_SUMMARY_V1'))
@@ -345,8 +377,17 @@ test('V4 direct wagers reserve referral liability through closeout without chang
     'funder cannot withdraw an approved but unpaid award');
     await assert.rejects(program.methods.releaseUnallocatedEpochV4()
       .accountsStrict({ escrow, epoch }).rpc(), /ReferralV4Pending/);
-    await program.methods.finalizeOwnerAwardV4()
+    const secondFinalization = await program.methods.finalizeOwnerAwardV4()
       .accountsStrict({ escrow, epoch, ownerVolume: otherOwnerVolume }).rpc();
+    if (awardKeeper) {
+      await connection.confirmTransaction(secondFinalization, 'finalized');
+      const action = await awardKeeper.prepare(0n);
+      assert.equal(action?.kind, 'claim');
+      assert.equal(action?.referrer?.toBase58(), referrer.publicKey.toBase58());
+      assert.deepEqual(action.instruction.keys.map((key) => key.pubkey.toBase58()),
+        [escrow, epoch, ownerVolume, referrer.publicKey]
+          .map((key) => key.toBase58()));
+    }
     const otherCohort = await program.account.ownerEpochVolumeV4.fetch(otherOwnerVolume);
     assert.equal(otherCohort.awardAmount.toNumber(), 0,
       'a 2,500,000 lamport raw share falls below the 3,000,000 minimum');
@@ -365,15 +406,24 @@ test('V4 direct wagers reserve referral liability through closeout without chang
     assert.equal(await connection.getBalance(referrer.publicKey, 'confirmed'), 0,
       'the referrer wallet may drain after placement');
     const referrerBefore = await connection.getBalance(referrer.publicKey, 'confirmed');
-    await program.methods.claimOwnerAwardV4()
+    const claimSignature = await program.methods.claimOwnerAwardV4()
       .accountsStrict({ escrow, epoch, ownerVolume, referrer: referrer.publicKey }).rpc();
+    if (awardKeeper) {
+      await connection.confirmTransaction(claimSignature, 'finalized');
+      assert.equal((await awardKeeper.prepare(0n))?.kind, 'release');
+    }
     assert.equal(await connection.getBalance(referrer.publicKey, 'confirmed') - referrerBefore, 4_000_000,
       'a rent-sized claim after campaign Closed can revive the immutable referrer wallet');
     assert.equal((await program.account.ownerEpochVolumeV4.fetch(ownerVolume)).status, 3);
     await assert.rejects(program.methods.claimOwnerAwardV4()
       .accountsStrict({ escrow, epoch, ownerVolume, referrer: referrer.publicKey }).rpc(),
     /InvalidReferralAward/, 'claimed status is a permanent replay tombstone');
-    await program.methods.releaseUnallocatedEpochV4().accountsStrict({ escrow, epoch }).rpc();
+    const releaseSignature = await program.methods.releaseUnallocatedEpochV4()
+      .accountsStrict({ escrow, epoch }).rpc();
+    if (awardKeeper) {
+      await connection.confirmTransaction(releaseSignature, 'finalized');
+      assert.equal(await awardKeeper.prepare(0n), null);
+    }
     cohort = await program.account.referralEpochV4.fetch(epoch);
     assert.equal(cohort.remainingPool.toNumber(), 0);
     assert.equal(cohort.unallocatedReleased, true);

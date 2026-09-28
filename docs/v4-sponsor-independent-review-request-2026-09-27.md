@@ -24,7 +24,7 @@ records the gap between current RPC samples and a written Devnet retention
 commitment; reviewers should not infer continuous coverage from a recent
 header match.
 
-## Source pins for recovery, settlement, and local backup review
+## Source pins for recovery, settlement, awards, and local backup review
 
 | File | SHA-256 |
 | --- | --- |
@@ -93,6 +93,9 @@ header match.
 | `apps/engine/src/mixed-v4-settlement-receipt.ts` | `dc595691249cf01365ea385a4edfe9bcf0a85ce72b6811d51b8815711f2dea12` |
 | `apps/engine/src/mixed-v4-settlement-absence.ts` | `c6ffb9d6001c48e6804bfd33050b2e9e86d5d8f487d0d22043b48057b196e6e1` |
 | `apps/engine/test/mixed-v4-settlement.test.ts` | `03f192f091cdb75872f0630c4003ea34bce74ab1f0e723f0a5bae84f8f52b860` |
+| `apps/engine/src/referral-v4-award-keeper.ts` | `68f3909467423e1053bf340c06d80965fd051bfd8b2fb8752b741349f84facec` |
+| `apps/engine/test/referral-v4-award-keeper.test.ts` | `0ce9837c3d1980c3a50ff3a1412882be2450b9d207abbaf1fa0aa71ef5380b42` |
+| `tests/contract-referral-v4.localnet.test.mjs` | `6e06771568fe388ae13139433f16e596958882e90f92f6c2a1546197863c4d0d` |
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `7305fd7bf21f55f846e955ea59f52f55995496f83ad09be71c9b2d9da3fbebf0` |
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `37d8b433da368ed57363012b10b3b89546909bc277048953f2ea5af8942bbf7c` |
 | `apps/engine/src/referral-v4-cashout-quote.ts` | `ac123e028a85d8804f642537aff59e4f9efc15c92c6b3f741790a5d94911e7b1` |

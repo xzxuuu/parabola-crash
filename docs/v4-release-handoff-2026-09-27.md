@@ -664,6 +664,16 @@ latency drill yet.
   1.251596240 SOL shortfall. The vault was unpaused. No upgrade was attempted;
   neither this quote nor the provider sample lifts the review gates.
 
+The source-only V4 award keeper now prepares one canonical epoch action at a
+time: pool publication, owner finalization, immutable-recipient claim, or
+remainder release. It requires the pinned candidate IDL, matching finalized
+escrow and epoch snapshots from two providers, a complete owner scan on both,
+and recomputed volume, fee, pool, summary-hash, and award invariants. Four
+focused tests passed, and the exact candidate-key localnet test exercised all
+four prepared action types against real program accounts. The planner has no
+signer or broadcaster. A separately reviewed, durable sender and schedule are
+still needed before referral awards are delivered automatically.
+
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet
 and LiteSVM contract evidence and exact candidate hashes are in
