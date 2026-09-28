@@ -67,7 +67,9 @@ header match.
 | `apps/engine/src/v4-cutover-runtime.ts` | `658c2e864e65b4eeac170285aae6e7544fb6d6f3c6325a51106743e908a6046a` |
 | `apps/engine/test/referral-v4-runtime.test.ts` | `2f4fe175d70a4b8313e388a38c26f1a6a523e2ac2e80ab96aa6cac992fb5c573` |
 | `apps/engine/src/v4-engine-config.ts` | `77e47c1314831f130c68366ff745bec265fd1d2343761a5ddb0fe8b93fcc1763` |
-| `apps/engine/src/main-v4-candidate.ts` | `fd706a1cf959b847f815e5e8f8cf8b75de397854ee357bf53d512f98ceae6f85` |
+| `apps/engine/src/main-v4-candidate.ts` | `a296e23d07965a60608713a191dcdb822f613300bebf35aa0e71963161762549` |
+| `apps/engine/src/operator-lease-heartbeat.ts` | `18310370a5e2305e759c19abd8e0cb84e9c325fbea4618e38b18ff3c76e0b026` |
+| `apps/engine/test/operator-lease-heartbeat.test.ts` | `f8ee4d96170e6e27cd865401a09c78bd2d761d909454b6cabff73ce10dd7dc10` |
 | `apps/engine/test/v4-engine-config.test.ts` | `91847b75af4056537f4e0aabb6f8088df6e541d68be366759095f90884d9d634` |
 | `apps/engine/src/referral-v4-sponsor-bootstrap.ts` | `44a29c351f80cc333e62c81f4f3661ccc8557a5031c77eef074f516bf395f557` |
 | `apps/engine/src/initialize-v4-sponsor-journal.ts` | `ee0b1f7d5a368bced038baf7d620dc483d671e3168a2e381b27fc9cb43e8263e` |

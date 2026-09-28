@@ -95,6 +95,9 @@ providers, check the sponsor journal/backup and archival retention gates, and
 record a rollback plan. The candidate closes its HTTP API and accepted sponsor
 work before releasing the operator lease on shutdown. A failed config or
 deployment check releases the lease and cannot expose a V4 route.
+The candidate renews the operator lease throughout the RPC preflight and
+rechecks it around HTTP bind. A renewal failure stops startup or shuts down
+the serving process; it is not retried as a fresh lease in that process.
 
 ## One-shot rent close maintenance
 

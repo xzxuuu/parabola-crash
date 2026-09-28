@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS } from "./controller.ts";
 import { boundedRpcFetchMiddleware, loadOperator,
   SolanaGateway } from "./solana.ts";
 import { EngineStore, parseEncryptionKey } from "./store.ts";
+import { OperatorLeaseHeartbeat } from "./operator-lease-heartbeat.ts";
 import { ReferralService, verifiedReferralNetwork } from "./referrals.ts";
 import { attachSourceOnlyV4ControllerApi,
   createSourceOnlyV4CutoverRuntime } from "./v4-cutover-runtime.ts";
@@ -51,12 +52,13 @@ async function main() {
   let leaseHeld = false;
   let runtime: Awaited<ReturnType<typeof createSourceOnlyV4CutoverRuntime>> | null = null;
   let attached: ReturnType<typeof attachSourceOnlyV4ControllerApi> | null = null;
-  let leaseTimer: NodeJS.Timeout | null = null;
+  let leaseHeartbeat: OperatorLeaseHeartbeat | null = null;
+  let serving = false;
   let shutdownPromise: Promise<void> | null = null;
   const shutdown = (): Promise<void> => {
     if (shutdownPromise) return shutdownPromise;
     shutdownPromise = (async () => {
-      if (leaseTimer) clearInterval(leaseTimer);
+      leaseHeartbeat?.stop();
       let firstError: unknown = null;
       try {
         if (attached) await attached.shutdown();
@@ -77,6 +79,12 @@ async function main() {
     store.assertRequiredSeedAvailable();
     store.acquireLease("operator", holder, 10_000);
     leaseHeld = true;
+    leaseHeartbeat = new OperatorLeaseHeartbeat(store, holder, (error) => {
+      process.stderr.write(`V4 engine lease lost: ${diagnostic(error)}\n`);
+      if (serving) void shutdown().then(() => process.exit(1),
+        () => process.exit(1));
+    });
+    leaseHeartbeat.start();
     const config = loadV4EngineConfig(resolve(required("ENGINE_V4_CONFIG_PATH")));
     if (resolve(config.journalPath) === databasePath) {
       throw new Error("V4 sponsor journal must differ from the operator engine store");
@@ -97,7 +105,7 @@ async function main() {
       ...config, providers: [gateway.connection, audit],
       archivalProviders: [gateway.connection, audit], store, operator,
       expectedOperatorAddress: gateway.operatorAddress,
-      assertLease: () => store.ownsLease("operator", holder),
+      assertLease: () => leaseHeartbeat?.held() === true,
     });
     if (runtime.genesisHash !== DEVNET_GENESIS_HASH ||
         runtime.programId !== DEVNET_PROGRAM_ID) {
@@ -131,20 +139,12 @@ async function main() {
           DEFAULT_SETTINGS.emptyRoundPauseMs, 0, 86_400_000),
       },
     });
+    if (!leaseHeartbeat.held()) throw new Error("V4 operator lease was lost before HTTP bind");
     await attached.api.listen(process.env.ENGINE_HOST ?? "127.0.0.1",
       integer("ENGINE_PORT", 8787, 1, 65535));
+    if (!leaseHeartbeat.held()) throw new Error("V4 operator lease was lost during HTTP bind");
     attached.controller.start();
-    leaseTimer = setInterval(() => {
-      try {
-        if (!store.renewLease("operator", holder, 10_000)) {
-          throw new Error("V4 operator lease expired or was taken");
-        }
-      } catch (error) {
-        process.stderr.write(`V4 engine lease lost: ${diagnostic(error)}\n`);
-        void shutdown().then(() => process.exit(1), () => process.exit(1));
-      }
-    }, 3_000);
-    leaseTimer.unref();
+    serving = true;
     process.stdout.write(JSON.stringify({ event: "v4_candidate_engine_started",
       address: attached.api.address(), programId: runtime.programId,
       operator: runtime.operatorAddress, sponsor: config.sponsor,

@@ -663,7 +663,12 @@ and LiteSVM contract evidence and exact candidate hashes are in
    loader pins the exact reviewed IDL, derives one campaign budget, enforces
    private config custody and bounded fee policies, and rejects unknown
    fields. Its startup test proves configuration failure releases the operator
-   lease before listening. The [candidate configuration guide](v4-engine-candidate-config.md)
+   lease before listening. The candidate now renews its operator lease during
+   the potentially slow Devnet preflight, and checks it again before and after
+   HTTP bind. A failed renewal is terminal for that process, including when a
+   later database read would succeed; it cannot begin serving after a startup
+   lease loss. Focused tests cover renewal across the original lease expiry
+   and terminal loss. The [candidate configuration guide](v4-engine-candidate-config.md)
    states the required inputs. A source-only bounded
    [close maintenance pass](../apps/engine/src/referral-v4-close-maintenance.ts)
    now retries saved signed closes before proposing new ones. It is exposed by
