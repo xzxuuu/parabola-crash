@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import * as anchor from '@coral-xyz/anchor';
-import { LAMPORTS_PER_SOL, PublicKey, SystemProgram } from '@solana/web3.js';
+import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram,
+  SYSVAR_SLOT_HASHES_PUBKEY } from '@solana/web3.js';
 
 const programId = new PublicKey(process.env.CONTRACT_TEST_PROGRAM_ID);
 const pda = (...seeds) => PublicKey.findProgramAddressSync(seeds, programId)[0];
@@ -14,8 +16,14 @@ const newIdl = JSON.parse(readFileSync(process.env.CONTRACT_TEST_V4_IDL));
 const v4Elf = readFileSync(process.env.CONTRACT_TEST_V4_ELF);
 const loader = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 const bn = (value) => new anchor.BN(value.toString());
+const sha = (value) => createHash('sha256').update(value).digest();
+const u64le = (value) => {
+  const out = Buffer.alloc(8);
+  out.writeBigUInt64LE(BigInt(value));
+  return out;
+};
 
-test('saved live V2 vault, position and guard survive the exact V4 upgrade',
+test('saved V2 state supports a complete Play round after the exact V4 upgrade',
   { timeout: 600_000 }, async () => {
     const provider = anchor.AnchorProvider.env();
     provider.opts.commitment = 'confirmed';
@@ -26,9 +34,13 @@ test('saved live V2 vault, position and guard survive the exact V4 upgrade',
     const vault = pda(Buffer.from('vault'));
     const guard = pda(Buffer.from('exit_guard'), vault.toBuffer());
     const position = pda(Buffer.from('position'), admin.toBuffer());
+    const play = pda(Buffer.from('play'), admin.toBuffer());
+    const session = pda(Buffer.from('play_session'), admin.toBuffer());
+    const delegate = Keypair.generate();
     const router = pda(Buffer.from('referral_router_v4'), vault.toBuffer());
     const programData = PublicKey.findProgramAddressSync([programId.toBuffer()], loader)[0];
-    const root = Buffer.alloc(32, 7);
+    const roundSeed = Buffer.alloc(32, 7);
+    const root = sha(roundSeed);
 
     await oldProgram.methods.initializeVault(admin, admin, [...root], 25)
       .accountsStrict({ vault, programData, admin, payer: admin,
@@ -39,9 +51,17 @@ test('saved live V2 vault, position and guard survive the exact V4 upgrade',
     await oldProgram.methods.deposit(bn(LAMPORTS_PER_SOL), bn(LAMPORTS_PER_SOL))
       .accountsStrict({ vault, position, staker: admin,
         systemProgram: SystemProgram.programId }).rpc();
+    await oldProgram.methods.fundOperatorBond(bn(LAMPORTS_PER_SOL))
+      .accountsStrict({ vault, operator: admin,
+        systemProgram: SystemProgram.programId }).rpc();
+    await oldProgram.methods.fundAndAuthorizePlay(bn(200_000_000), delegate.publicKey,
+      bn((await provider.connection.getSlot('confirmed')) + 1_000),
+      bn(50_000_000), bn(50_000_000))
+      .accountsStrict({ play, session, owner: admin,
+        systemProgram: SystemProgram.programId }).rpc();
 
     const before = await provider.connection.getMultipleAccountsInfo(
-      [vault, position, guard], 'confirmed');
+      [vault, position, guard, play, session], 'confirmed');
     assert.ok(before.every(Boolean));
     const oldVault = await oldProgram.account.vault.fetch(vault);
     assert.equal(oldVault.totalShares.toNumber(), LAMPORTS_PER_SOL);
@@ -64,7 +84,7 @@ test('saved live V2 vault, position and guard survive the exact V4 upgrade',
       await delay(250);
     }
     const after = await provider.connection.getMultipleAccountsInfo(
-      [vault, position, guard], 'confirmed');
+      [vault, position, guard, play, session], 'confirmed');
     for (let index = 0; index < before.length; index += 1) {
       assert.equal(after[index].lamports, before[index].lamports);
       assert.deepEqual(after[index].data, before[index].data,
@@ -78,6 +98,10 @@ test('saved live V2 vault, position and guard survive the exact V4 upgrade',
     assert.equal(newPosition.shares.toNumber(), LAMPORTS_PER_SOL);
     assert.equal((await program.account.exitGuard.fetch(guard)).vault.toBase58(),
       vault.toBase58());
+    assert.equal((await program.account.playAccount.fetch(play)).balance.toNumber(),
+      200_000_000);
+    assert.equal((await program.account.playSession.fetch(session)).delegate.toBase58(),
+      delegate.publicKey.toBase58());
     await program.methods.initializeReferralRouterV4()
       .accountsStrict({ vault, router, admin, payer: admin,
         systemProgram: SystemProgram.programId }).rpc();
@@ -87,4 +111,49 @@ test('saved live V2 vault, position and guard survive the exact V4 upgrade',
       .accountsStrict({ vault, position, staker: admin }).rpc();
     assert.equal((await program.account.position.fetch(position)).shares.toNumber(),
       800_000_000);
+
+    const round = pda(Buffer.from('round'), u64le(0));
+    const playBet = pda(Buffer.from('play_bet'), round.toBuffer(), admin.toBuffer());
+    const start = (await provider.connection.getSlot('confirmed')) + 60;
+    await program.methods.openRound(bn(0), bn(start), bn(80))
+      .accountsStrict({ vault, exitGuard: guard, round, operator: admin,
+        systemProgram: SystemProgram.programId }).rpc();
+    await program.methods.placePlayBet(bn(20_000_000), 20_000)
+      .accountsStrict({ vault, round, play, session, playBet,
+        delegate: delegate.publicKey, sponsor: admin,
+        systemProgram: SystemProgram.programId })
+      .signers([delegate]).rpc();
+    assert.equal((await program.account.playAccount.fetch(play)).balance.toNumber(),
+      180_000_000);
+    assert.equal((await program.account.playSession.fetch(session)).usedStake.toNumber(),
+      20_000_000);
+    assert.equal((await program.account.playBet.fetch(playBet)).player.toBase58(),
+      admin.toBase58());
+    const waitForSlot = async (target) => {
+      const deadline = Date.now() + 120_000;
+      while (await provider.connection.getSlot('confirmed') < target) {
+        assert.ok(Date.now() < deadline, `localnet did not reach slot ${target}`);
+        await delay(200);
+      }
+    };
+    await waitForSlot(start + 2);
+    await program.methods.requestPlayCashout()
+      .accountsStrict({ round, playBet, session, authority: delegate.publicKey,
+        sponsor: admin }).signers([delegate]).rpc();
+    const requested = await program.account.playBet.fetch(playBet);
+    assert.ok(requested.requestedBps > 10_000);
+    await waitForSlot(start + 82);
+    await program.methods.captureEntropy()
+      .accountsStrict({ round, slotHashes: SYSVAR_SLOT_HASHES_PUBKEY }).rpc();
+    await program.methods.revealRound([...roundSeed])
+      .accountsStrict({ vault, round }).rpc();
+    const outcome = await program.account.round.fetch(round);
+    const payout = outcome.crashBps >= requested.requestedBps
+      ? Math.floor(requested.stake.toNumber() * requested.requestedBps / 10_000) : 0;
+    await program.methods.settlePlayBet(bn(payout))
+      .accountsStrict({ vault, exitGuard: guard, round, playBet, play }).rpc();
+    assert.equal((await program.account.playBet.fetch(playBet)).settled, true);
+    assert.equal((await program.account.playAccount.fetch(play)).balance.toNumber(),
+      180_000_000 + payout);
+    assert.equal((await program.account.vault.fetch(vault)).unsettledStakes.toNumber(), 0);
   });
