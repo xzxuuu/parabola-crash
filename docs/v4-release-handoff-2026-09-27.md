@@ -766,6 +766,13 @@ and LiteSVM contract evidence and exact candidate hashes are in
    and historical finalized blocks; the shallower provider's first available
    slot was 504067648. Neither sample proves continuous historical coverage
    or authorizes a deployment.
+   A later paired read-only check at finalized slot 505149329 still found
+   9.973789480 test SOL in the admin wallet against 9.725385720 test SOL
+   temporary capacity. The vault had zero exposure but remained unpaused.
+   The strict `--require-ready` preflight returned exit 2 and
+   `resourceAndQuiescenceReady: false`. A new local V2 rollback snapshot at
+   finalized slot 505148851 passed its offline hash and SQLite restore check;
+   it contains private keys and RPC credentials and is not an off-host backup.
 5. **Devnet smoke before paid routing:** with the exact deployed ProgramData
    pin, run the release-mode archival preflight, first-owner and repeat-owner
    sponsor placement, finalized receipt reconciliation, failed placement fee,

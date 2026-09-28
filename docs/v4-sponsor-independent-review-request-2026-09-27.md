@@ -158,7 +158,7 @@ header match.
 | `apps/web/package.json` | `40aa6f44cc49b6eb8fad6716026b94cfa2de13f35c64c9c4b35d629eaebfdbae` |
 | `package-lock.json` | `d435d76f67fe72adf66a219d4e0fc05503dc3c9fe8462e320df65c4a82e19010` |
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |
-| `scripts/preflight-devnet-upgrade.mjs` | `25562e7d82bd5a57c29c4f8543d8ec3c098df00a0a19c95c8a7d51fa3919cf52` |
+| `scripts/preflight-devnet-upgrade.mjs` | `948370d65614d7c4ab9351252478c882e1b2fb9e9f91f41ed8505a87d05f8e24` |
 | `scripts/devnet-upgrade-snapshot.mjs` | `01dc1aeb6d914ce46062481194bff908304ce9b41fdd73f721781b3e37fe9ef0` |
 | `scripts/devnet-upgrade-snapshot.test.mjs` | `e75c2e8e5bb83221f855edd1c037152520870de868f05cf578059a4adca0c1bd` |
 | `scripts/snapshot-devnet-v2.mjs` | `24a99e9e3882286cba6024ee0169a385d324e5310108c065ade795ecb035581e` |

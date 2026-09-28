@@ -64,6 +64,14 @@ DEVNET_CANDIDATE_IDL_SHA256=<exact-reviewed-idl-sha256> \
 node scripts/preflight-devnet-upgrade.mjs
 ```
 
+For the actual pause-and-drain cutover check, append `--require-ready`. That
+mode still prints the paired read-only report, but exits 2 unless both
+`budgetReady` and `quiescent` are true. Ordinary mode exits 0 after a valid
+diagnostic snapshot even when the vault is still unpaused. Neither mode checks
+independent review, sponsor operations, or rollback approval. RPC requests
+have a 12-second deadline, and transport failures print only the failed phase
+so private endpoint credentials cannot appear in the diagnostic.
+
 It verifies Devnet genesis, the linked upgradeable program, admin authority,
 the current full ProgramData pin, vault layout, and both candidate hashes. It
 also rejects malformed, duplicate, or colliding IDL instruction discriminators.
@@ -573,3 +581,18 @@ compiled close instruction returned the exact saved sponsor rent at the
 retention slot. The three offline backup-cycle tests also passed. These checks
 do not replace a deployed Devnet drill, independent review, or continuous
 archival retention evidence.
+
+## Read-only strict check at finalized slot 505149329 — 28 September 2026
+
+The reviewed V4 bundle and two-provider Devnet preflight still matched the
+live V2 program, vault, admin, and rent quotes. The admin held **9.973789480
+test SOL** against a temporary requirement of **9.725385720 test SOL**, a
+**0.248403760 test SOL** margin. The vault had zero exposure but remained
+unpaused. `--require-ready` exited **2** with
+`resourceAndQuiescenceReady: false`; no transaction was sent.
+
+A new owner-only V2 rollback snapshot at finalized slot **505148851** passed
+offline manifest, exact code/IDL, key, and SQLite restore checks. Its manifest
+SHA-256 is `38fdb7b9a16b067984bd239c194c3dd8e055f3de72297b5fcb0852eee6eebc86`.
+It contains private keys and RPC URLs under ignored `target/devnet`; it is a
+local recovery point, not an off-host backup or cutover authorization.

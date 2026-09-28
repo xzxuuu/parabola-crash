@@ -7,6 +7,10 @@ import { assertPairedUpgradeSnapshot } from './devnet-upgrade-snapshot.mjs';
 
 // Read-only upgrade budget and quiescence check. A passing budget never
 // authorizes an upgrade: the game must be paused and drained separately.
+const requireReady = process.argv.length === 3 &&
+  process.argv[2] === '--require-ready';
+assert.ok(process.argv.length === 2 || requireReady,
+  'usage: node scripts/preflight-devnet-upgrade.mjs [--require-ready]');
 const root = resolve(import.meta.dirname, '..');
 const privateRpcPath = resolve(root, 'target/devnet/private-rpc-url.txt');
 const auditRpcPath = resolve(root, 'target/devnet/private-audit-rpc-url.txt');
@@ -16,6 +20,7 @@ const candidatePath = process.env.DEVNET_CANDIDATE_ELF;
 const expectedSha = process.env.DEVNET_CANDIDATE_SHA256?.toLowerCase();
 const candidateIdlPath = process.env.DEVNET_CANDIDATE_IDL;
 const expectedIdlSha = process.env.DEVNET_CANDIDATE_IDL_SHA256?.toLowerCase();
+let phase = 'configuration';
 assert.ok(candidatePath && /^[a-f0-9]{64}$/.test(expectedSha ?? ''),
   'set DEVNET_CANDIDATE_ELF and its reviewed DEVNET_CANDIDATE_SHA256');
 assert.ok(candidateIdlPath && /^[a-f0-9]{64}$/.test(expectedIdlSha ?? ''),
@@ -78,13 +83,23 @@ const pinnedProgramDataSha = /^ENGINE_PROGRAMDATA_SHA256=([a-f0-9]{64})$/m
 assert.ok(pinnedProgramDataSha, 'engine ProgramData pin is missing');
 
 async function main() {
-  const connection = new Connection(rpcUrl, 'finalized');
-  const auditConnection = new Connection(auditRpcUrl, 'finalized');
+  const client = (url) => new Connection(url, { commitment: 'finalized',
+    disableRetryOnRateLimit: true,
+    fetch: (input, init = {}) => {
+      const timeout = AbortSignal.timeout(12_000);
+      const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+      return fetch(input, { ...init, signal });
+    },
+  });
+  const connection = client(rpcUrl);
+  const auditConnection = client(auditRpcUrl);
   const providers = [connection, auditConnection];
+  phase = 'Devnet genesis';
   const genesis = await Promise.all(providers.map((rpc) => rpc.getGenesisHash()));
   assert.ok(genesis.every((value) => value === 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'),
     'both RPCs must be canonical Solana Devnet');
   const addresses = [program, programData, vault, admin];
+  phase = 'finalized account and buffer-rent snapshot';
   const providerViews = await Promise.all(providers.map(async (rpc) => {
     const [snapshot, head, bufferRent] = await Promise.all([
       rpc.getMultipleAccountsInfoAndContext(addresses, 'finalized'),
@@ -94,6 +109,7 @@ async function main() {
     return { slot: snapshot.context.slot, head, accounts: snapshot.value,
       bufferRent };
   }));
+  phase = 'paired account and program validation';
   const agreement = assertPairedUpgradeSnapshot(providerViews[0], providerViews[1]);
   assert.equal(providerViews[0].bufferRent, providerViews[1].bufferRent,
     'upgrade providers disagree on buffer rent');
@@ -123,6 +139,7 @@ async function main() {
   const paused = vaultAccount.data[195] === 1;
   const existingCapacity = dataAccount.data.length - 45;
   const targetDataBytes = Math.max(dataAccount.data.length, 45 + elf.length + 10_240);
+  phase = 'paired ProgramData rent quote';
   const targetRents = await Promise.all(providers.map((rpc) =>
     rpc.getMinimumBalanceForRentExemption(targetDataBytes, 'finalized')));
   assert.equal(targetRents[0], targetRents[1],
@@ -132,6 +149,8 @@ async function main() {
   const txFeeReserve = 20_000_000;
   const temporaryRequired = bufferRent + extensionRent + txFeeReserve;
   const exposureClear = unsettled === 0n && reserved === 0n && !active;
+  const budgetReady = balance >= temporaryRequired;
+  const quiescent = paused && exposureClear;
   process.stdout.write(JSON.stringify({
     network: 'devnet', commitment: 'finalized', snapshotSlot,
     providerAgreement: agreement,
@@ -151,15 +170,15 @@ async function main() {
     budgetSurplusLamports: balance - temporaryRequired,
     vault: { paused, active, unsettledStakesLamports: unsettled.toString(),
       reservedPayoutLamports: reserved.toString() },
-    budgetReady: balance >= temporaryRequired,
-    quiescent: paused && exposureClear,
+    budgetReady, quiescent,
+    resourceAndQuiescenceReady: budgetReady && quiescent,
   }, null, 2) + '\n');
+  if (requireReady && (!budgetReady || !quiescent)) process.exitCode = 2;
 }
 
-main().catch((error) => {
-  const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`Devnet upgrade preflight failed: ${message
-    .replaceAll(rpcUrl, '[PRIMARY RPC URL]')
-    .replaceAll(auditRpcUrl, '[AUDIT RPC URL]')}\n`);
+main().catch(() => {
+  // Provider exceptions can include credentialed URLs or fragments of API
+  // tokens. Keep the operational phase, never the raw transport exception.
+  process.stderr.write(`Devnet upgrade preflight failed during ${phase}; inspect private inputs and RPC evidence\n`);
   process.exitCode = 1;
 });
