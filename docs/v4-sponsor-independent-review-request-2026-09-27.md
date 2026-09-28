@@ -117,6 +117,10 @@ header match.
 | `apps/web/src/lib/v4-placement-client.test.ts` | `66e5d62b610aeee25f28e0d97a857ca47a478d9ed43be6bdef02e2221df75c94` |
 | `apps/web/src/lib/v4-play-position.ts` | `8b3c5cedc6abcec401dcb9466fb81ce7f99e9ff359babd83c2c010555b375e79` |
 | `apps/web/src/lib/v4-play-position.test.ts` | `5807f7f313f06848861a5d21a22e176112fe03e18ff6bd13cb3d9532cd19daa3` |
+| `apps/web/src/lib/v4-play-route.ts` | `9d6f0d9ddffa02a52088c144f9ba549c287f3f8ea8eb544b94273eef847eae1c` |
+| `apps/web/src/lib/v4-play-route.test.ts` | `ec11ae88679ccf21b44c3874a96f080866634fda3f2e36be62d11e1b9b6e3e79` |
+| `apps/web/src/lib/v4-any-play-position.ts` | `68477cd575e8fcdab0e0f49bc5acd48d32b788052b2eecd3bf9f6c628aac7d03` |
+| `apps/web/src/lib/v4-any-play-position.test.ts` | `877ede4f53a7b761ad0598a13135d3131015355405dea5943a4913c7995415a0` |
 | `apps/web/src/lib/v4-owner-cashout.ts` | `0083abf33bbd096ccc709c742d11465d27561e10310a60f1f7679fcd3f278b51` |
 | `apps/web/src/lib/v4-owner-cashout.test.ts` | `100e5715f81b370b37148ea5a327ea54c9093ff12b5e2be41b76b41fcbe12dc9` |
 | `apps/web/src/lib/v4-play-flow.ts` | `1822df55faf26fc4db917cc279fff674578dbfb7bb7a436d4b5db1ea6e9b8f7c` |
@@ -125,7 +129,8 @@ header match.
 | `apps/web/src/lib/v4-game-activation.test.ts` | `21e486e34edce955062eb2614de6f0620740b2633a12ab203cb09ec1d9673093` |
 | `apps/web/src/lib/v4-game-browser.ts` | `4f120d0d76ce3848db5ec5bbe8aca4380385dfbcb96a13a129440d2561748d06` |
 | `apps/web/src/components/dashboard.tsx` | `5fadb592c4cdf0945e214fb7f4bf6b137f643d82cf960046c8b56caa32949ced` |
-| `apps/web/src/components/v4-play-balance-panel.tsx` | `cb02fce25e49008eade6cfc303b14a4a70cafba0bb4f7f4c66edb2be5e9519ef` |
+| `apps/web/src/components/v4-play-balance-panel.tsx` | `3cfd24f7341ca1e4430364db78585df0536635f619b23030c42b5685c591d85a` |
+| `apps/web/src/components/play-balance-panel.module.css` | `d8c5ee4d6017a28eba4cb71da01f74e316f800068f42e63e38674e5848269ae8` |
 | `apps/web/src/app/vaporwave.css` | `ef3f6a2dbe9516032e353eec0067b0887da88765265afbd702d74847d28e1a42` |
 | `apps/web/src/components/referrals-page.tsx` | `13ddd0b7be4d30a094352e4123056de3c3e477f620f3878f2b7e232e5b395321` |
 | `apps/web/src/lib/v4-referral-stats.ts` | `6d1ddae457e1e8f8702964fd5efbeacf079773c15598bdc8366b790af5cc4395` |

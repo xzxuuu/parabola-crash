@@ -50,6 +50,9 @@
 .positionHead span { color: #d7c0e0; }
 .position p { margin: 0; color: #d4f1ef; font-size: 13px; font-weight: 700; }
 .position small { display: block; color: #b7abc9; font-size: 12px; line-height: 1.5; }
+.position label { color: #c9bdda; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; letter-spacing: .05em; }
+.position select { display: block; width: 100%; min-height: 38px; margin-top: 6px; padding: 0 10px; border: 1px solid #695577; border-radius: 5px; background: #171326; color: #f3eaf8; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.position select:focus-visible { outline: 2px solid #88dfea; outline-offset: 2px; }
 .position a { display: inline-flex; align-items: center; gap: 4px; width: fit-content; color: #9fdee8; font-size: 12px; text-decoration: none; }
 .notice, .error { padding: 10px 11px; border: 1px solid #696079; border-radius: 5px; background: #262139; color: #e9ddf4; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .notice a { display: inline-flex; align-items: center; gap: 3px; color: #a2e2e9; text-decoration: none; }

@@ -310,7 +310,7 @@ worker, journal, retention gate, deployment pins, and cashout gateway.
 Separate `/api/play-v4/unbound-placement` and read-only status/capability
 routes enforce the same bounded body and browser-origin checks as referral
 placement. The browser cannot choose the route or sponsor campaign. The live
-V2 engine supplies no V4 gateway, and the interactive game does not offer
+V2 engine supplies no V4 gateway, so the current live game does not offer
 unbound placement. An independent review, deployed candidate, and Devnet drill remain
 required before enabling paid sponsorship. All 418 engine tests and engine
 typecheck pass for this source snapshot.
@@ -325,10 +325,16 @@ unbound flow now combines placement, checked position reads, cashout ticket
 preparation, and a single no-popup click. The delegate-signed legacy cashout
 passes the engine's exact inspector. A wallet-signed owner fallback uses one
 processed-bank account snapshot and remains available after session revocation.
-The interactive panel still uses only the referral V4 flow; binding-based
-route selection and legacy position recovery must be integrated before an
-unbound player can use V4. All 161 web tests, web typecheck, and the
-production web build pass for this source snapshot.
+The source-only interactive panel now reads a finalized on-chain binding to
+select the referral or unbound route and checks the route again before each
+placement. A malformed binding blocks placement instead of becoming an
+unbound fallback. It scans both PlayBet account sizes, reads both canonical
+accounts in one finalized bank for each round, and lets a player choose among
+recovered positions. Owner cashout uses the account's actual route. A binding
+added later does not hide an earlier legacy position. The V4 panel's bet link
+opens the on-chain account; its payout verifier is still pending. All 165 web
+tests, web typecheck, and the production web build pass for this source
+snapshot. No live Devnet V4 transaction has exercised this panel.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet

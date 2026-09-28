@@ -16,15 +16,21 @@ import { validatePlayAccountSnapshot, type PlayBalance } from "@/lib/play-accoun
 import { InMemoryPlaySession, playAccountPda, playSessionPda,
   readVerifiedPlaySessionGrant, type PlaySessionGrant } from "@/lib/play-session";
 import { prepareReferralV4WagerCandidate } from "@/lib/referral-v4-wager-candidate";
-import { loadConfiguredV4DeploymentReview, loadConfiguredV4GameActivation }
+import { loadConfiguredV4DeploymentReview, loadConfiguredV4GameActivation,
+  loadConfiguredV4UnboundActivation, createActivatedV4UnboundPlayFlow }
   from "@/lib/v4-game-browser";
 import { createActivatedV4PlayFlow } from "@/lib/v4-game-browser";
-import { verifyV4SponsorCapabilities, type V4DeploymentReview,
+import { verifyV4SponsorCapabilities, verifyV4UnboundSponsorCapabilities,
+  type V4DeploymentReview,
   type V4GameActivation } from "@/lib/v4-game-activation";
 import { SourceOnlyV4PlayFlow } from "@/lib/v4-play-flow";
-import { readV4PlayPosition, v4PlayPositionAddresses,
-  type V4PlayPositionRead }
-  from "@/lib/v4-play-position";
+import { SourceOnlyV4UnboundPlayFlow } from "@/lib/v4-unbound-play-flow";
+import { prepareV4UnboundPlacement } from "@/lib/v4-unbound-placement";
+import { prepareV4UnboundOwnerCashout } from "@/lib/v4-unbound-owner-cashout";
+import { readV4PlayRoute } from "@/lib/v4-play-route";
+import { readV4AnyPlayPositions, type V4AnyPlayPosition }
+  from "@/lib/v4-any-play-position";
+import { v4PlayPositionAddresses } from "@/lib/v4-play-position";
 import { prepareV4OwnerCashout } from "@/lib/v4-owner-cashout";
 import { toAtomic, toBN } from "@/lib/solana-program";
 import styles from "./play-balance-panel.module.css";
@@ -62,7 +68,7 @@ function rememberRound(review: V4DeploymentReview["review"], owner: PublicKey,
   try { localStorage.setItem(hintKey(review, owner), roundId.toString()); }
   catch { /* An in-memory flow and chain scan still track the position. */ }
 }
-function positionText(value: V4PlayPositionRead | null): string {
+function positionText(value: V4AnyPlayPosition | null): string {
   if (!value) return "No V4 position found";
   if (value.kind === "missing") return "No bet account found in this round";
   switch (value.outcome) {
@@ -73,6 +79,9 @@ function positionText(value: V4PlayPositionRead | null): string {
     case "lost": return "Settled · no payout";
     case "refunded": return `Cancelled · ${formatSol(value.payout, 9)} SOL refunded`;
   }
+}
+function positionKey(value: V4AnyPlayPosition): string {
+  return `${value.route}:${value.roundId.toString()}`;
 }
 function atomicInput(value: bigint): string {
   const whole = value / 1_000_000_000n;
@@ -98,13 +107,16 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   const ownerText = owner?.toBase58() || null;
   const [deployment, setDeployment] = useState<V4DeploymentReview | null>(null);
   const [activation, setActivation] = useState<V4GameActivation | null>(null);
+  const [playRoute, setPlayRoute] = useState<"referral" | "unbound" | null>(null);
   const [deploymentError, setDeploymentError] = useState("Checking V4 deployment…");
   const [sponsorError, setSponsorError] = useState<string | null>(null);
   const [balance, setBalance] = useState<PlayBalance | null>(null);
   const [grant, setGrant] = useState<PlaySessionGrant | null>(null);
   const [accountLoaded, setAccountLoaded] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
-  const [position, setPosition] = useState<V4PlayPositionRead | null>(null);
+  const [position, setPosition] = useState<V4AnyPlayPosition | null>(null);
+  const [positions, setPositions] = useState<readonly V4AnyPlayPosition[]>([]);
+  const [positionChoice, setPositionChoice] = useState("auto");
   const [positionError, setPositionError] = useState<string | null>(null);
   const [manualRound, setManualRound] = useState("");
   const [fundAmount, setFundAmount] = useState("0.10");
@@ -117,7 +129,8 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   const [journalKind, setJournalKind] = useState<string | null>(null);
   const [ticketState, setTicketState] = useState("idle");
   const sessionRef = useRef<InMemoryPlaySession | null>(null);
-  const flowRef = useRef<SourceOnlyV4PlayFlow | null>(null);
+  const flowRef = useRef<SourceOnlyV4PlayFlow |
+    SourceOnlyV4UnboundPlayFlow | null>(null);
   const flowRoundRef = useRef<bigint | null>(null);
   const actionLock = useRef(false);
   const refreshEpoch = useRef(0);
@@ -134,6 +147,9 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   const explorerSuffix = network === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(network)}`;
   const openPosition = position?.kind === "present" &&
     position.roundState === "open" && position.outcome === "open";
+  const anyOpenPosition = positions.some((item) => item.kind === "present" &&
+    item.roundState === "open" && item.outcome === "open");
+  const presentPositions = positions.filter((item) => item.kind === "present");
   const positionWindow = position?.kind === "present" && openPosition
     ? cashoutWindow(position.startSlot.toString(),
       position.endSlot.toString(), position.maxCashoutBps) : null;
@@ -141,9 +157,11 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     cashoutWindowPhase(positionWindow, observedSlot) === "closed");
   const sessionReady = Boolean(sessionRef.current && grant?.active &&
     grant.delegate.equals(sessionRef.current.delegate));
-  const canPlace = Boolean(activation && owner && live && accountLoaded &&
+  const flowRoute = flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
+    ? "unbound" : "referral";
+  const canPlace = Boolean(activation && playRoute && owner && live && accountLoaded &&
     !accountError && !positionError && !pendingInvite && !busy &&
-    !flowRef.current && !openPosition && sessionReady && balance &&
+    !flowRef.current && !anyOpenPosition && sessionReady && balance &&
     stake !== null && stake >= 10_000_000n && stake <= 10_000_000_000n &&
     balance.balance >= stake && grant && stake <= grant.maxStake &&
     stake <= grant.maxCumulativeStake - grant.usedStake &&
@@ -154,7 +172,6 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     grant.expiresAtSlot >= BigInt(round.endSlot));
 
   useEffect(() => {
-    if (!deployment || !owner) { void refresh(); return; }
     let disposed = false;
     async function check() {
       try {
@@ -164,21 +181,29 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         setDeploymentError("");
         try {
           if (!engineUrl) throw new Error("V4 game engine is not configured.");
-          const ready = await verifyV4SponsorCapabilities(next, engineUrl);
-          if (!disposed) { setActivation(ready); setSponsorError(null); }
+          if (!owner) { setPlayRoute(null); setActivation(null);
+            setSponsorError(null); return; }
+          const route = await readV4PlayRoute({ connection,
+            deployment: next, owner });
+          const ready = route === "referral"
+            ? await verifyV4SponsorCapabilities(next, engineUrl)
+            : await verifyV4UnboundSponsorCapabilities(next, engineUrl);
+          if (!disposed) { setPlayRoute(route); setActivation(ready);
+            setSponsorError(null); }
         } catch (error) {
-          if (!disposed) { setActivation(null);
+          if (!disposed) { setPlayRoute(null); setActivation(null);
             setSponsorError(error instanceof Error ? error.message : "V4 sponsor unavailable."); }
         }
       } catch (error) {
-        if (!disposed) { setDeployment(null); setActivation(null);
+        if (!disposed) { setDeployment(null); setPlayRoute(null);
+          setActivation(null);
           setDeploymentError(error instanceof Error ? error.message : "V4 deployment unverified."); }
       }
     }
     void check();
     const timer = window.setInterval(() => void check(), 60_000);
     return () => { disposed = true; window.clearInterval(timer); };
-  }, [connection]);
+  }, [connection, ownerText]);
 
   useEffect(() => () => {
     sessionRef.current?.dispose(); sessionRef.current = null;
@@ -189,7 +214,8 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     const epoch = ++refreshEpoch.current;
     if (!deployment || !idl || !owner || !programId) {
       setBalance(null); setGrant(null); setAccountLoaded(false);
-      setPosition(null); setAccountError(null); setPositionError(null);
+      setPosition(null); setPositions([]);
+      setAccountError(null); setPositionError(null);
       return;
     }
     try {
@@ -234,18 +260,20 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         if (BigInt(round.id) > 0n) add(BigInt(round.id) - 1n); }
       const now = Date.now();
       if (forceScan || now - scanRef.current.at > 30_000) {
-        const found = await connection.getProgramAccounts(programId, {
-          commitment: "finalized", filters: [
-            { dataSize: 298 },
+        const found = (await Promise.all([
+          { size: 298, settledOffset: 296 },
+          { size: 186, settledOffset: 184 },
+        ].map(({ size, settledOffset }) => connection.getProgramAccounts(
+          programId, { commitment: "finalized", filters: [
+            { dataSize: size },
             { memcmp: { offset: 40, bytes: owner.toBase58() } },
-            { memcmp: { offset: 296, bytes: "1" } },
-          ],
-        });
+            { memcmp: { offset: settledOffset, bytes: "1" } },
+          ] })))).flat();
         if (found.length > 20) throw new Error("Too many open V4 Play Bets to inspect safely.");
         const foundIds: bigint[] = [];
         for (const item of found) {
           if (!item.account.owner.equals(programId) ||
-              item.account.data.length !== 298) {
+              ![298, 186].includes(item.account.data.length)) {
             throw new Error("V4 Play Bet scan returned a foreign account.");
           }
           const roundAddress = new PublicKey(item.account.data.subarray(8, 40));
@@ -256,11 +284,11 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
           const decoded = new BorshAccountsCoder(idl).decode("Round",
             roundInfo.data) as Record<string, unknown>;
           const id = BigInt(String(decoded.id));
-          const inspected = await readV4PlayPosition({ connection, programId,
+          const inspected = await readV4AnyPlayPositions({ connection, programId,
             owner, roundId: id, expectedGenesisHash: deployment.review.genesisHash,
             commitment: "finalized" });
-          if (inspected.kind !== "present" ||
-              !inspected.address.equals(item.pubkey)) {
+          if (!inspected.some((value) => value.kind === "present" &&
+              value.address.equals(item.pubkey))) {
             throw new Error("Scanned V4 Play Bet differs from its canonical position.");
           }
           foundIds.push(id);
@@ -273,24 +301,45 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         const roundAccount = await connection.getAccountInfo(roundAddress,
           "finalized");
         if (!roundAccount) return null;
-        return await readV4PlayPosition({ connection, programId,
+        return await readV4AnyPlayPositions({ connection, programId,
           owner, roundId: id, expectedGenesisHash: deployment.review.genesisHash,
           commitment: "finalized" });
       }));
-      const positions = reads.filter((item): item is V4PlayPositionRead => item !== null);
-      const selected = positions.find((item) => item.kind === "present" &&
-        item.outcome === "open") || positions.find((item) => item.kind === "present" &&
+      const foundPositions = reads.flatMap((item) => item ?? []);
+      const activeRoute = flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
+        ? "unbound" : "referral";
+      if (positionChoice !== "auto" &&
+          !foundPositions.some((item) => item.kind === "present" &&
+            positionKey(item) === positionChoice) &&
+          !(flowRef.current && flowRoundRef.current !== null &&
+            `${activeRoute}:${flowRoundRef.current}` === positionChoice)) {
+        setPositionChoice("auto");
+      }
+      const selected = foundPositions.find((item) =>
+        positionChoice !== "auto" && item.kind === "present" &&
+        positionKey(item) === positionChoice) ||
+        foundPositions.find((item) => item.kind === "present" &&
+          item.roundId === flowRoundRef.current && item.route === activeRoute) ||
+        foundPositions.find((item) => item.kind === "present" &&
+        item.outcome === "open") || foundPositions.find((item) => item.kind === "present" &&
         item.outcome === "cashout-recorded") ||
-        positions.find((item) => item.kind === "present") ||
-        positions.find((item) => item.roundId === flowRoundRef.current) || null;
+        foundPositions.find((item) => item.kind === "present") ||
+        foundPositions.find((item) => item.roundId === flowRoundRef.current &&
+          item.route === activeRoute) || null;
       if (epoch === refreshEpoch.current) {
-        setPosition(selected); setPositionError(null);
+        setPositions(foundPositions); setPosition(selected);
+        setPositionError(null);
       }
       const flow = flowRef.current;
       if (flow && flowRoundRef.current !== null) {
         const observed = await flow.observe("finalized");
         if (epoch !== refreshEpoch.current) return;
-        setPosition(observed.position);
+        const route = flow instanceof SourceOnlyV4UnboundPlayFlow
+          ? "unbound" as const : "referral" as const;
+        if (positionChoice === "auto" ||
+            positionChoice === `${route}:${flowRoundRef.current.toString()}`) {
+          setPosition({ ...observed.position, route } as V4AnyPlayPosition);
+        }
         setJournalKind(String((observed.journal as { kind?: unknown }).kind || "unverified"));
         if (observed.position.kind === "missing" &&
             ["finalized_failure", "proven_absent", "rent_recovered"].includes(
@@ -308,6 +357,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         ? error.message : "V4 position recovery unavailable.");
     }
   }, [connection, deployment, idl, ownerText, programId, manualRound,
+    positionChoice,
     round?.id]);
 
   useEffect(() => {
@@ -326,7 +376,8 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     if (!flow || ticketPrepRef.current || flow.cashoutState !== "idle" ||
         !live || round?.phase !== "live" || !openPosition || windowClosed ||
         journalKind !== "finalized_success" ||
-        position?.roundId !== flowRoundRef.current) return;
+        position?.roundId !== flowRoundRef.current ||
+        position?.route !== flowRoute) return;
     ticketPrepRef.current = true;
     void flow.prepareCashout(() => setTicketState(flow.cashoutState))
       .then(() => setTicketState(flow.cashoutState))
@@ -334,7 +385,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         ? error.message : "V4 cashout ticket unavailable."))
       .finally(() => { ticketPrepRef.current = false; });
   }, [journalKind, live, openPosition, windowClosed, position?.roundId,
-    position?.observedSlot, round?.phase,
+    position?.observedSlot, position?.route, round?.phase,
     ticketState]);
 
   async function ownerAction(kind: "fund-authorize" | "fund" | "authorize" |
@@ -349,7 +400,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         throw new Error("V4 sponsor is unavailable. Funding and session changes are paused.");
       }
       if ((kind === "fund-authorize" || kind === "authorize") &&
-          openPosition) throw new Error("Wait for this bet to settle before changing the session.");
+          anyOpenPosition) throw new Error("Wait for open bets to settle before changing the session.");
       const current = await loadConfiguredV4DeploymentReview(connection);
       const idl = idlOf(current);
       const programId = current.review.programId;
@@ -443,8 +494,16 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     try {
       const signer = sessionRef.current;
       if (!signer) throw new Error("Authorize this tab again.");
-      const current = await loadConfiguredV4GameActivation(connection);
-      if (!activation ||
+      const currentDeployment = await loadConfiguredV4DeploymentReview(connection);
+      const route = await readV4PlayRoute({ connection,
+        deployment: currentDeployment, owner });
+      if (!playRoute || route !== playRoute) {
+        throw new Error("Your V4 invite binding changed. Refresh before playing.");
+      }
+      const current = route === "referral"
+        ? await loadConfiguredV4GameActivation(connection)
+        : await loadConfiguredV4UnboundActivation(connection);
+      if (!activation || !current.review.programId.equals(activation.review.programId) ||
           !current.sponsor.equals(activation.sponsor) ||
           current.review.reviewedProgramDataSha256 !==
             activation.review.reviewedProgramDataSha256) {
@@ -453,31 +512,45 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       const roundId = BigInt(round.id);
       const startSlot = BigInt(round.startSlot!);
       const endSlot = BigInt(round.endSlot!);
-      const candidate = await prepareReferralV4WagerCandidate({
-        connection, review: current.review, owner,
-        round: { id: roundId, startSlot, endSlot,
-          seedCommitmentHex: round.commitment },
-        stake, maxCashoutBps: capBps, funding: "play-balance",
-        delegate: signer.delegate, sponsor: current.sponsor,
-      });
       const verified = await readVerifiedPlaySessionGrant(connection,
         idlOf(current), current.review.programId, owner,
         current.review.genesisHash);
       signer.activate(verified.grant, verified.observedSlot);
-      const blockhash = await connection.getLatestBlockhash("processed");
-      const prepared = await signer.prepareV4SponsoredPlacement({
-        candidate, review: current.review, grant: verified.grant,
-        sponsor: current.sponsor, roundId,
-        roundStartSlot: startSlot, roundEndSlot: endSlot,
-        stake, maxCashoutBps: capBps,
-        observedSlot: verified.observedSlot,
-        observedGenesisHash: current.review.genesisHash,
-        blockhash: blockhash.blockhash,
-        lastValidBlockHeight: blockhash.lastValidBlockHeight,
-      });
-      const flow = createActivatedV4PlayFlow({ activation: current,
-        session: signer, prepared, connection, engineOrigin: engineUrl });
+      let flow: SourceOnlyV4PlayFlow | SourceOnlyV4UnboundPlayFlow;
+      if (route === "referral") {
+        const candidate = await prepareReferralV4WagerCandidate({
+          connection, review: current.review, owner,
+          round: { id: roundId, startSlot, endSlot,
+            seedCommitmentHex: round.commitment },
+          stake, maxCashoutBps: capBps, funding: "play-balance",
+          delegate: signer.delegate, sponsor: current.sponsor,
+        });
+        const blockhash = await connection.getLatestBlockhash("processed");
+        const prepared = await signer.prepareV4SponsoredPlacement({
+          candidate, review: current.review, grant: verified.grant,
+          sponsor: current.sponsor, roundId,
+          roundStartSlot: startSlot, roundEndSlot: endSlot,
+          stake, maxCashoutBps: capBps,
+          observedSlot: verified.observedSlot,
+          observedGenesisHash: current.review.genesisHash,
+          blockhash: blockhash.blockhash,
+          lastValidBlockHeight: blockhash.lastValidBlockHeight,
+        });
+        flow = createActivatedV4PlayFlow({ activation: current,
+          session: signer, prepared, connection, engineOrigin: engineUrl });
+      } else {
+        const prepared = await prepareV4UnboundPlacement({
+          connection, review: current.review, session: signer,
+          sponsor: current.sponsor,
+          round: { id: roundId, startSlot, endSlot,
+            seedCommitmentHex: round.commitment },
+          stake, maxCashoutBps: capBps,
+        });
+        flow = createActivatedV4UnboundPlayFlow({ activation: current,
+          session: signer, prepared, connection, engineOrigin: engineUrl });
+      }
       flowRef.current = flow; flowRoundRef.current = roundId;
+      setPositionChoice(`${route}:${roundId.toString()}`);
       rememberRound(current.review, owner, roundId);
       setJournalKind("submitted");
       await flow.place();
@@ -514,13 +587,16 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     actionLock.current = true; setBusy("owner-cashout"); setNotice(null);
     try {
       const current = await loadConfiguredV4DeploymentReview(connection);
-      const prepared = await prepareV4OwnerCashout({ connection,
-        programId: current.review.programId, owner,
-        roundId: position.roundId,
-        expectedGenesisHash: current.review.genesisHash,
-        programDataSha256: current.review.reviewedProgramDataSha256,
-        idlSha256: current.review.reviewedIdlSha256,
-        idlBytes: current.review.idlBytes });
+      const prepared = position.route === "referral"
+        ? await prepareV4OwnerCashout({ connection,
+          programId: current.review.programId, owner,
+          roundId: position.roundId,
+          expectedGenesisHash: current.review.genesisHash,
+          programDataSha256: current.review.reviewedProgramDataSha256,
+          idlSha256: current.review.reviewedIdlSha256,
+          idlBytes: current.review.idlBytes })
+        : await prepareV4UnboundOwnerCashout({ connection,
+          review: current.review, owner, roundId: position.roundId });
       const signature = await sendPreparedWalletTransactionHttp(connection,
         anchorWallet, owner, prepared.transaction,
         prepared.lastValidBlockHeight);
@@ -547,24 +623,26 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         <label htmlFor="v4-fund">Add SOL from wallet</label><div className={styles.inputRow}><input id="v4-fund" type="number" min="0.001" step="0.001" value={fundAmount} onChange={(event) => setFundAmount(event.target.value)} /><span>SOL</span></div>
         <div className={styles.limitGrid}><label>Per bet limit<input type="number" min="0.01" max="10" step="0.01" value={maxStakeInput} onChange={(event) => setMaxStakeInput(event.target.value)} /></label><label>Total spend limit<input type="number" min="0.01" step="0.01" value={budgetInput} onChange={(event) => setBudgetInput(event.target.value)} /></label><label>Session length · slots<input type="number" min="240" max="20000" step="100" value={expiryInput} onChange={(event) => setExpiryInput(event.target.value)} /></label></div>
         <p className={styles.note}>The temporary key stays in this tab. It can bet and request cashout within your limits; it cannot withdraw. Reloading requires a new approval.</p>
-        <div className={styles.actionRow}><button type="button" disabled={!activation || !owner || !accountLoaded || !!busy || openPosition || !!accountError} onClick={() => void ownerAction("fund-authorize")}>Fund & enable</button>{balance && <button type="button" disabled={!activation || !owner || !!busy || !!accountError} onClick={() => void ownerAction("fund")}>Add only</button>}{balance && <button type="button" disabled={!activation || !owner || !!busy || openPosition || !!accountError} onClick={() => void ownerAction("authorize")}>Reauthorize</button>}</div>
+        <div className={styles.actionRow}><button type="button" disabled={!activation || !owner || !accountLoaded || !!busy || anyOpenPosition || !!accountError} onClick={() => void ownerAction("fund-authorize")}>Fund & enable</button>{balance && <button type="button" disabled={!activation || !owner || !!busy || !!accountError} onClick={() => void ownerAction("fund")}>Add only</button>}{balance && <button type="button" disabled={!activation || !owner || !!busy || anyOpenPosition || !!accountError} onClick={() => void ownerAction("authorize")}>Reauthorize</button>}</div>
         {grant?.active && <button type="button" className={styles.textButton} disabled={!!busy} onClick={() => void ownerAction("revoke")}>Revoke session</button>}
         {balance && <div className={styles.withdraw}><label htmlFor="v4-withdraw">Return SOL to wallet</label><div className={styles.inputRow}><input id="v4-withdraw" type="number" min="0.000000001" step="any" value={withdrawAmount} onChange={(event) => setWithdrawAmount(event.target.value)} /><button type="button" onClick={() => setWithdrawAmount(atomicInput(balance.balance))}>MAX</button></div><button type="button" disabled={!owner || !!busy || !withdrawAmount || !!accountError} onClick={() => void ownerAction("withdraw")}>Withdraw to wallet</button></div>}
       </details>
       <div className={styles.betForm}><label htmlFor="v4-stake">BET AMOUNT <span>PLAY BALANCE</span></label><div className={styles.inputRow}><input id="v4-stake" type="number" min="0.01" max="10" step="0.001" value={betAmount} onChange={(event) => setBetAmount(event.target.value)} /><span>SOL</span></div><label htmlFor="v4-cap">CASHOUT CAP <span>×</span></label><div className={styles.inputRow}><input id="v4-cap" type="number" min="1.0103" step="0.0001" value={target} onChange={(event) => setTarget(event.target.value)} /><span>×</span></div>{round?.phase === "betting" && maxReachableBps !== null && <button type="button" className={styles.textButton} onClick={() => setTarget((maxReachableBps / 10_000).toFixed(4))}>Full flight · {formatMultiplier(maxReachableBps, 4)}</button>}
-        <p className={styles.note}>Your invite must be bound on-chain before a V4 wager. The cap ends the cashout window; it does not request cashout.</p>
+        <p className={styles.note}>{playRoute === "referral" ? "Invite bound · referral route" : playRoute === "unbound" ? "No invite bound · standard route" : "Checking invite binding"}. The cap ends the cashout window; it does not request cashout.</p>
         {round?.phase === "betting" && <div className={styles.cutoff}>Bet must land before slot <strong>{round.startSlot}</strong>.</div>}
         <button type="button" className={styles.primary} disabled={!canPlace} onClick={() => void place()}>{busy === "place" ? "Checking bet…" : "Place bet · no wallet popup"}<ArrowUpRight size={16} /></button>
-        {!canPlace && <p className={styles.note}>{pendingInvite ? "Review or dismiss the invite before betting." : !activation ? "V4 sponsor unavailable." : !sessionReady ? "Fund and enable a session." : flowRef.current ? "Resolve the previous placement first." : positionError ? "Refresh position recovery before betting." : round?.phase !== "betting" ? "Betting opens next round." : "Check balance, cap, and start-slot cutoff."}</p>}
+        {!canPlace && <p className={styles.note}>{pendingInvite ? "Review or dismiss the invite before betting." : !activation ? "V4 sponsor unavailable." : !sessionReady ? "Fund and enable a session." : flowRef.current ? "Resolve the previous placement first." : anyOpenPosition ? "Resolve the open position first." : positionError ? "Refresh position recovery before betting." : round?.phase !== "betting" ? "Betting opens next round." : "Check balance, cap, and start-slot cutoff."}</p>}
       </div>
       {owner && <div className={styles.position}><div className={styles.positionHead}><strong>V4 position</strong>{position?.kind === "present" && <span>Round #{position.roundId.toString()}</span>}</div><p role="status">{positionText(position)}</p>
+        {(presentPositions.length > 1 ||
+          position?.kind === "missing" && presentPositions.length > 0) && <label htmlFor="v4-position-choice">Position<select id="v4-position-choice" value={positionChoice} onChange={(event) => setPositionChoice(event.target.value)}><option value="auto">Current position</option>{presentPositions.map((item) => <option key={positionKey(item)} value={positionKey(item)}>Round #{item.roundId.toString()} · {item.route === "referral" ? "invite" : "standard"}</option>)}</select></label>}
         {position?.kind === "missing" && flowRef.current && <small>The last placement is unresolved. A missing account alone does not prove that the bet failed; sponsor journal and archive evidence are needed.</small>}
-        {position?.kind === "present" && <><small>{formatSol(position.stake, 3)} SOL · {formatMultiplier(position.maxCashoutBps, 4)} cap{journalKind ? ` · sponsor ${journalKind}` : ""}</small>
+        {position?.kind === "present" && <><small>{formatSol(position.stake, 3)} SOL · {formatMultiplier(position.maxCashoutBps, 4)} cap · {position.route === "referral" ? "invite" : "standard"}{journalKind && flowRoundRef.current === position.roundId && flowRoute === position.route ? ` · sponsor ${journalKind}` : ""}</small>
           {openPosition && <>{positionWindow && <div className={styles.cutoff}>Last eligible cashout slot <strong>{positionWindow.lastSlot}</strong>{windowClosed ? " · window closed" : ""}</div>}
-            {flowRef.current && flowRoundRef.current === position.roundId &&
+            {flowRef.current && flowRoundRef.current === position.roundId && flowRoute === position.route &&
             <button type="button" className={styles.cashout} disabled={!!busy || windowClosed || ticketState !== "ready"} onClick={() => void cashout()}>{ticketState === "ready" ? "Cash out · no wallet popup" : ticketState === "clicked" ? "Cashout sent · check chain" : "Preparing cashout…"}<ArrowUpRight size={16} /></button>}
             <button type="button" className={flowRef.current ? styles.textButton : styles.cashout} disabled={!!busy || windowClosed} onClick={() => void ownerCashout()}>{flowRef.current ? "Use wallet approval instead" : "Cash out · approve in wallet"}</button><small>Execution slot sets the quote. Network delay can miss the cap. If both paths race, one transaction can fail and still cost a fee.</small></>}
-          <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}&bet=${encodeURIComponent(position.address.toBase58())}`}>Verify bet <ArrowUpRight size={13} /></Link></>}
+          <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}`}>Verify round <ArrowUpRight size={13} /></Link><a href={`https://explorer.solana.com/address/${position.address.toBase58()}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet account <ArrowUpRight size={13} /></a></>}
         <label htmlFor="v4-find-round">Find another round</label><div className={styles.inputRow}><input id="v4-find-round" type="text" inputMode="numeric" value={manualRound} onChange={(event) => setManualRound(event.target.value)} placeholder="Round ID" /><button type="button" onClick={() => void refresh(true)} disabled={!!busy}>LOOK UP</button></div>
       </div>}
     </>}
