@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import * as anchor from '@coral-xyz/anchor';
-import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction,
+import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram,
   SYSVAR_SLOT_HASHES_PUBKEY } from '@solana/web3.js';
+import { EngineStore } from '../apps/engine/src/store.ts';
+import { SourceOnlyMixedV4SettlementExecutor }
+  from '../apps/engine/src/mixed-v4-settlement-executor.ts';
 import { SourceOnlyMixedV4SettlementGateway }
   from '../apps/engine/src/mixed-v4-settlement.ts';
 
@@ -34,6 +39,7 @@ test('saved V2 state supports a complete Play round after the exact V4 upgrade',
     anchor.setProvider(provider);
     const oldProgram = new anchor.Program(oldIdl, provider);
     const admin = provider.wallet.publicKey;
+    const operator = Keypair.generate();
     const vault = pda(Buffer.from('vault'));
     const guard = pda(Buffer.from('exit_guard'), vault.toBuffer());
     const position = pda(Buffer.from('position'), admin.toBuffer());
@@ -44,8 +50,15 @@ test('saved V2 state supports a complete Play round after the exact V4 upgrade',
     const programData = PublicKey.findProgramAddressSync([programId.toBuffer()], loader)[0];
     const roundSeed = Buffer.alloc(32, 7);
     const root = sha(roundSeed);
+    for (const lamports of [2, 2, 1].map((sol) => sol * LAMPORTS_PER_SOL)) {
+      const signature = await provider.connection.requestAirdrop(operator.publicKey,
+        lamports);
+      const confirmation = await provider.connection.confirmTransaction(signature,
+        'confirmed');
+      assert.equal(confirmation.value.err, null);
+    }
 
-    await oldProgram.methods.initializeVault(admin, admin, [...root], 25)
+    await oldProgram.methods.initializeVault(operator.publicKey, admin, [...root], 25)
       .accountsStrict({ vault, programData, admin, payer: admin,
         systemProgram: SystemProgram.programId }).rpc();
     await oldProgram.methods.initializeExitGuard()
@@ -55,8 +68,8 @@ test('saved V2 state supports a complete Play round after the exact V4 upgrade',
       .accountsStrict({ vault, position, staker: admin,
         systemProgram: SystemProgram.programId }).rpc();
     await oldProgram.methods.fundOperatorBond(bn(LAMPORTS_PER_SOL))
-      .accountsStrict({ vault, operator: admin,
-        systemProgram: SystemProgram.programId }).rpc();
+      .accountsStrict({ vault, operator: operator.publicKey,
+        systemProgram: SystemProgram.programId }).signers([operator]).rpc();
     await oldProgram.methods.fundAndAuthorizePlay(bn(200_000_000), delegate.publicKey,
       bn((await provider.connection.getSlot('confirmed')) + 1_000),
       bn(50_000_000), bn(50_000_000))
@@ -119,8 +132,9 @@ test('saved V2 state supports a complete Play round after the exact V4 upgrade',
     const playBet = pda(Buffer.from('play_bet'), round.toBuffer(), admin.toBuffer());
     const start = (await provider.connection.getSlot('confirmed')) + 60;
     await program.methods.openRound(bn(0), bn(start), bn(80))
-      .accountsStrict({ vault, exitGuard: guard, round, operator: admin,
-        systemProgram: SystemProgram.programId }).rpc();
+      .accountsStrict({ vault, exitGuard: guard, round,
+        operator: operator.publicKey, systemProgram: SystemProgram.programId })
+      .signers([operator]).rpc();
     await program.methods.placePlayBet(bn(20_000_000), 20_000)
       .accountsStrict({ vault, round, play, session, playBet,
         delegate: delegate.publicKey, sponsor: admin,
@@ -166,7 +180,57 @@ test('saved V2 state supports a complete Play round after the exact V4 upgrade',
     const batch = await gateway.prepareNextBatch(scan);
     assert.equal(batch.length, 1);
     assert.equal(batch[0].expectedPayoutLamports, BigInt(payout));
-    await provider.sendAndConfirm(new Transaction().add(batch[0].instruction));
+    const auditUrl = new URL(provider.connection.rpcEndpoint);
+    auditUrl.hostname = auditUrl.hostname === '127.0.0.1'
+      ? 'localhost' : '127.0.0.1';
+    const receiptRpcs = [provider.connection,
+      new Connection(auditUrl.toString(), 'finalized')];
+    const directory = mkdtempSync(join(tmpdir(), 'parabola-v2-v4-mixed-'));
+    const journalPath = join(directory, 'settlement.sqlite');
+    const journalKey = randomBytes(32);
+    const leaseHolder = randomBytes(16).toString('hex');
+    const executor = (store) => new SourceOnlyMixedV4SettlementExecutor({
+      planner: gateway, store, operator,
+      assertLease: () => store.ownsLease('operator', leaseHolder), receiptRpcs,
+    });
+    let signature;
+    try {
+      const firstStore = new EngineStore(journalPath, journalKey);
+      try {
+        firstStore.acquireLease('operator', leaseHolder, 30_000);
+        const first = await executor(firstStore).runOnce('0');
+        assert.ok(['submitted', 'submission_unknown'].includes(first.kind));
+        signature = first.signature;
+        const pending = firstStore.db.prepare(`SELECT signature,status,action
+          FROM mixed_v4_settlement_attempts`).get();
+        assert.equal(pending.signature, signature);
+        assert.equal(pending.status, 'pending');
+        assert.equal(pending.action, 'settle');
+      } finally {
+        firstStore.releaseLease('operator', leaseHolder);
+        firstStore.close();
+      }
+      const secondStore = new EngineStore(journalPath, journalKey);
+      try {
+        secondStore.acquireLease('operator', leaseHolder, 30_000);
+        const restarted = executor(secondStore);
+        let receipt;
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+          secondStore.renewLease('operator', leaseHolder, 30_000);
+          receipt = await restarted.runOnce('0');
+          if (receipt.kind === 'finalized_success') break;
+          assert.ok(['pending', 'submitted', 'submission_unknown'].includes(receipt.kind));
+          assert.equal(receipt.signature, signature);
+          await delay(500);
+        }
+        assert.equal(receipt?.kind, 'finalized_success');
+        assert.equal(receipt.signature, signature,
+          'restart must reconcile the originally signed settlement');
+      } finally {
+        secondStore.releaseLease('operator', leaseHolder);
+        secondStore.close();
+      }
+    } finally { rmSync(directory, { recursive: true, force: true }); }
     assert.equal((await program.account.playBet.fetch(playBet)).settled, true);
     assert.equal((await program.account.playAccount.fetch(play)).balance.toNumber(),
       180_000_000 + payout);

@@ -15,5 +15,6 @@ upgrade the same program ID to the staged V4 candidate, and exercise V4 against
 the preserved vault, LP position, exit guard, Play Balance, and delegated
 session. It carries one Play wager through cashout request and reveal, then
 uses the V4 mixed-version gateway to scan and prepare its settlement. The
-test uses an ephemeral loopback validator and
-a local test wallet.
+durable executor signs and journals the transaction; a restarted executor
+reconciles its finalized receipt. The test uses an ephemeral loopback
+validator, a local test authority, and a separate local operator wallet.

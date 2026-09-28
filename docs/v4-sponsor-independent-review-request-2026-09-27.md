@@ -193,13 +193,13 @@ header match.
 | `scripts/test-contract.sh` | `4c0db52f0886095b830c9ec5645f0b7f79c736dbf8f22ab7c921c72367f03fb2` |
 | `scripts/test-v2-v4-upgrade.sh` | `827bd47b5113891130ee76bac485c8c6f79180ad627a5fc1e221c5137dfe9af1` |
 | `scripts/test-v4-candidate-contracts.sh` | `20b72335b80567313c22bd8a8d2b4bc40b8d34fe40b8ca3a543c5b4da2546269` |
-| `tests/contract-v2-v4-upgrade.localnet.test.mjs` | `e884ab4c7a0944392b52315a5c8a447d5a29c0556fd2149a2fa0b2a1f75f0fe9` |
+| `tests/contract-v2-v4-upgrade.localnet.test.mjs` | `718425f4a467b9e0a3a8be35cd1082da6e2eae7fd4877fb3b82ca4cc6ec7e598` |
 | `tests/contract-referral-play-v4.localnet.test.mjs` | `128f6058f82a077091649c9ec7b65c012db0cf6cce04c32dfada92e47c4328a4` |
 | `tests/contract-v4-rent-litesvm.test.mjs` | `5f2220d48afb40d720607220df0db3196f259978a99622c4ebf4eacd8ff77bd9` |
 | `scripts/check-v4-review-pins.mjs` | `a4dbdb0eef71c99a0a62547055826b699da682351e09c84577490e4d75b8ac25` |
 | `scripts/smoke-v4-sponsor-close-absence.mjs` | `640b765d242879b60993de5c48a64d5c7e0d61678b0a3c86c7e2f27f08224fc2` |
 | `scripts/verify-v4-review-bundle.mjs` | `9477aa4a693f4f41c37bfa022886b5f0551305cdffe285c14dabba8fd92c7d88` |
-| `review-candidates/v2-devnet-2026-09-28/README.md` | `5b0caa1655da050206c9ab1374ae164218ff37b341f07b4c4ef4bec37ab14005` |
+| `review-candidates/v2-devnet-2026-09-28/README.md` | `691efc8c0e165961e6e0150744f68c87159928778f788ae4f937e541fbcfbab3` |
 | `review-candidates/v2-devnet-2026-09-28/crash_bankroll.so` | `5d0ebc121af6b9bb7f9cc0db44189bd6e293c47d45b649d9cbd425bdfefecbbd` |
 | `review-candidates/v2-devnet-2026-09-28/crash_bankroll.localnet.json` | `02b66cd693550c00424271680daa8a966739d0cc6b99613c544a0d05fd980948` |
 | `review-candidates/v4-devnet-2026-09-27/README.md` | `fb3aacf096890c0c33fb2c37ca5847d54ec9cd46292ac445c0c617dd0fc49d66` |

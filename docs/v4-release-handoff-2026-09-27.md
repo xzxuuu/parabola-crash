@@ -10,7 +10,11 @@ unchanged legacy account bytes and balances, V4 decoding of the legacy
 accounts, creation of the V4 referral router, a post-upgrade LP withdrawal,
 and a delegated Play wager with cashout request. After reveal, the actual V4
 mixed-version gateway scans that migrated PlayBet, calculates its payout, and
-prepares the permissionless settlement instruction executed by the test.
+prepares its permissionless settlement instruction. The durable mixed V4
+executor then signs and journals the settlement, and a restarted instance
+reconciles that same signature against a finalized localnet receipt before
+the test accepts the updated Play Balance. The rehearsal uses two loopback
+names for one validator; it does not test independent Devnet RPC operations.
 This passed locally on 28 September.
 Its pinned V2 inputs are in
 [`review-candidates/v2-devnet-2026-09-28`](../review-candidates/v2-devnet-2026-09-28/README.md).
