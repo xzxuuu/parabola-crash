@@ -6,7 +6,8 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { Keypair, PublicKey, Transaction } from "@solana/web3.js";
-import { EngineApi, type ApiState, type V4CashoutGateway }
+import { EngineApi, awaitPlacementOrProcessing,
+  type ApiState, type V4CashoutGateway }
   from "../src/api.ts";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { SourceOnlyV4PlacementIngress }
@@ -23,6 +24,19 @@ import { EngineStore } from "../src/store.ts";
 
 const hash = (bytes: string | Uint8Array) =>
   createHash("sha256").update(bytes).digest();
+
+test("slow placement acknowledges processing without losing the original result", async () => {
+  let finish!: (value: string) => void;
+  const pending = new Promise<string>((resolve) => { finish = resolve; });
+  assert.deepEqual(await awaitPlacementOrProcessing(pending, 5),
+    { kind: "processing" });
+  finish("signed attempt");
+  assert.equal(await pending, "signed attempt");
+  assert.deepEqual(await awaitPlacementOrProcessing(Promise.resolve("fast"), 5),
+    { kind: "result", value: "fast" });
+  await assert.rejects(awaitPlacementOrProcessing(
+    Promise.reject(new Error("admission failed")), 5), /admission failed/);
+});
 
 test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker", async () => {
   const directory = mkdtempSync(join(tmpdir(), "v4-placement-http-"));

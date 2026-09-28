@@ -17,6 +17,7 @@ export type V4PlacementApi = Readonly<{
   status(owner: string, roundId: string): Promise<unknown>;
 }>;
 export type V4PlacementSubmitResult = Readonly<
+  | { kind: "processing" }
   | { kind: "submitted" | "submission_unknown";
       intentKey: string; signature: string }
   | { kind: "finalized_success" | "finalized_failure";
@@ -178,6 +179,9 @@ export class SourceOnlyV4PlacementClient {
       throw new Error("V4 placement response is invalid; check status.");
     }
     const value = result as Record<string, unknown>;
+    if (value.kind === "processing" && Object.keys(value).length === 1) {
+      return result as V4PlacementSubmitResult;
+    }
     if (!["submitted", "submission_unknown", "finalized_success",
       "finalized_failure"].includes(String(value.kind)) ||
         value.intentKey !== this.intentKey ||

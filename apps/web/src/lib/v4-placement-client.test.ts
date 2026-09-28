@@ -74,6 +74,24 @@ test("V4 placement client checks capability and never retries an ambiguous send"
   } finally { f.session.dispose(); }
 });
 
+test("processing acknowledgement is valid but never permits a second placement", async () => {
+  const f = fixture();
+  let sends = 0;
+  const api: V4PlacementApi = {
+    capabilities: async () => f.capability(),
+    submit: async () => { sends++; return { kind: "processing" }; },
+    status: async () => ({ kind: "processing" }),
+  };
+  try {
+    const client = new SourceOnlyV4PlacementClient(f.session, f.prepared, api);
+    await client.start();
+    assert.deepEqual(await client.submit(), { kind: "processing" });
+    assert.deepEqual(await client.status(), { kind: "processing" });
+    await assert.rejects(client.submit(), /already attempted/);
+    assert.equal(sends, 1);
+  } finally { f.session.dispose(); }
+});
+
 test("V4 placement client rejects a different journal key after submission", async () => {
   const f = fixture();
   const api: V4PlacementApi = {

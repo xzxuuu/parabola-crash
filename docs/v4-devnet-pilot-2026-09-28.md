@@ -66,6 +66,21 @@ fails, the signed bytes remain available for exact-signature recovery.
 A fresh encrypted local backup then passed restore, transcript replay,
 retention, and live-code checks with both absence proofs included.
 
+A later 0.01 SOL candidate in round 607 reached a **signed** sponsor journal
+entry. The browser's 12-second request timed out while the sponsor continued
+its independent checks. Neither provider observed the signature or a canonical
+PlayBet at finalized commitment. After blockhash expiry and round settlement,
+the stopped engine's recovery command completed a dual-provider archival
+absence proof; the entry is `proven_absent` and the journal is clear. The
+encrypted backup passed its restore and replay drill with this third proof.
+The unbound HTTP route now acknowledges `processing` after eight seconds,
+and the browser watches the journal and on-chain position without signing a
+second wager. If the sponsor rejects before creating an intent, the missing
+position and `none` status release the attempted flow with an explicit error.
+The finalized quote checks a tip block first and steps eight slots back only
+when its header is unavailable on either provider. This Devnet evidence does
+not establish a successful V4 PlayBet or cashout.
+
 During the long first archival scan, an empty round timed out and was
 refunded. After settlement completed, the admin rotated a newly provisioned
 encrypted seed chain on-chain in transaction

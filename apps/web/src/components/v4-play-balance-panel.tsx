@@ -245,9 +245,11 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         const kind = String((observed.journal as { kind?: unknown }).kind || "unverified");
         setJournalKind(kind);
         if ((observed.position.kind === "missing" &&
-            ["finalized_failure", "proven_absent", "rent_recovered"].includes(kind)) ||
+            ["none", "finalized_failure", "proven_absent", "rent_recovered"].includes(kind)) ||
             (observed.position.kind === "present" &&
             ["won", "lost", "refunded"].includes(observed.position.outcome))) {
+          if (kind === "none") setNotice({ tone: "error",
+            message: "Bet was not accepted. No on-chain position was found for this round." });
           activeFlow.dispose(); flowRef.current = null; flowRoundRef.current = null;
           setTicketState("idle");
         }
@@ -579,7 +581,9 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       const result = await flow.place();
       placementObserved = true;
       setJournalKind(result.kind);
-      setNotice(result.kind === "submitted"
+      setNotice(result.kind === "processing"
+        ? { tone: "info", message: "Sponsor checking the bet. Watch this round's on-chain position." }
+        : result.kind === "submitted"
         ? { tone: "info", message: "Bet submitted. Checking the on-chain position." }
         : result.kind === "submission_unknown"
           ? { tone: "error", message: "Bet submission is uncertain. The signed attempt will not be repeated; check this round on-chain." }
@@ -595,7 +599,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         ? "Bet submission is uncertain. The signed attempt will not be repeated. Check this round on-chain."
         : error instanceof Error ? error.message : "Could not prepare V4 bet." });
     } finally { actionLock.current = false; setBusy(null); }
-    if (placementObserved) void refresh();
+    if (placementObserved || flowRef.current) void refresh();
   }
 
   async function cashout() {

@@ -65,6 +65,7 @@ export type FinalizedFloor = Pick<V4SponsorPlacementQuote,
   "finalizedFloorSlot" | "finalizedFloorBlockHeight" | "finalizedFloorBlockhash">;
 type FloorRpc = Pick<Connection, "getSlot" | "getBlocks" | "getBlock">;
 const FINALIZED_FLOOR_LOOKBACK = 32;
+const FINALIZED_FLOOR_STABILITY_LAG = 8;
 /** A finalized context slot may be skipped. Check the produced block list and
  * the exact finalized header with both providers before using it as a floor. */
 export async function pairedFinalizedFloor(providers: readonly [FloorRpc, FloorRpc],
@@ -78,26 +79,34 @@ export async function pairedFinalizedFloor(providers: readonly [FloorRpc, FloorR
     fail("finalized RPC tips disagree or precede program context");
   }
   const tip = Math.min(tipA!, tipB!);
-  const start = Math.max(0, tip - FINALIZED_FLOOR_LOOKBACK + 1);
-  const end = tip;
-  const produced = await Promise.all(providers.map((rpc) =>
-    rpc.getBlocks(start, end, "finalized")));
-  if (!Array.isArray(produced[0]) || !Array.isArray(produced[1]) ||
-      JSON.stringify(produced[0]) !== JSON.stringify(produced[1]) ||
-      produced[0].length === 0 || produced[0].some((value, index) =>
-        !Number.isSafeInteger(value) || value < start || value > end ||
-        (index > 0 && value <= produced[0]![index - 1]!))) {
-    fail("finalized produced-block lists disagree or are incomplete");
+  // A finalized tip may be visible before its block header is. Use that tip
+  // when both providers can prove it; fall back eight slots only when a
+  // header is unavailable. Disagreement in available evidence still fails.
+  let selected = -1;
+  let a: Awaited<ReturnType<FloorRpc["getBlock"]>> = null;
+  let b: Awaited<ReturnType<FloorRpc["getBlock"]>> = null;
+  for (const end of [tip, tip - FINALIZED_FLOOR_STABILITY_LAG]) {
+    if (end < Number(minimumFinalizedContextSlot)) break;
+    const start = Math.max(0, end - FINALIZED_FLOOR_LOOKBACK + 1);
+    const produced = await Promise.all(providers.map((rpc) =>
+      rpc.getBlocks(start, end, "finalized")));
+    if (!Array.isArray(produced[0]) || !Array.isArray(produced[1]) ||
+        JSON.stringify(produced[0]) !== JSON.stringify(produced[1]) ||
+        produced[0].length === 0 || produced[0].some((value, index) =>
+          !Number.isSafeInteger(value) || value < start || value > end ||
+          (index > 0 && value <= produced[0]![index - 1]!))) {
+      fail("finalized produced-block lists disagree or are incomplete");
+    }
+    selected = produced[0].at(-1)!;
+    if (BigInt(selected) < minimumFinalizedContextSlot) {
+      fail("finalized produced block precedes reviewed program context");
+    }
+    [a, b] = await Promise.all(providers.map((rpc) => rpc.getBlock(selected, {
+      commitment: "finalized", transactionDetails: "none", rewards: false,
+      maxSupportedTransactionVersion: 0,
+    })));
+    if (a && b) break;
   }
-  const selected = produced[0].at(-1)!;
-  if (BigInt(selected) < minimumFinalizedContextSlot) {
-    fail("finalized produced block precedes reviewed program context");
-  }
-  const headers = await Promise.all(providers.map((rpc) => rpc.getBlock(selected, {
-    commitment: "finalized", transactionDetails: "none", rewards: false,
-    maxSupportedTransactionVersion: 0,
-  })));
-  const [a, b] = headers;
   // The versioned web3.js response type omits blockHeight even though the
   // getBlock RPC header supplies it. Treat omission as missing evidence.
   const heightA: unknown = a && (a as unknown as { blockHeight?: unknown }).blockHeight;

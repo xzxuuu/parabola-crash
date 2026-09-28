@@ -4,7 +4,8 @@ import test from "node:test";
 import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction,
   type AccountInfo, type Connection } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
-import { quoteV4SponsorPlacement, reserveVerifiedV4SponsorPlacement } from
+import { pairedFinalizedFloor, quoteV4SponsorPlacement,
+  reserveVerifiedV4SponsorPlacement } from
   "../src/referral-v4-dual-rpc-quote.ts";
 import { V4SponsorLedger } from "../src/referral-v4-sponsor-ledger.ts";
 
@@ -226,6 +227,28 @@ test("finalized floor accepts skipped slots but denies missing or disagreeing bl
   /before the observed processed tip/);
   await assert.rejects(quoteV4SponsorPlacement(f.raw, f.pins, f.expected, f.review,
     [rpc(f, { produced: [] }), rpc(f, { produced: [] })]), /produced-block lists disagree/);
+});
+test("finalized floor uses a stable block behind both provider tips", async () => {
+  const ranges: Array<[number, number]> = [];
+  const provider = (tip: number) => ({
+    getSlot: async () => tip,
+    getBlocks: async (start: number, end: number) => {
+      ranges.push([start, end]);
+      return end === 200 ? [190, 192, 200] : [190, 192];
+    },
+    getBlock: async (selected: number) => {
+      if (selected === 200) return null;
+      assert.equal(selected, 192);
+      return { blockHeight: 180, parentSlot: 191,
+        blockhash: floorBlockhash, previousBlockhash: parentBlockhash };
+    },
+  });
+  const floor = await pairedFinalizedFloor([provider(200), provider(201)] as
+    unknown as Parameters<typeof pairedFinalizedFloor>[0],
+    300n, 300n, 100n);
+  assert.equal(floor.finalizedFloorSlot, 192n);
+  assert.deepEqual(ranges, [[169, 200], [169, 200],
+    [161, 192], [161, 192]]);
 });
 test("rejects wrong network, ProgramData, and account disagreement", async () => {
   const f = fixture();

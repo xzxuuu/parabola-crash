@@ -94,6 +94,21 @@ export interface V4PlacementGateway {
   status(owner: string, roundId: string): V4PlacementAttemptStatus;
 }
 
+/** A slow RPC proof must not outlive the browser request. The caller retains
+ * the original promise, which is still observed after the HTTP reply. */
+export async function awaitPlacementOrProcessing<T>(pending: Promise<T>,
+  waitMs: number): Promise<{ kind: "result"; value: T } | { kind: "processing" }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      pending.then((value) => ({ kind: "result" as const, value })),
+      new Promise<{ kind: "processing" }>((resolve) => {
+        timer = setTimeout(() => resolve({ kind: "processing" }), waitMs);
+      }),
+    ]);
+  } finally { if (timer) clearTimeout(timer); }
+}
+
 class V4CashoutHttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -577,9 +592,19 @@ export class EngineApi {
         throw new V4CashoutHttpError(400, "invalid V4 placement transaction encoding");
       }
       try {
-        json(response, 202, await placement.submit({ owner, roundId,
+        const pending = placement.submit({ owner, roundId,
           stake, maxCashoutBps: maxCashoutBps as number,
-          delegateSignedTransaction: bytes }));
+          delegateSignedTransaction: bytes });
+        if (unbound) {
+          const outcome = await awaitPlacementOrProcessing(pending, 8_000);
+          if (outcome.kind === "processing") {
+            // Promise.race observes later rejection. Status exposes the
+            // ingress in-flight state and then its durable journal result.
+            json(response, 202, { kind: "processing" });
+            return;
+          }
+          json(response, 202, outcome.value);
+        } else json(response, 202, await pending);
       } catch (error) {
         if (error instanceof V4PlacementInputError) {
           json(response, 400, { error: error.message });
@@ -591,6 +616,16 @@ export class EngineApi {
             error.message.startsWith("V4 unbound dual-RPC quote:") &&
             error.message.length < 200) {
           process.stderr.write(`${error.message}\n`);
+        } else if (error instanceof Error && error.message.length < 200 &&
+            /^V4 (unbound|sponsor|placement)/.test(error.message) &&
+            !/https?:|[A-Za-z0-9_-]{40,}\./.test(error.message)) {
+          process.stderr.write(`V4 unbound admission: ${error.message}\n`);
+        } else if (error instanceof Error) {
+          const frame = error.stack?.split("\n").find((line) =>
+            line.includes("/apps/engine/src/")) ?? "";
+          const safeFrame = frame.match(/\/apps\/engine\/src\/([a-z0-9-]+\.ts:\d+)/)?.[1];
+          process.stderr.write(`V4 unbound admission: ${error.name}` +
+            `${safeFrame ? ` at ${safeFrame}` : ""}\n`);
         }
         let attempt: V4PlacementAttemptStatus | null = null;
         try { attempt = placement.status(owner, roundId); }
