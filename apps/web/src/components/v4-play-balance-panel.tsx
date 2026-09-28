@@ -203,14 +203,14 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
           if (!disposed) { setPlayRoute(route); setActivation(ready);
             setSponsorError(null); }
         } catch (error) {
-          if (error instanceof Error &&
-              error.message.includes("referral binding is awaiting finality")) {
-            retryMs = 3_000;
-          }
+          retryMs = error instanceof Error &&
+            error.message.includes("referral binding is awaiting finality")
+            ? 3_000 : 10_000;
           if (!disposed) { setPlayRoute(null); setActivation(null);
             setSponsorError(error instanceof Error ? error.message : "V4 sponsor unavailable."); }
         }
       } catch (error) {
+        retryMs = 15_000;
         if (!disposed) { setDeployment(null); setPlayRoute(null);
           setActivation(null);
           setDeploymentError(error instanceof Error ? error.message : "V4 deployment unverified."); }

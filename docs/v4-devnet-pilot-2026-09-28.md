@@ -174,6 +174,15 @@ must remain supervised, with paid routing off, until a normal browser smoke
 passes. The local test temporarily raised the engine's 24-hour round cap from
 48 to 64; the default cap remains 48 in configuration.
 
+The first Phantom browser trial found a dead **Select Wallet** button. The
+production web process had stayed up while later builds replaced its
+`.next-build` directory. An isolated browser tab reproduced the dead click;
+after the web process was stopped, rebuilt, and restarted, the same click
+opened the wallet modal. For this pilot, stop `next start` before running
+`npm run build:web`, restart it only after a successful build, and hard-refresh
+any already-open browser tabs. A modal opening in an isolated browser does not
+yet prove Phantom authorization in Brave; that user check is still pending.
+
 ## Remaining gates
 
 - Repeat early ticket preflight and owner fallback under normal browser use,
