@@ -11,6 +11,7 @@ import { SourceOnlyV4AwardKeeper }
   from "./referral-v4-award-keeper.ts";
 import { runV4AwardLoopBatch, V4_AWARD_CATCHUP_DELAY_MS }
   from "./referral-v4-award-loop.ts";
+import { V4AwardScanState } from "./referral-v4-award-scan-state.ts";
 import { SourceOnlyV4AwardSender, bootstrapV4AwardJournal,
   type V4AwardSenderIdentity }
   from "./referral-v4-award-sender.ts";
@@ -138,6 +139,7 @@ async function main(): Promise<void> {
     transport: { sendRawTransaction: (bytes, options) =>
       providers[0].sendRawTransaction(Buffer.from(bytes), options) },
     assertDeployment, network: "devnet" });
+  let scanState: V4AwardScanState | null = null;
   try {
     if (mode === "--recover-witness") {
       const result = await sender.importWitnessGap();
@@ -172,7 +174,8 @@ async function main(): Promise<void> {
     const stop = () => { stopping = true; sleep.abort(); };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
-    let cursor = 0n;
+    scanState = new V4AwardScanState(journalPath, identity);
+    let cursor = scanState.load();
     let previousMaximum: bigint | null = null;
     let checkCurrentFirst = true;
     while (!stopping) {
@@ -186,6 +189,7 @@ async function main(): Promise<void> {
           runOnce: (index) => sender.runOnce(index),
           shouldStop: () => stopping });
         cursor = batch.cursor;
+        scanState.save(cursor);
         previousMaximum = maximum;
         checkCurrentFirst = false;
         if (batch.result) {
@@ -204,7 +208,9 @@ async function main(): Promise<void> {
       if (!stopping) await delay(pollMs, undefined, { signal: sleep.signal })
         .catch((error) => { if (!stopping) throw error; });
     }
-  } finally { await sender.close(); }
+  } finally {
+    try { scanState?.close(); } finally { await sender.close(); }
+  }
 }
 
 main().catch((error) => {

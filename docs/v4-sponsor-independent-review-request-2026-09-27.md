@@ -102,10 +102,12 @@ header match.
 | `apps/engine/src/referral-v4-award-backup.ts` | `a87ce085c0b3ee70be987ec6171b5604b7b599119b219de0ac920c768b15a7db` |
 | `apps/engine/src/referral-v4-award-encrypted-backup.ts` | `ffbbcc02bf472e150f968be106db138140d580c02bc650ddf825aadde77d496d` |
 | `apps/engine/src/referral-v4-award-loop.ts` | `638568bed7164dec89b2cadbbf95da5b09ba5c8362cf5d7afb966c41346d9ace` |
-| `apps/engine/src/run-v4-award-keeper.ts` | `3b001c23aebf9d903a289b1600eec320c4c9aefa34343f90ebb5d5c983235664` |
+| `apps/engine/src/referral-v4-award-scan-state.ts` | `883ff2b425f8c10c9f92b4f238f623e023f0ef2512797e03fee53eaaab87129c` |
+| `apps/engine/src/run-v4-award-keeper.ts` | `bfaa73d1dc9624506a6a54a78eb485ce7f00a3765262ccdfb4bd3aebbd45d4f8` |
 | `apps/engine/test/referral-v4-award-loop.test.ts` | `8f3326c18c78ebac50872c9b66d72e6108cbefb6e8e802437a5ce521737148e0` |
+| `apps/engine/test/referral-v4-award-scan-state.test.ts` | `ba8a2e7fb217ff6e8f5ddc845e183294e4a085f5d98e1dc9a0f0d325f50070b3` |
 | `apps/engine/test/referral-v4-award-keeper.test.ts` | `0ce9837c3d1980c3a50ff3a1412882be2450b9d207abbaf1fa0aa71ef5380b42` |
-| `apps/engine/test/referral-v4-award-sender.test.ts` | `5e05f4d4db16d0dce4c5acfdd680dec9a618dac30e39a95f15fde04152349a68` |
+| `apps/engine/test/referral-v4-award-sender.test.ts` | `90a39cbf855e5c653075243a031063295d89eff28bda843514d0f469865a1a2c` |
 | `apps/engine/test/referral-v4-award-backup.test.ts` | `eb96e49ef49f6e21f096ff648301743ce2068b6ec6912a57544bb3de88d72076` |
 | `scripts/backup-v4-award-journal.mjs` | `e780593572eb3baa1c4c68d7255e6d53ace4df442949c4086335a9b4c2f151e6` |
 | `tests/contract-referral-v4.localnet.test.mjs` | `6e06771568fe388ae13139433f16e596958882e90f92f6c2a1546197863c4d0d` |
@@ -307,7 +309,8 @@ header match.
    restore, and comparison to the current signed-attempt witness. It is an
    operator check, not an independent continuity authority.
    Review current-epoch priority and historical catch-up in the award loop;
-   its cursor is not durable, and RPC rate limits can interrupt a long sweep.
+   the cursor is a durable scheduling hint in the award journal, not a payment
+   authority. RPC rate limits can still interrupt a long sweep.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet

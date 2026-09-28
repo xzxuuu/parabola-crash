@@ -14,6 +14,8 @@ import { backupV4AwardJournal }
   from "../src/referral-v4-award-backup.ts";
 import { v4AwardWitnessPath }
   from "../src/referral-v4-award-witness.ts";
+import { V4AwardScanState }
+  from "../src/referral-v4-award-scan-state.ts";
 import { base58 } from "../src/referral-v4-sponsor-absence.ts";
 import type { SourceOnlyV4AwardKeeper, V4AwardAction }
   from "../src/referral-v4-award-keeper.ts";
@@ -148,7 +150,7 @@ function fixture() {
     assertDeployment: async () => { deploymentCalls++; },
     network: "localnet" });
   const cleanup = () => rmSync(directory, { recursive: true, force: true });
-  return { journalPath, open, openRecovery, cleanup, bytes, action,
+  return { journalPath, identity: id, open, openRecovery, cleanup, bytes, action,
     setReceipt: (value: typeof receipt) => { receipt = value; },
     setAuditReceipt: (value: typeof receipt) => { auditReceipt = value; },
     setHeight: (value: number) => { height = value; },
@@ -164,6 +166,28 @@ function fixture() {
     counts: () => ({ prepareCalls, deploymentCalls, sends }),
   };
 }
+
+test("award scan checkpoint can advance while the sender owns its journal", async () => {
+  const f = fixture();
+  let sender: ReturnType<typeof f.open> | null = null;
+  let scan: V4AwardScanState | null = null;
+  try {
+    sender = f.open();
+    scan = new V4AwardScanState(f.journalPath, f.identity);
+    assert.equal((await sender.runOnce(0n)).kind, "submission_unknown");
+    scan.save(37n);
+    assert.equal(scan.load(), 37n);
+    scan.close(); scan = null;
+    await sender.close(); sender = null;
+    sender = f.open();
+    scan = new V4AwardScanState(f.journalPath, f.identity);
+    assert.equal(scan.load(), 37n);
+  } finally {
+    scan?.close();
+    await sender?.close();
+    f.cleanup();
+  }
+});
 
 test("award sender saves one signature before an ambiguous send and retries exact bytes after restart",
   async () => {

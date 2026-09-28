@@ -737,8 +737,12 @@ scan at zero and slept a full 30-second poll interval after every idle batch.
 The source-only loop now checks the newest epoch at the start of each sweep
 and uses a one-second bounded catch-up delay between historical batches.
 Focused tests cover a 1,001-epoch history and pinning an active award to its
-own epoch. The cursor is still in memory, so persistent historical scan
-progress and live RPC rate behavior need a deployed operations drill.
+own epoch. The historical cursor now commits to a separate table in the
+identity-bound private award journal after each batch and resumes after a
+restart. An ambiguous signed award remains the authority for receipt and
+absence recovery; the cursor cannot authorize another signature. A test
+advances the cursor while an exact signed attempt is pending and then reopens
+the sender. Live RPC rate behavior still needs a deployed operations drill.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet
