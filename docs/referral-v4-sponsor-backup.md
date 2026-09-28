@@ -88,6 +88,23 @@ with the process ID and start time. A normal run removes the lock after its
 child exits. A terminated run leaves it in place; inspect that process and any
 published archive before manually removing a stale lock. Never remove a lock
 while its process or child is still running.
+A run writes an owner-only `.v4-sponsor-backup-status.json` atomically in the
+archive directory. It records `running` before the backup child starts and
+`healthy` or `failed` after the child closes and the archive digest is checked.
+The status contains no key or RPC URL. A scheduler can invoke the read-only
+local check with a maximum age chosen for its cadence:
+
+```sh
+node scripts/check-v4-sponsor-backup-health.mjs \
+  /private/archive/directory 7200
+```
+
+Exit 0 means the latest run completed within that many seconds and its local
+encrypted archive still has the recorded digest. Exit 1 means a missing,
+running, failed, overdue, or damaged run, or a remaining lock; route every
+nonzero exit to an operator. This check does not assess off-host custody or
+continuous archival RPC coverage. The one-command cycle itself should also
+alert on a nonzero exit; freshness catches a missed scheduler invocation.
 A disposable empty journal pinned to the live
 V2 ProgramData passed this full local cycle against the configured Devnet RPCs
 on 27 September 2026. That proves the wrapper and local restore path, not V4

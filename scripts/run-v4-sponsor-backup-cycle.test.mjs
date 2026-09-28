@@ -57,6 +57,8 @@ test('failed V4 backup child exits unhealthy and releases its cycle lock', () =>
     ], { encoding: 'utf8', timeout: 10_000 });
     assert.equal(run.status, 1);
     assert.equal(JSON.parse(run.stdout).healthy, false);
+    assert.equal(JSON.parse(readFileSync(join(directory,
+      '.v4-sponsor-backup-status.json'), 'utf8')).state, 'failed');
     assert.equal(existsSync(join(directory, '.v4-sponsor-backup-cycle.lock')), false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

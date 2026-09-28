@@ -3,13 +3,14 @@
  * restore, retention, and live-code checks to the checked local cycle. */
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, lstatSync, mkdirSync, realpathSync,
-  rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, fsyncSync, lstatSync, mkdirSync,
+  openSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = resolve(import.meta.dirname, '..');
 const SHA256 = /^[0-9a-f]{64}$/;
+export const V4_BACKUP_STATUS_FILE = '.v4-sponsor-backup-status.json';
 
 export function newV4ArchivePath(directory, now = new Date(), random = randomBytes(8)) {
   if (!isAbsolute(directory) || Number.isNaN(now.getTime()) ||
@@ -51,6 +52,28 @@ export function acquireV4BackupCycleLock(directory, pid = process.pid,
   return () => { unlinkSync(marker); rmdirSync(lock); };
 }
 
+export function writeV4BackupCycleStatus(directory, record) {
+  if (!isAbsolute(directory) || record?.mode !== 'v4-local-backup-status' ||
+      record.schemaVersion !== 1 ||
+      !['running', 'healthy', 'failed'].includes(record.state)) {
+    throw new Error('V4 backup status is invalid');
+  }
+  const temporary = join(directory, `.v4-backup-status-${randomBytes(8).toString('hex')}.tmp`);
+  const destination = join(directory, V4_BACKUP_STATUS_FILE);
+  try {
+    writeFileSync(temporary, `${JSON.stringify(record)}\n`,
+      { flag: 'wx', mode: 0o600 });
+    const file = openSync(temporary, 'r');
+    try { fsyncSync(file); } finally { closeSync(file); }
+    renameSync(temporary, destination);
+    const parent = openSync(directory, 'r');
+    try { fsyncSync(parent); } finally { closeSync(parent); }
+  } catch (error) {
+    try { unlinkSync(temporary); } catch { /* The rename may already have succeeded. */ }
+    throw error;
+  }
+}
+
 export function summarizeV4Cycle(code, report, archivePath, archivePresent,
   archiveDigestMatched) {
   const valid = report?.mode === 'v4-local-operations-cycle' &&
@@ -84,11 +107,16 @@ async function main() {
       (parent.mode & 0o077) !== 0) {
     throw new Error('V4 backup archive directory must be private');
   }
-  const releaseLock = acquireV4BackupCycleLock(realpathSync(directory));
+  const physicalDirectory = realpathSync(directory);
+  const releaseLock = acquireV4BackupCycleLock(physicalDirectory);
   try {
+    const startedAt = new Date().toISOString();
+    writeV4BackupCycleStatus(physicalDirectory, { mode: 'v4-local-backup-status',
+      schemaVersion: 1, state: 'running', startedAt, finishedAt: null,
+      summary: null });
     // macOS exposes /var through /private/var. Use the physical directory for
     // archive publication while still refusing a symlink as the final input.
-    const archivePath = newV4ArchivePath(realpathSync(directory));
+    const archivePath = newV4ArchivePath(physicalDirectory);
     const result = await new Promise((done) => {
       const child = spawn(process.execPath, ['--experimental-strip-types',
         join(root, 'scripts/run-v4-sponsor-local-cycle.mjs'), journal,
@@ -115,6 +143,9 @@ async function main() {
       await matchesV4ArchiveDigest(archivePath, report?.backup?.encryptedSha256);
     const summary = summarizeV4Cycle(result.code, report,
       archivePath, archivePresent, archiveDigestMatched);
+    writeV4BackupCycleStatus(physicalDirectory, { mode: 'v4-local-backup-status',
+      schemaVersion: 1, state: summary.healthy ? 'healthy' : 'failed',
+      startedAt, finishedAt: new Date().toISOString(), summary });
     process.stdout.write(`${JSON.stringify(summary)}\n`);
     if (!summary.healthy) process.exitCode = 1;
   } finally { releaseLock(); }

@@ -578,6 +578,12 @@ latency drill yet.
   An exclusive archive-directory lock prevents overlapping runs and remains
   for manual inspection after a forced exit; a failed child releases it after
   closing. This has not been exercised with a live V4 sponsor journal.
+  The wrapper now persists the latest run state in an owner-only local status
+  file. A read-only health CLI checks that the latest run succeeded within a
+  configured age, no cycle lock remains, and the encrypted archive still has
+  its recorded digest. Its source-only tests cover missing, running, failed,
+  stale, changed, and outside-directory evidence. No scheduler or alert
+  recipient has been configured.
   A disposable empty journal pinned to current V2 ProgramData passed the real
   local wrapper against the configured Devnet providers. No V4 production
   journal, schedule, alert routing, or off-host copy was created.
