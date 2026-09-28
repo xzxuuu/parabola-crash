@@ -224,7 +224,43 @@ test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () =
   for (const call of calls) {
     assert.equal(call.init.cache, "no-store");
     assert.equal(call.init.credentials, "omit");
+    assert.ok(call.init.signal instanceof AbortSignal);
   }
+});
+
+test("a stalled V4 cashout click times out once and remains uncertain", async (t) => {
+  const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    assert.ok(ms > 0 && ms <= 12_000);
+    return originalTimeout(20);
+  });
+  const f = fixture();
+  let clicks = 0;
+  const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/capabilities")) {
+      return new Response(JSON.stringify(f.capability()), { status: 200 });
+    }
+    if (String(input).endsWith("/cashout-ticket")) {
+      return new Response(JSON.stringify(f.challenge("ab".repeat(32))),
+        { status: 200 });
+    }
+    clicks++;
+    return new Promise<Response>((_resolve, reject) => {
+      init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason),
+        { once: true });
+    });
+  };
+  const client = new SourceOnlyV4CashoutTicketClient(f.session,
+    f.position, async () => f.candidate(),
+    createV4CashoutTicketHttpApi("http://localhost:8787",
+      fetcher as typeof fetch));
+  try {
+    await client.start();
+    await assert.rejects(client.click(), V4CashoutClickUncertainError);
+    assert.equal(client.state, "clicked");
+    assert.equal(clicks, 1);
+    await assert.rejects(client.click(), /no usable prepared ticket/);
+  } finally { client.dispose(); f.session.dispose(); }
 });
 
 test("V4 click transport does not call an unresolved HTTP 202 a sent request", async () => {

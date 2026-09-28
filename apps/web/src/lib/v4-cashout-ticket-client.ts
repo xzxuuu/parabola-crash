@@ -37,10 +37,10 @@ export function createV4CashoutTicketHttpApi(engineUrl: string,
     throw new Error("V4 cashout engine URL must be a secure origin.");
   }
   async function request(path: string, init: RequestInit,
-    expectedStatus: number): Promise<unknown> {
+    expectedStatus: number, deadlineMs: number): Promise<unknown> {
     const response = await fetcher(base.origin + path, {
       ...init, cache: "no-store", credentials: "omit",
-      mode: "cors",
+      mode: "cors", signal: AbortSignal.timeout(deadlineMs),
     });
     if (response.status !== expectedStatus) {
       throw new Error("V4 cashout engine request was unavailable.");
@@ -52,17 +52,18 @@ export function createV4CashoutTicketHttpApi(engineUrl: string,
     try { return JSON.parse(body) as unknown; }
     catch { throw new Error("V4 cashout engine response is invalid."); }
   }
-  const post = (path: string, body: unknown, status: number) => request(path,
+  const post = (path: string, body: unknown, status: number,
+    deadlineMs: number) => request(path,
     { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body) }, status);
+      body: JSON.stringify(body) }, status, deadlineMs);
   return Object.freeze({
     capabilities: async () => request("/api/play-v4/capabilities",
-      { method: "GET" }, 200) as Promise<{ version: number; enabled: boolean;
+      { method: "GET" }, 200, 5_000) as Promise<{ version: number; enabled: boolean;
         programId?: string; genesisHash?: string; sponsor?: string;
         programDataSha256?: string; idlSha256?: string }>,
-    offer: (body) => post("/api/play-v4/cashout-ticket", body, 200),
+    offer: (body) => post("/api/play-v4/cashout-ticket", body, 200, 12_000),
     click: async (body) => {
-      const result = await post("/api/play-v4/cashout-click", body, 202);
+      const result = await post("/api/play-v4/cashout-click", body, 202, 4_000);
       if (!result || typeof result !== "object" || Array.isArray(result)) {
         throw new Error("V4 cashout acknowledgement is uncertain; check on-chain status.");
       }
@@ -79,7 +80,7 @@ export function createV4CashoutTicketHttpApi(engineUrl: string,
       return result;
     },
     status: (placementKey) => request("/api/play-v4/cashout-status?placementKey=" +
-      encodeURIComponent(placementKey), { method: "GET" }, 200),
+      encodeURIComponent(placementKey), { method: "GET" }, 200, 5_000),
   });
 }
 export type V4CashoutPosition = Readonly<{

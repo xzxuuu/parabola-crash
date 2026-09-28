@@ -115,8 +115,8 @@ header match.
 | `apps/web/src/lib/v4-unbound-owner-cashout.ts` | `5623651c84d1cb8fde9f9bf92ef01a93c4c0d25357c71b8c4c5b6db3ebe24e29` |
 | `apps/web/src/lib/v4-unbound-position.ts` | `9eb014c11d4b829e20c5d51a41c8e71ca70dfbc5069d6d285dd83a778bf20ca3` |
 | `apps/web/src/lib/v4-unbound-position.test.ts` | `ad61bf6119cda7a9ffc05ea17836d702746455b58374c2f872fa0b28619b24c5` |
-| `apps/web/src/lib/v4-placement-client.ts` | `d2192f61b42a6b27052f629dd22d1c03a000291d4dd0753f6231afe12b0f39ca` |
-| `apps/web/src/lib/v4-placement-client.test.ts` | `66e5d62b610aeee25f28e0d97a857ca47a478d9ed43be6bdef02e2221df75c94` |
+| `apps/web/src/lib/v4-placement-client.ts` | `12f309f8a5c2b8e94bbb4561f4301bdd7d28af9d598f0bec64c4afed61b56c0a` |
+| `apps/web/src/lib/v4-placement-client.test.ts` | `de67f16189532a6c155fd8cf6238047c8872e4a143a5a0a4a39e2f5759ec0669` |
 | `apps/web/src/lib/v4-play-position.ts` | `8b3c5cedc6abcec401dcb9466fb81ce7f99e9ff359babd83c2c010555b375e79` |
 | `apps/web/src/lib/v4-play-position.test.ts` | `5807f7f313f06848861a5d21a22e176112fe03e18ff6bd13cb3d9532cd19daa3` |
 | `apps/web/src/lib/v4-play-route.ts` | `9d6f0d9ddffa02a52088c144f9ba549c287f3f8ea8eb544b94273eef847eae1c` |
@@ -152,8 +152,8 @@ header match.
 | `apps/web/scripts/sync-idl.mjs` | `74a38461e7c176437b18f0e3d57995aed319c2eb93840aadad2f43f24b7e7ddc` |
 | `apps/web/public/idl/crash_bankroll.v4.candidate.json` | `7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea` |
 | `apps/web/src/lib/play-session.test.ts` | `3ded77fa3b3fd78356abcce6dc0177e33e8eda11c1c4ab98f77fccb8b0a34c88` |
-| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `2ada818d3b1ea79d492a43e4b27a00a4fce6eafb8ddbf35080823339fdd0f4f8` |
-| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `de0af172ad9c775cac79f40cabddf1ee8c755c7970d612497fb9a26fd7d8c6c7` |
+| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `dc10ef0aaa9d2aa83f77fcdeb8038522a0af89b9f62f0cb04ec03d6080472eef` |
+| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `f275d44ac72cb4bfd38fa19e5310c58cd67b6b0383f1271683edb2400df0b805` |
 | `apps/web/src/lib/v4-cashout-snapshot.ts` | `7b06512f73a5b848f3b4ab1feff59a31921ece8245669feff4d82c9fee269d9f` |
 | `apps/web/package.json` | `40aa6f44cc49b6eb8fad6716026b94cfa2de13f35c64c9c4b35d629eaebfdbae` |
 | `package-lock.json` | `d435d76f67fe72adf66a219d4e0fc05503dc3c9fe8462e320df65c4a82e19010` |

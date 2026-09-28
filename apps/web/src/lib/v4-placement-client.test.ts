@@ -206,7 +206,37 @@ test("V4 placement HTTP transport is scoped to the three bounded routes", async 
   for (const call of calls) {
     assert.equal(call.init.cache, "no-store");
     assert.equal(call.init.credentials, "omit");
+    assert.ok(call.init.signal instanceof AbortSignal);
   }
+});
+
+test("a stalled V4 placement submission times out without permitting another send", async (t) => {
+  const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    assert.ok(ms > 0 && ms <= 12_000);
+    return originalTimeout(20);
+  });
+  const f = fixture();
+  let sends = 0;
+  const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/placement-capabilities")) {
+      return new Response(JSON.stringify(f.capability()), { status: 200 });
+    }
+    sends++;
+    return new Promise<Response>((_resolve, reject) => {
+      init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason),
+        { once: true });
+    });
+  };
+  const client = new SourceOnlyV4PlacementClient(f.session, f.prepared,
+    createV4PlacementHttpApi("http://localhost:8787", fetcher as typeof fetch));
+  try {
+    await client.start();
+    await assert.rejects(client.submit(), /timeout|aborted/i);
+    assert.equal(client.state, "attempted");
+    await assert.rejects(client.submit(), /already attempted/);
+    assert.equal(sends, 1);
+  } finally { f.session.dispose(); }
 });
 
 test("unbound placement transport uses only the separately enabled route", async () => {

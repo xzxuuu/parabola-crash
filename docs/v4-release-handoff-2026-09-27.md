@@ -196,6 +196,14 @@ submission, finalized success, and finalized failure. It never labels an
 ambiguous or failed placement "Bet sent," and it refreshes the on-chain
 position after the notice without letting a read error rewrite the submission
 result.
+The V4 browser HTTP transports now bound a stalled engine request: five
+seconds for capability and status reads, twelve seconds for placement and
+cashout-ticket offers, and four seconds for a cashout-click acknowledgement.
+The ticket-offer deadline stays inside the browser's conservative 18-second
+ticket lifetime. A timed-out placement remains attempted; a timed-out click
+remains single-use and uncertain. Neither timeout is evidence of on-chain
+failure. Focused transport tests simulate both stalled actions and confirm
+there is no automatic second send.
 UI wiring and
 the V4 panel are now mounted behind a disabled release switch. A coordinated
 route rollout remains. The V2 relay remains the active path.

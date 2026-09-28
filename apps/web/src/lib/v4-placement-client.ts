@@ -37,9 +37,10 @@ function placementHttpApi(engineUrl: string, route: "placement" |
     throw new Error("V4 placement engine URL must be a secure origin.");
   }
   async function request(path: string, init: RequestInit,
-    expectedStatus: number): Promise<unknown> {
+    expectedStatus: number, deadlineMs: number): Promise<unknown> {
     const response = await fetcher(base.origin + path, {
       ...init, cache: "no-store", credentials: "omit", mode: "cors",
+      signal: AbortSignal.timeout(deadlineMs),
     });
     if (response.status !== expectedStatus) {
       throw new Error("V4 placement request unresolved; check journal and on-chain status.");
@@ -54,14 +55,14 @@ function placementHttpApi(engineUrl: string, route: "placement" |
   return Object.freeze({
     route: route === "placement" ? "referral" as const : "unbound" as const,
     capabilities: () => request(`/api/play-v4/${route}-capabilities`,
-      { method: "GET" }, 200) as ReturnType<V4PlacementApi["capabilities"]>,
+      { method: "GET" }, 200, 5_000) as ReturnType<V4PlacementApi["capabilities"]>,
     submit: (body) => request(`/api/play-v4/${route}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    }, 202),
+    }, 202, 12_000),
     status: (owner, roundId) => request(`/api/play-v4/${route}-status?owner=` +
       encodeURIComponent(owner) + "&roundId=" + encodeURIComponent(roundId),
-      { method: "GET" }, 200),
+      { method: "GET" }, 200, 5_000),
   });
 }
 
