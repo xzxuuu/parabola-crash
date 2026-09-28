@@ -446,6 +446,11 @@ latency drill yet.
   a validator. These runs exercise exact candidate bytes at its declared
   address on localnet. They do not prove a Devnet upgrade, independent RPC
   behavior, or live browser-to-sponsor latency.
+  Run `npm run test:contract:v4-candidate` to repeat the four-case pinned
+  localnet matrix: direct referral wager and award, Play Balance wager and
+  refund, missed-start campaign cancellation, and timeout refund with a
+  zero-volume epoch. Each case gets a fresh validator. This matrix does not
+  include the separate 216,000-slot LiteSVM rent-return drill below.
 - The reviewed-bundle rent drill also passed on 28 September:
 
   ```sh

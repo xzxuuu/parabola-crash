@@ -23,6 +23,7 @@
     "build:web": "npm run build -w @crash/web",
     "build:program": "anchor build",
     "test:contract": "bash scripts/test-contract.sh",
+    "test:contract:v4-candidate": "bash scripts/test-v4-candidate-contracts.sh",
     "test:contract:v4-rent": "CONTRACT_TEST_FILE=tests/contract-referral-play-v4.localnet.test.mjs CONTRACT_TEST_LITESVM_RENT=1 bash scripts/test-contract.sh",
     "test:contract:executable-recipient": "CONTRACT_TEST_FILE=tests/contract-executable-player.localnet.test.mjs CONTRACT_TEST_USE_GENESIS_MINT=1 CONTRACT_TEST_TICKS_PER_SLOT=8 bash scripts/test-contract.sh",
     "test:fairness": "npm run test -w @crash/fairness",
