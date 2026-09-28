@@ -114,20 +114,55 @@ stake plus the 0.011807 SOL payout. The sponsor cashout intent was
 then reconciled to `finalized_success` and included in a healthy encrypted
 backup.
 
+## Owner fallback and restart checks
+
+With the engine stopped, the site's finalized-position reader reconstructed
+round 635 from both RPCs as a won unbound bet with the same 1.1807x request
+and 0.011807 SOL payout. This recovery did not rely on the sponsor journal or
+the live engine feed.
+
+The first owner-fallback attempt in round 637 uncovered a stale account-bank
+read: loading the full ProgramData in the same processed batch as the live
+bet delayed the tip check. The bet and session revocation landed, but no owner
+cashout transaction was signed. The bet settled normally, its placement was
+reconciled, and the encrypted backup passed. Both owner fallback routes now
+pin the full ProgramData at finalized commitment before reading a small,
+fresh processed batch for the flight window. Focused tests advance the tip
+during the code read and still require a fresh candidate.
+
+Round 639 then exercised the owner path after delegate revocation. The owner
+signed and sent the exact prepared transaction
+`2SgJomqhXFfXsRTck39e5AbaLQwZKn57eWYFHXr8znhjJYJn9XBQhdFj7DMAbZm3vYBV63p4qv2wpMZtLZbTD3oJ`.
+Both RPCs report it finalized successfully at slot `505270746`, with the
+session still inactive. They independently reconstruct a won 1.3423x
+request and 0.013423 SOL automatic payout from the 0.01 SOL stake. The
+finalized PlayAccount balance is 0.01523 SOL. The sponsor's placement receipt
+was reconciled after settlement and included in a healthy encrypted backup;
+the owner cashout spent no sponsor fee.
+
+An unreachable primary RPC caused V4 engine startup to fail before opening
+an HTTP listener or changing the sponsor journal. Restart with the real RPC
+pair passed the same deployment and journal checks, served `/healthz` and
+`/readyz` with HTTP 200, and resumed the next round. This proves fail-closed
+startup and a clean restart from the recovered journal. It does not yet test
+a provider outage during an in-flight signed action or automatic provider
+failover.
+
 During the long first archival scan, an empty round timed out and was
 refunded. After settlement completed, the admin rotated a newly provisioned
 encrypted seed chain on-chain in transaction
 `3CU1rpR8tkeNSwjJdDExa1Q1JjkxZQSdAWmXCixUkfi6wq9jYJgLWzyFhqRab7165j2y5th9htdHHnzhArrZzzD6`.
 The site build serves `/game`, `/vault`, and `/fairness` locally. The pilot
-must remain supervised, with paid routing off, until owner recovery and
-outage/restart smoke pass. The local test temporarily raised the engine's
-24-hour round cap from 48 to 58; the default cap remains 48 in configuration.
+must remain supervised, with paid routing off, until in-flight outage/restart
+and normal browser smoke pass. The local test temporarily raised the engine's
+24-hour round cap from 48 to 62; the default cap remains 48 in configuration.
 
 ## Remaining gates
 
-- Complete Devnet owner-recovery and RPC outage/restart tests against V4.
-  Repeat early ticket preflight under normal browser use, including refresh
-  across a transient RPC disagreement.
+- Exercise a provider outage and restart while a signed V4 action is pending,
+  with exact-byte recovery. Repeat early ticket preflight and owner fallback
+  under normal browser use, including refresh across a transient RPC
+  disagreement.
 - Independently audit the deployed binary and on-chain economics, especially
   referral liability, rent recovery, and automatic settlement under failures.
 - Put the engine, archival ingestion, backup cadence, and permissionless

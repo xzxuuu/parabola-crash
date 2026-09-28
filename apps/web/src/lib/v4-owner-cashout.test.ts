@@ -83,15 +83,25 @@ async function fixture() {
     account(r), account(b), account(sessionBytes)];
   const blockhash = Keypair.generate().publicKey.toBase58();
   let tip = 121;
+  let processedBank = 120;
+  let advanceOnCodeRead = 0;
   let network = genesisHash;
   const connection = {
     getGenesisHash: async () => network,
     getMultipleAccountsInfoAndContext: async (addresses: PublicKey[]) => {
-      assert.deepEqual(addresses.map((address) => address.toBase58()), [
-        programId.toBase58(), programData.toBase58(), round.toBase58(),
-        bet.toBase58(), session.toBase58(),
-      ]);
-      return { context: { slot: 120 }, value: values };
+      const finalized = addresses.length === 2;
+      if (finalized && advanceOnCodeRead) {
+        tip = advanceOnCodeRead;
+        processedBank = tip - 1;
+        advanceOnCodeRead = 0;
+      }
+      assert.deepEqual(addresses.map((address) => address.toBase58()),
+        finalized
+          ? [programId, programData].map((key) => key.toBase58())
+          : [programId, round, bet, session].map((key) => key.toBase58()));
+      return { context: { slot: finalized ? 110 : processedBank },
+        value: finalized ? values.slice(0, 2)
+          : [values[0], values[2], values[3], values[4]] };
     },
     getSlot: async () => tip,
     getBlockHeight: async () => 800,
@@ -105,6 +115,7 @@ async function fixture() {
     idlSha256, idlBytes };
   return { input, values, data, r, b, owner, round, bet, session,
     setTip: (value: number) => { tip = value; },
+    advanceOnCodeRead: (value: number) => { advanceOnCodeRead = value; },
     setNetwork: (value: string) => { network = value; } };
 }
 
@@ -139,10 +150,17 @@ test("owner fallback accepts a reviewed genesis ProgramData deployment at slot z
   assert.equal(result.position.roundId, 0n);
 });
 
+test("referral owner fallback samples the flight slot after a slow code pin read", async () => {
+  const f = await fixture();
+  f.advanceOnCodeRead(125);
+  const result = await prepareV4OwnerCashout(f.input);
+  assert.equal(result.observedSlot, 125);
+});
+
 test("owner V4 fallback rejects code, network, session, and bet changes", async () => {
   const f = await fixture();
   f.setNetwork("wrong-genesis");
-  await assert.rejects(prepareV4OwnerCashout(f.input), /network or account bank/);
+  await assert.rejects(prepareV4OwnerCashout(f.input), /ProgramData differs/);
   f.setNetwork(genesisHash);
   f.data[50] ^= 1;
   await assert.rejects(prepareV4OwnerCashout(f.input), /ProgramData differs/);
@@ -166,7 +184,7 @@ test("owner V4 fallback rejects cap cutoff and altered reviewed IDL", async () =
   f.r.writeBigUInt64LE(123n, 56);
   await assert.rejects(prepareV4OwnerCashout(f.input), /too close to its cap or round end/);
   f.setTip(160);
-  await assert.rejects(prepareV4OwnerCashout(f.input), /account bank is stale/);
+  await assert.rejects(prepareV4OwnerCashout(f.input), /snapshot is stale/);
   const altered = Uint8Array.from(idlBytes);
   altered[0] ^= 1;
   await assert.rejects(prepareV4OwnerCashout({ ...f.input,

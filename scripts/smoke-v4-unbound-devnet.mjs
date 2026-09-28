@@ -17,11 +17,13 @@ import { loadV4DeploymentReview, verifyV4UnboundSponsorCapabilities }
 import { prepareV4UnboundPlacement } from '../apps/web/src/lib/v4-unbound-placement.ts';
 import { createActivatedV4UnboundPlayFlow }
   from '../apps/web/src/lib/v4-game-browser.ts';
+import { prepareV4UnboundOwnerCashout }
+  from '../apps/web/src/lib/v4-unbound-owner-cashout.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const mode = process.argv[2] ?? '--dry-run';
-assert.ok(['--dry-run', '--run'].includes(mode) && process.argv.length <= 3,
-  'usage: node --experimental-strip-types scripts/smoke-v4-unbound-devnet.mjs [--dry-run|--run]');
+assert.ok(['--dry-run', '--run', '--owner-recovery'].includes(mode) && process.argv.length <= 3,
+  'usage: node --experimental-strip-types scripts/smoke-v4-unbound-devnet.mjs [--dry-run|--run|--owner-recovery]');
 const programId = new PublicKey('9gVRGtjJ6kcP7d86Xy9ZdfCNqnKyz79PEANBmbqZogcB');
 const genesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 const idlPath = resolve(root, 'review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json');
@@ -90,10 +92,19 @@ async function finalizedSignature(connection, signature, label) {
   }
   throw new Error(`${label} outcome is uncertain; inspect exact signature ${signature}`);
 }
-async function ownerTransaction(connection, player, transaction, label, record) {
-  const { blockhash } = await connection.getLatestBlockhash('finalized');
-  transaction.feePayer = player.publicKey;
-  transaction.recentBlockhash = blockhash;
+async function ownerTransaction(connection, player, transaction, label, record,
+  preservePreparedMessage = false) {
+  if (preservePreparedMessage) {
+    assert.ok(transaction.feePayer?.equals(player.publicKey) &&
+      transaction.recentBlockhash, 'prepared owner transaction identity changed');
+    const valid = await connection.isBlockhashValid(transaction.recentBlockhash,
+      { commitment: 'processed' });
+    assert.equal(valid.value, true, 'prepared owner blockhash expired');
+  } else {
+    const { blockhash } = await connection.getLatestBlockhash('finalized');
+    transaction.feePayer = player.publicKey;
+    transaction.recentBlockhash = blockhash;
+  }
   transaction.sign(player);
   const signature = bs58.encode(transaction.signature);
   record.actions[label] = { signature, state: 'signed' };
@@ -117,7 +128,8 @@ async function main() {
   if (mode === '--dry-run') {
     note({ mode, program: programId.toBase58(), stake: stake.toString(),
       capBps, actions: ['fund and authorize', 'place one unbound PlayBet',
-        'prepare ticket', 'cashout click', 'observe settlement'] });
+        'prepare ticket or revoke delegate', 'cashout click or owner request',
+        'observe settlement'] });
     return;
   }
   assert.ok(!existsSync(journalPath),
@@ -238,6 +250,7 @@ async function main() {
     let ticketPrepared = false;
     let ticketAttempts = 0;
     let nextTicketAttemptAt = 0;
+    let revoked = false;
     const cashoutDeadline = Date.now() + 100_000;
     while (Date.now() < cashoutDeadline) {
       const observed = await flow.observe('processed');
@@ -247,7 +260,20 @@ async function main() {
             .includes(observed.journal?.kind)) {
         throw new Error(`placement ended without an on-chain PlayBet: ${observed.journal.kind}`);
       }
-      if (['signed', 'finalized_success'].includes(observed.journal?.kind) &&
+      if (mode === '--owner-recovery' && !revoked &&
+          ['signed', 'finalized_success'].includes(observed.journal?.kind) &&
+          observed.position.kind === 'present' &&
+          observed.position.roundState === 'open' &&
+          observed.position.outcome === 'open') {
+        const revoke = await program.methods.revokePlaySession()
+          .accountsStrict({ session: grantPda, owner: player.publicKey })
+          .transaction();
+        await ownerTransaction(connection, player, revoke, 'revoke', record);
+        session.deactivate();
+        revoked = true;
+      }
+      if (mode === '--run' &&
+          ['signed', 'finalized_success'].includes(observed.journal?.kind) &&
           observed.position.kind === 'present' &&
           observed.position.roundState === 'open' &&
           observed.position.outcome === 'open') {
@@ -265,7 +291,8 @@ async function main() {
           }
         }
       }
-      if (ticketPrepared && observed.position.kind === 'present' &&
+      if (mode === '--run' && ticketPrepared &&
+          observed.position.kind === 'present' &&
           observed.position.roundState === 'open' &&
           observed.position.outcome === 'open' &&
           BigInt(current.currentSlot) > observed.position.startSlot &&
@@ -274,6 +301,24 @@ async function main() {
         record.actions.cashout = clicked;
         journal(record);
         note({ action: 'cashout', roundId, result: clicked });
+        break;
+      }
+      if (mode === '--owner-recovery' && revoked &&
+          observed.position.kind === 'present' &&
+          observed.position.roundState === 'open' &&
+          observed.position.outcome === 'open' &&
+          BigInt(current.currentSlot) > observed.position.startSlot) {
+        const candidate = await prepareV4UnboundOwnerCashout({
+          connection, review: activation.review, owner: player.publicKey,
+          roundId: BigInt(roundId),
+        });
+        await ownerTransaction(connection, player, candidate.transaction,
+          'owner_cashout', record, true);
+        record.actions.cashout = { kind: 'owner_finalized',
+          signature: record.actions.owner_cashout.signature };
+        journal(record);
+        note({ action: 'cashout', roundId,
+          result: record.actions.cashout });
         break;
       }
       await delay(700);

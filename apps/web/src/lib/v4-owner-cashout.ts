@@ -5,6 +5,7 @@ import { PublicKey, Transaction, TransactionInstruction,
 import { decodePlaySessionGrant, playSessionPda } from "./play-session.ts";
 import { inspectV4PlayPositionSnapshot, v4PlayPositionAddresses }
   from "./v4-play-position.ts";
+import { readFreshV4ProcessedSnapshot } from "./v4-processed-snapshot.ts";
 
 type OwnerCashoutRpc = Pick<Connection, "getGenesisHash" |
   "getMultipleAccountsInfoAndContext" | "getSlot" |
@@ -84,34 +85,45 @@ export async function prepareV4OwnerCashout(input: {
     programId.toBytes(),
   ], loader)[0];
   const session = playSessionPda(programId, owner);
-  const [genesisHash, snapshot, tip, blockHeight, latest] = await Promise.all([
+  const [genesisHash, deployment] = await Promise.all([
     connection.getGenesisHash(),
-    connection.getMultipleAccountsInfoAndContext([
-      programId, programData, round, address, session,
-    ], { commitment: "processed" }),
-    connection.getSlot("processed"),
+    connection.getMultipleAccountsInfoAndContext([programId, programData],
+      "finalized"),
+  ]);
+  const [finalProgram, dataInfo] = deployment.value;
+  if (genesisHash !== input.expectedGenesisHash ||
+      !Number.isSafeInteger(deployment.context.slot) ||
+      deployment.context.slot < 0 || deployment.value.length !== 2 ||
+      !finalProgram || !finalProgram.executable ||
+      !finalProgram.owner.equals(loader) || finalProgram.data.length !== 36 ||
+      u32(finalProgram.data, 0) !== 2 ||
+      !bytesEqual(finalProgram.data.subarray(4, 36), programData.toBytes()) ||
+      !dataInfo || dataInfo.executable || !dataInfo.owner.equals(loader) ||
+      dataInfo.data.length <= 45 || u32(dataInfo.data, 0) !== 3 ||
+      u64(dataInfo.data, 4) > BigInt(deployment.context.slot) ||
+      await sha256(dataInfo.data) !== input.programDataSha256) {
+    throw new Error("V4 owner cashout ProgramData differs from the reviewed deployment.");
+  }
+  const { snapshot, tip } = await readFreshV4ProcessedSnapshot(connection,
+    [programId, round, address, session], 3);
+  const [blockHeight, latest] = await Promise.all([
     connection.getBlockHeight("processed"),
     connection.getLatestBlockhash("processed"),
   ]);
   const bank = snapshot.context.slot;
-  if (genesisHash !== input.expectedGenesisHash ||
-      !Number.isSafeInteger(bank) || bank < 0 ||
-      !Number.isSafeInteger(tip) || tip < bank || tip - bank > 3 ||
+  if (!Number.isSafeInteger(bank) || bank < deployment.context.slot ||
       !Number.isSafeInteger(blockHeight) || blockHeight < 0 ||
       !Number.isSafeInteger(latest.lastValidBlockHeight) ||
       latest.lastValidBlockHeight <= blockHeight + 20 ||
-      snapshot.value.length !== 5) {
+      snapshot.value.length !== 4) {
     throw new Error("V4 owner cashout RPC network or account bank is stale.");
   }
-  const [programInfo, dataInfo, roundInfo, betInfo, sessionInfo] = snapshot.value;
+  const [programInfo, roundInfo, betInfo, sessionInfo] = snapshot.value;
   if (!programInfo || !programInfo.executable ||
       !programInfo.owner.equals(loader) || programInfo.data.length !== 36 ||
       u32(programInfo.data, 0) !== 2 ||
       !bytesEqual(programInfo.data.subarray(4, 36), programData.toBytes()) ||
-      !dataInfo || dataInfo.executable || !dataInfo.owner.equals(loader) ||
-      dataInfo.data.length <= 45 || u32(dataInfo.data, 0) !== 3 ||
-      u64(dataInfo.data, 4) > BigInt(bank) ||
-      await sha256(dataInfo.data) !== input.programDataSha256) {
+      !bytesEqual(programInfo.data, finalProgram.data)) {
     throw new Error("V4 owner cashout ProgramData differs from the reviewed deployment.");
   }
   const position = await inspectV4PlayPositionSnapshot({ programId, owner,

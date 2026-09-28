@@ -89,12 +89,17 @@ async function fixture() {
     [sessionAddress.toBase58(), account(sessionData)],
   ]);
   let tip = 110;
+  let advanceOnCodeRead = 0;
   const connection = {
     getGenesisHash: async () => session.genesisHash,
-    getMultipleAccountsInfoAndContext: async (keys: PublicKey[]) => ({
-      context: { slot: tip - 1 },
-      value: keys.map((key) => accounts.get(key.toBase58()) ?? null),
-    }),
+    getMultipleAccountsInfoAndContext: async (keys: PublicKey[]) => {
+      if (keys.length === 2 && keys[0]?.equals(programId) && advanceOnCodeRead) {
+        tip = advanceOnCodeRead;
+        advanceOnCodeRead = 0;
+      }
+      return { context: { slot: keys.length === 2 ? 80 : tip - 1 },
+        value: keys.map((key) => accounts.get(key.toBase58()) ?? null) };
+    },
     getSlot: async () => tip,
     getBlockHeight: async () => 200,
     getLatestBlockhash: async () => ({
@@ -112,7 +117,8 @@ async function fixture() {
   const input = { connection, review, session, sponsor, roundId: 7n };
   return { input, session, sponsor, betData, roundData, programData,
     round, bet, accounts,
-    setTip: (value: number) => { tip = value; } };
+    setTip: (value: number) => { tip = value; },
+    advanceOnCodeRead: (value: number) => { advanceOnCodeRead = value; } };
 }
 
 test("unbound cashout candidate is accepted by the engine's exact legacy inspector", async () => {
@@ -271,5 +277,17 @@ test("unbound owner fallback remains available after session revocation", async 
       connection: f.input.connection, review: f.input.review,
       owner: f.session.owner, roundId: f.input.roundId,
     }), /ProgramData changed/);
+  } finally { f.session.dispose(); }
+});
+
+test("unbound owner fallback samples the flight slot after a slow code pin read", async () => {
+  const f = await fixture();
+  try {
+    f.advanceOnCodeRead(125);
+    const result = await prepareV4UnboundOwnerCashout({
+      connection: f.input.connection, review: f.input.review,
+      owner: f.session.owner, roundId: f.input.roundId,
+    });
+    assert.equal(result.observedSlot, 125);
   } finally { f.session.dispose(); }
 });
