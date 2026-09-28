@@ -36,6 +36,8 @@ export interface V4SponsorLedgerLimits {
 }
 
 export interface V4SponsorIntent {
+  /** Omitted only for existing referral callers and migrated rows. */
+  routeKind?: "referral" | "unbound";
   campaign: string;
   round: string;
   owner: string;
@@ -165,7 +167,8 @@ export interface V4SponsorFinalizedCashout {
 }
 
 type IntentRow = {
-  intent_key: string; campaign: string; round: string; owner: string;
+  intent_key: string; route_kind: "referral" | "unbound";
+  campaign: string; round: string; owner: string;
   referrer: string; epoch_index: string; play_bet_address: string;
   owner_volume_address: string; message_sha256: string; last_valid_block_height: string;
   observed_balance: string; observed_slot: string; observed_block_height: string;
@@ -222,6 +225,8 @@ const DAY_MS = 86_400_000;
 const MAX_PENDING_MS = 120_000;
 const MAX_U64 = (1n << 64n) - 1n;
 const ACTION = "place_referral_play_bet_v4";
+const UNBOUND_ACTION = "place_play_bet";
+export const V4_UNBOUND_CAMPAIGN = "unbound-play-v4";
 const CLOSE_ACTION = "close_referral_play_bet_v4";
 const CASHOUT_ACTION = "request_referral_play_cashout_v4";
 const ABSENCE_SCAN_HALT = "V4 sponsor absence proof in progress";
@@ -334,17 +339,35 @@ function canonicalSettings(identity: V4SponsorLedgerIdentity, limits: V4SponsorL
   } });
 }
 
-export function v4SponsorIntentKey(campaign: string, round: string, owner: string): string {
+export function v4SponsorIntentKey(campaign: string, round: string, owner: string,
+  routeKind: "referral" | "unbound" = "referral"): string {
   // JSON encoding is unambiguous even if the identifiers contain delimiters.
-  return JSON.stringify([campaign, round, owner, ACTION]);
+  return JSON.stringify([campaign, round, owner,
+    routeKind === "unbound" ? UNBOUND_ACTION : ACTION]);
 }
 
 function checkedRow(row: IntentRow | undefined): IntentRow | null {
   if (!row) return null;
-  if (!statuses.has(row.status) || !/^[0-9a-f]{64}$/.test(row.message_sha256) ||
+  if (!statuses.has(row.status) ||
+      (row.route_kind !== "referral" && row.route_kind !== "unbound") ||
+      row.intent_key !== v4SponsorIntentKey(row.campaign, row.round,
+        row.owner, row.route_kind) ||
+      !/^[0-9a-f]{64}$/.test(row.message_sha256) ||
       !Number.isSafeInteger(row.created_at) || row.created_at < 0 ||
       row.first_owner !== 0 && row.first_owner !== 1) {
     throw new Error("V4 sponsor journal row is corrupt");
+  }
+  if (row.route_kind === "unbound" &&
+      (row.campaign !== V4_UNBOUND_CAMPAIGN ||
+       row.referrer !== row.owner ||
+       row.owner_volume_address !== row.play_bet_address ||
+       row.epoch_index !== "0" || row.first_owner !== 0 ||
+       row.owner_rent !== "0")) {
+    throw new Error("V4 unbound journal row is corrupt");
+  }
+  if (row.route_kind === "referral" &&
+      row.campaign === V4_UNBOUND_CAMPAIGN) {
+    throw new Error("V4 referral journal row uses unbound budget");
   }
   for (const value of [row.owner_rent, row.bet_rent, row.max_fee,
     row.observed_balance, row.observed_slot, row.observed_block_height,
@@ -625,7 +648,9 @@ export class V4SponsorLedger {
         last_clock_ms INTEGER NOT NULL DEFAULT 0, halt_reason TEXT
       );
       CREATE TABLE IF NOT EXISTS v4_sponsor_intents (
-        intent_key TEXT PRIMARY KEY, campaign TEXT NOT NULL, round TEXT NOT NULL,
+        intent_key TEXT PRIMARY KEY,
+        route_kind TEXT NOT NULL DEFAULT 'referral',
+        campaign TEXT NOT NULL, round TEXT NOT NULL,
         owner TEXT NOT NULL, referrer TEXT NOT NULL, epoch_index TEXT NOT NULL,
         play_bet_address TEXT NOT NULL, owner_volume_address TEXT NOT NULL,
         message_sha256 TEXT NOT NULL UNIQUE, last_valid_block_height TEXT NOT NULL,
@@ -701,6 +726,10 @@ export class V4SponsorLedger {
       .all() as { name: string }[]).map((column) => column.name));
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      if (!intentColumns.has("route_kind")) {
+        this.db.exec(`ALTER TABLE v4_sponsor_intents
+          ADD COLUMN route_kind TEXT NOT NULL DEFAULT 'referral'`);
+      }
       for (const column of additions) {
         if (!intentColumns.has(column)) {
           this.db.exec(`ALTER TABLE v4_sponsor_intents ADD COLUMN ${column} TEXT`);
@@ -989,7 +1018,8 @@ export class V4SponsorLedger {
       if (meta.halt_reason !== null) throw new Error(`V4 sponsor unavailable: ${meta.halt_reason}`);
       if (nowMs < meta.last_clock_ms) throw new Error("V4 sponsor cashout clock moved backwards");
       const placed = this.getRow(input.placementKey);
-      if (!placed || placed.status !== "finalized_success" ||
+      if (!placed || placed.route_kind !== "referral" ||
+          placed.status !== "finalized_success" ||
           !game.keys[0]?.pubkey.equals(new PublicKey(placed.round)) ||
           game.keys[0].isWritable || game.keys[0].isSigner ||
           !game.keys[1]?.pubkey.equals(new PublicKey(placed.play_bet_address)) ||
@@ -1215,7 +1245,12 @@ export class V4SponsorLedger {
    * only for identical message bytes, and is never re-reserved. */
   reserve(input: V4SponsorIntent, nowMs = Date.now()): V4SponsorAdmission {
     if (!Number.isSafeInteger(nowMs) || nowMs < 0) throw new Error("invalid V4 sponsor clock");
-    const key = v4SponsorIntentKey(input.campaign, input.round, input.owner);
+    const routeKind = input.routeKind ?? "referral";
+    if (routeKind !== "referral" && routeKind !== "unbound") {
+      throw new Error("V4 sponsor route kind is invalid");
+    }
+    const key = v4SponsorIntentKey(input.campaign, input.round,
+      input.owner, routeKind);
     if (!Object.hasOwn(this.limits.campaigns, input.campaign)) {
       throw new Error("V4 sponsor campaign has no budget");
     }
@@ -1255,6 +1290,18 @@ export class V4SponsorLedger {
         input.firstOwnerInEpoch !== (ownerRent > 0n)) {
       throw new Error("V4 sponsor first-owner quote is inconsistent");
     }
+    if (routeKind === "unbound" &&
+        (input.campaign !== V4_UNBOUND_CAMPAIGN ||
+         input.referrer !== input.owner ||
+         input.ownerVolumeAddress !== input.playBetAddress ||
+         input.epochIndex !== 0n || input.firstOwnerInEpoch ||
+         ownerRent !== 0n)) {
+      throw new Error("V4 unbound reservation identity or rent is invalid");
+    }
+    if (routeKind === "referral" &&
+        input.campaign === V4_UNBOUND_CAMPAIGN) {
+      throw new Error("V4 referral placement cannot use unbound budget");
+    }
     this.db.exec("BEGIN IMMEDIATE");
     let committed = false;
     try {
@@ -1263,7 +1310,8 @@ export class V4SponsorLedger {
       const existing = this.getRow(key);
       if (existing) {
         if (existing.message_sha256 !== digest) throw new Error("V4 sponsor intent bytes changed; new blockhash denied");
-        if (existing.referrer !== input.referrer ||
+        if (existing.route_kind !== routeKind ||
+            existing.referrer !== input.referrer ||
             existing.epoch_index !== input.epochIndex.toString() ||
             existing.play_bet_address !== input.playBetAddress ||
             existing.owner_volume_address !== input.ownerVolumeAddress ||
@@ -1407,13 +1455,13 @@ export class V4SponsorLedger {
         throw new Error("V4 sponsor wallet reserve would be breached");
       }
       this.db.prepare(`INSERT INTO v4_sponsor_intents (
-        intent_key,campaign,round,owner,referrer,epoch_index,play_bet_address,
+        intent_key,route_kind,campaign,round,owner,referrer,epoch_index,play_bet_address,
         owner_volume_address,message_sha256,last_valid_block_height,
         observed_balance,observed_slot,observed_block_height,
         finalized_floor_slot,finalized_floor_block_height,finalized_floor_blockhash,status,
         first_owner,owner_rent,bet_rent,max_fee,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'reserved_unsigned',?,?,?,?,?)`).run(
-        key, input.campaign, input.round, input.owner, input.referrer,
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'reserved_unsigned',?,?,?,?,?)`).run(
+        key, routeKind, input.campaign, input.round, input.owner, input.referrer,
         input.epochIndex.toString(), input.playBetAddress, input.ownerVolumeAddress,
         digest, input.lastValidBlockHeight.toString(), balance.toString(),
         input.observedSlot.toString(), input.observedBlockHeight.toString(),
@@ -1600,7 +1648,8 @@ export class V4SponsorLedger {
       if (meta.halt_reason !== null) throw new Error(`V4 sponsor unavailable: ${meta.halt_reason}`);
       if (nowMs < meta.last_clock_ms) throw new Error("V4 sponsor close clock moved backwards");
       const placement = this.getRow(input.placementKey);
-      if (!placement || placement.status !== "finalized_success" ||
+      if (!placement || placement.route_kind !== "referral" ||
+          placement.status !== "finalized_success" ||
           !instruction.keys[0].pubkey.equals(new PublicKey(placement.play_bet_address)) ||
           BigInt(placement.actual_bet_rent ?? "0") <= 0n) {
         throw new Error("V4 sponsor close is not bound to an outstanding placed bet");

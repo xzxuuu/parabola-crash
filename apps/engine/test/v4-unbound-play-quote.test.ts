@@ -8,6 +8,10 @@ import { Keypair, PublicKey, SystemProgram, Transaction,
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { assertVerifiedV4UnboundQuote, quoteV4UnboundPlacement }
   from "../src/v4-unbound-play-quote.ts";
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN }
+  from "../src/referral-v4-sponsor-ledger.ts";
+import { reserveVerifiedV4UnboundPlacement }
+  from "../src/v4-unbound-play-admission.ts";
 
 type Account = AccountInfo<Buffer> | null;
 const program = new PublicKey(DEVNET_PROGRAM_ID);
@@ -164,6 +168,44 @@ test("unbound quote matches V4 code, accounts, fees, rent, and floor on two prov
   assert.equal(result.inspected.playBet, betAddress.toBase58());
   assert.throws(() => assertVerifiedV4UnboundQuote({ ...result }),
     /did not come/);
+});
+
+test("only a certified exact unbound quote enters the shared sponsor journal", async () => {
+  const f = fixture();
+  const quote = await quoteV4UnboundPlacement(f.raw, f.pins,
+    f.expected, f.review, [rpc(f), rpc(f)]);
+  const ledger = new V4SponsorLedger(":memory:", {
+    genesisHash: DEVNET_GENESIS_HASH, programId: program.toBase58(),
+    programDataSha256: f.pins.programDataSha256,
+    sponsor: sponsor.publicKey.toBase58(),
+  }, {
+    rollingDayPermanentLamports: 100_000n,
+    outstandingPlayBetRentLamports: 3_000_000n,
+    minimumWalletReserveLamports: 1_000_000n,
+    uniqueOwnersPerEpoch: 10, uniqueOwnersPerReferrerEpoch: 10,
+    ownerActionsPerWindow: 3, referrerActionsPerWindow: 3,
+    globalActionsPerWindow: 10, actionWindowMs: 60_000,
+    campaigns: { [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 100_000n } },
+  });
+  try {
+    assert.throws(() => reserveVerifiedV4UnboundPlacement(ledger,
+      { ...quote }), /did not come/);
+    const admission = reserveVerifiedV4UnboundPlacement(ledger, quote, 1_000_000);
+    assert.equal(admission.status, "reserved_unsigned");
+    const row = ledger.db.prepare(`SELECT route_kind, campaign, referrer,
+      owner_volume_address FROM v4_sponsor_intents WHERE intent_key = ?`)
+      .get(admission.key) as Record<string, string>;
+    assert.deepEqual({ ...row }, { route_kind: "unbound",
+      campaign: V4_UNBOUND_CAMPAIGN, referrer: owner.toBase58(),
+      owner_volume_address: betAddress.toBase58() });
+    assert.equal(ledger.snapshot(1_000_000).outstandingPlayBetRentLamports,
+      2_500_000n);
+    assert.equal(reserveVerifiedV4UnboundPlacement(ledger, quote, 1_000_001).key,
+      admission.key);
+    quote.inspected.message[0] ^= 1;
+    assert.throws(() => reserveVerifiedV4UnboundPlacement(ledger, quote, 1_000_002),
+      /did not come/);
+  } finally { ledger.close(); }
 });
 
 test("unbound quote rejects an existing bet or referral binding", async () => {

@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { createHash } from "node:crypto";
-import { V4SponsorLedger, type V4SponsorIntent,
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN, type V4SponsorIntent,
   type V4SponsorLedgerIdentity, type V4SponsorLedgerLimits }
   from "../src/referral-v4-sponsor-ledger.ts";
 
@@ -53,6 +53,22 @@ function intent(overrides: Partial<V4SponsorIntent> = {}): {
     observedBlockHeight: 400n,
     ...overrides,
   } };
+}
+
+function unbound(overrides: Partial<V4SponsorIntent> = {}) {
+  const owner = randomAddress();
+  const playBetAddress = randomAddress();
+  return intent({ routeKind: "unbound", campaign: V4_UNBOUND_CAMPAIGN,
+    owner, referrer: owner, epochIndex: 0n,
+    playBetAddress, ownerVolumeAddress: playBetAddress,
+    firstOwnerInEpoch: false, ownerRentLamports: 0n,
+    ...overrides });
+}
+
+function mixedLimits(overrides: Partial<V4SponsorLedgerLimits> = {}) {
+  return limits({ campaigns: { A: { permanentLamports: 600n },
+    [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 15n } },
+  ...overrides });
 }
 
 function signed(ledger: V4SponsorLedger, f: ReturnType<typeof intent>) {
@@ -148,6 +164,91 @@ test("global float, wallet reserve, campaign cap, day cap, and rolling boundary 
   daily.reserve(intent({ campaign: "B" }).input, 2_000_000 + 86_400_000);
   assert.equal(daily.snapshot(2_000_000 + 86_400_000).dailyPermanentLamports, 110n);
   daily.close();
+});
+
+test("referral and unbound share float, day, wallet, and action limits", () => {
+  const shared = new V4SponsorLedger(":memory:", identity, mixedLimits({
+    outstandingPlayBetRentLamports: 300n,
+  }));
+  shared.reserve(intent().input, 2_000_000);
+  assert.throws(() => shared.reserve(unbound().input, 2_000_001),
+    /outstanding rent cap/);
+  shared.close();
+
+  const day = new V4SponsorLedger(":memory:", identity, mixedLimits({
+    rollingDayPermanentLamports: 115n,
+  }));
+  day.reserve(intent().input, 2_000_000);
+  assert.throws(() => day.reserve(unbound().input, 2_000_001),
+    /permanent spend/);
+  day.close();
+
+  const wallet = new V4SponsorLedger(":memory:", identity, mixedLimits());
+  wallet.reserve(intent({ observedSponsorBalanceLamports: 500n }).input, 2_000_000);
+  assert.throws(() => wallet.reserve(unbound({
+    observedSponsorBalanceLamports: 500n }).input, 2_000_001),
+  /wallet reserve/);
+  wallet.close();
+
+  const actions = new V4SponsorLedger(":memory:", identity, mixedLimits({
+    globalActionsPerWindow: 1,
+  }));
+  actions.reserve(unbound().input, 2_000_000);
+  assert.throws(() => actions.reserve(intent().input, 2_000_001),
+    /action rate cap/);
+  actions.close();
+});
+
+test("unbound budget, sentinel identity, and restart are fail closed", () => {
+  const noBudget = new V4SponsorLedger(":memory:", identity, limits());
+  assert.throws(() => noBudget.reserve(unbound().input), /no budget/);
+  noBudget.close();
+  const ledger = new V4SponsorLedger(":memory:", identity, mixedLimits());
+  assert.throws(() => ledger.reserve(intent({
+    campaign: V4_UNBOUND_CAMPAIGN }).input), /cannot use unbound budget/);
+  const f = unbound();
+  for (const change of [
+    { referrer: randomAddress() }, { ownerVolumeAddress: randomAddress() },
+    { epochIndex: 1n }, { ownerRentLamports: 1n,
+      firstOwnerInEpoch: true },
+  ]) {
+    assert.throws(() => ledger.reserve({ ...f.input, ...change }, 1_000_000),
+      /unbound reservation identity or rent/);
+  }
+  const admission = ledger.reserve(f.input, 1_000_000);
+  assert.equal(ledger.snapshot(1_000_000).campaignPermanentLamports[
+    V4_UNBOUND_CAMPAIGN], 10n);
+  assert.throws(() => ledger.reserve(unbound().input, 1_000_001),
+    /permanent spend/);
+  assert.throws(() => ledger.reserve({ ...f.input,
+    message: transaction().serializeMessage() }, 1_000_001),
+    /intent bytes changed/);
+  assert.equal(admission.status, "reserved_unsigned");
+  ledger.close();
+
+  const dir = mkdtempSync(join(tmpdir(), "v4-unbound-restart-"));
+  const path = join(dir, "journal.sqlite");
+  try {
+    let persisted = new V4SponsorLedger(path, identity, mixedLimits());
+    persisted.reserve(unbound().input, 1_000_000);
+    persisted.close();
+    persisted = new V4SponsorLedger(path, identity, mixedLimits());
+    assert.match(persisted.haltReason() ?? "", /restart/);
+    assert.throws(() => persisted.reserve(intent().input, 1_000_001),
+      /unavailable/);
+    persisted.close();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("referral-only rent close cannot charge an unbound placement", () => {
+  const ledger = new V4SponsorLedger(":memory:", identity, mixedLimits());
+  try {
+    const f = unbound();
+    const placed = signed(ledger, f);
+    success(ledger, placed.key, placed.signatureHex, 0n);
+    assert.throws(() => signedClose(ledger, placed.key,
+      f.input.playBetAddress), /not bound to an outstanding placed bet/);
+  } finally { ledger.close(); }
 });
 
 test("unique owners and action windows constrain Sybil cohorts", () => {
@@ -510,15 +611,15 @@ test("legacy journal migration preserves NULL floor and cannot attach a later ch
     const old = new DatabaseSync(path);
     for (const column of ["finalized_floor_slot", "finalized_floor_block_height",
       "finalized_floor_blockhash", "absence_digest", "absence_terminal_slot",
-      "absence_terminal_block_height"]) {
+      "absence_terminal_block_height", "route_kind"]) {
       old.exec(`ALTER TABLE v4_sponsor_intents DROP COLUMN ${column}`);
     }
     old.close();
     ledger = new V4SponsorLedger(path, identity, limits());
-    const migrated = ledger.db.prepare(`SELECT finalized_floor_slot,
+    const migrated = ledger.db.prepare(`SELECT route_kind, finalized_floor_slot,
       finalized_floor_block_height, finalized_floor_blockhash
       FROM v4_sponsor_intents WHERE intent_key = ?`).get(placed.key) as Record<string, string | null>;
-    assert.deepEqual({ ...migrated }, { finalized_floor_slot: null,
+    assert.deepEqual({ ...migrated }, { route_kind: "referral", finalized_floor_slot: null,
       finalized_floor_block_height: null, finalized_floor_blockhash: null });
     assert.throws(() => ledger.reserve({ ...f.input, finalizedFloorSlot: 390n,
       finalizedFloorBlockHeight: 390n, finalizedFloorBlockhash: randomAddress() }, 1_000_001),

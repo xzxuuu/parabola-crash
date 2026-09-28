@@ -245,23 +245,32 @@ A source-only unbound placement inspector now accepts exactly the staged V4
 `place_play_bet` ABI. It checks canonical delegate-signed bytes, ordered PDA
 metas, wager arguments, and a bounded sponsor fee policy, and rejects referral
 instructions or extra actions. Four focused tests and the full engine suite
-passed. It has no signer, RPC, journal, HTTP route, or browser activation.
-The remaining unbound route must independently quote the same chain state
-through two providers, reserve in the same sponsor wallet journal, reconcile
-placements and cashouts, recover PlayBet rent, and route the browser only when
-that gateway is available. A binding-aware routing policy must also decide
-when a bound wallet may choose ordinary non-rewarding play, such as when the
-campaign is closed. None of these steps is established by this inspector.
+passed. It has no signer, HTTP route, or browser activation.
+The remaining unbound route must reconcile placements and cashouts, recover
+PlayBet rent, and route the browser only when that gateway is available. A
+binding-aware routing policy must also decide when a bound wallet may choose
+ordinary non-rewarding play, such as when the campaign is closed.
 A source-only dual-provider quote now checks the unbound transaction against
 matched finalized V4 ProgramData and processed account snapshots, Play Balance
 and session limits, the round curve and vault risk capacity, an absent PlayBet
 and binding, exact-message network fee, PlayBet rent, a current blockhash,
 slot and height headroom, and a checked finalized block floor. It copies
 caller inputs before RPC awaits, returns only a process-local certified quote,
-and redacts private provider errors. Five focused tests and the full
-385-test engine suite pass. This quote still cannot reserve sponsor funds;
-the shared journal, exact-byte sender, cashout and close recovery, and browser
-route remain to be integrated before a player can use the unbound V4 path.
+and redacts private provider errors. A source-only admission boundary accepts
+only that in-process certified quote and reserves the exact message in the
+shared sponsor journal. The unbound route has its own permanent-spend budget;
+referral and unbound placements share global daily spend, PlayBet rent float,
+wallet reserve, and action limits. An additive `route_kind` migration keeps
+existing rows as referral rows. Unbound rows use explicit non-referral
+sentinels and cannot enter the referral cashout or rent-close paths. Restart
+with a pending unbound intent halts new admission. Adding the unbound budget
+changes the journal's settings identity, so an existing configured V4 journal
+requires a reviewed transition before the new limits can be opened.
+This is still an unsigned reservation boundary: unbound receipt and absence
+recovery, exact-byte sender, cashout and close paths, and browser routing are
+not integrated. No unbound signer or V4 live route is enabled.
+The focused admission and migration checks, engine typecheck, all 389 engine
+tests, and the 125-file review-pin check pass for this source snapshot.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet

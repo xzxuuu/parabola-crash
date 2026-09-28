@@ -30,11 +30,12 @@ header match.
 | --- | --- |
 | `apps/engine/src/referral-v4-sponsor-close-absence.ts` | `98632a684953cfcd0af49ea881a0189b63de6dad24c2cfcc33916df5552842e2` |
 | `apps/engine/src/referral-v4-sponsor-absence.ts` | `868987f46e654cdaf1dd653c6f75fc1e719e081c6dcc9f7904452adbc064007b` |
-| `apps/engine/src/referral-v4-sponsor-ledger.ts` | `0622338548121457dd36ad07a07a93f5d0b16f417f49d4ef671af5515d0b2fb5` |
+| `apps/engine/src/referral-v4-sponsor-ledger.ts` | `330127424396458956dcd9a8d77d34bdb22cd8e50b6ba6452926931efc382e19` |
 | `apps/engine/src/v4-unbound-play-placement.ts` | `df3b2798a6dfdbe27fbe2afaa87889a941e968ddf81fc2d6b9f199fc94a57d86` |
 | `apps/engine/test/v4-unbound-play-placement.test.ts` | `61f1502d323cf5ffd5d4d875cd8ba39a35cd23f3f92f89e5839849dc8c4c4f2d` |
 | `apps/engine/src/v4-unbound-play-quote.ts` | `b4abd55bd2e8ce5d0a779b938520a1e71d80c803ce18e9f520517c5ef4e2e779` |
-| `apps/engine/test/v4-unbound-play-quote.test.ts` | `efc0f05c05326f6eda0a42eac04c957c63cae835ab950feb8f7362cb6c00aff9` |
+| `apps/engine/src/v4-unbound-play-admission.ts` | `d9e9648859b193281494ca1080a56c5c7f56a5eebe383ac65ad6ec46a009be8a` |
+| `apps/engine/test/v4-unbound-play-quote.test.ts` | `89518ced063058ded5b918c198921c161174197cf1c45082ef168ec434d24720` |
 | `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `1d27ecaecef193fafe3b1f0e59f808024129540191ecf17641d1cc6d59c55e32` |
 | `apps/engine/test/referral-v4-sponsor-worker-lock.test.ts` | `ea5964bb24a5ce62dfec7cabb78e3a658480311380614e8e7ea7a8649ae0a1bf` |
 | `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `08661506f9e825fa3b298b73522d05fa576614bba0d6dfff1e514bde4796cb77` |
@@ -73,7 +74,7 @@ header match.
 | `apps/engine/test/referral-v4-sponsor-cashout-absence.test.ts` | `f8023351fa82790b6e4235a27b247b9a5c9156df0d279f213e45fcc2a8ad7d20` |
 | `apps/engine/test/referral-v4-sponsor-absence.test.ts` | `b24678e3e016ebe556768d9f001802775adefa6c7b94963f905ad716ce8a1b20` |
 | `apps/engine/test/referral-v4-sponsor-close-absence.test.ts` | `d1bf1f7458ebafe308129c3b61a3ff7ad92a0bf92cb53fa37961f3fc47ac5208` |
-| `apps/engine/test/referral-v4-sponsor-ledger.test.ts` | `1fa801fa3fe2f9fc81e81ba6e4867f29e8500f41de2bf92c91fd1fccf6e75bc1` |
+| `apps/engine/test/referral-v4-sponsor-ledger.test.ts` | `d807d8d60b66873e92577e9b93e18bf18cd944437b98a23fd0e46f5737c7773f` |
 | `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `fa4512f7d6b21a0ecd780c9985a0742ec19c55417a995bea0be1638c2052a5e7` |
 | `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
