@@ -296,6 +296,11 @@ export async function proveV4SponsorPlacementAbsent(ledger: V4SponsorLedger,
   audit: V4SponsorAbsenceRpc,
   worker?: V4SponsorWorkerLock): Promise<VerifiedV4SponsorAbsence> {
   const operation = requireV4SponsorExclusive(ledger, worker);
+  const route = ledger.db.prepare(`SELECT route_kind FROM v4_sponsor_intents
+    WHERE intent_key = ?`).get(intentKey) as { route_kind: string } | undefined;
+  if (!route || route.route_kind !== "referral") {
+    fail("referral absence path cannot release an unbound placement");
+  }
   // Prevent a still-live process from signing or admitting while reads run.
   ledger.halt("V4 sponsor absence proof in progress; pending intent remains held");
   try {

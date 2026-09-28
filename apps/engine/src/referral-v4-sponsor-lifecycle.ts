@@ -264,6 +264,11 @@ export async function reconcileV4SponsorPlacementV1(ledger: V4SponsorLedger,
 export async function reviewExactV4SponsorRetryV1(ledger: V4SponsorLedger,
   key: string, rpcs: V4SponsorLifecycleRpcs,
   nowMs?: number): Promise<V4SponsorRetryReviewV1> {
+  const route = ledger.db.prepare(`SELECT route_kind FROM v4_sponsor_intents
+    WHERE intent_key = ?`).get(key) as { route_kind: string } | undefined;
+  if (!route || route.route_kind !== "referral") {
+    fail("referral retry cannot broadcast an unbound placement");
+  }
   const result = await reconcileV4SponsorPlacementV1(ledger, key, rpcs);
   if (result.kind !== "pending") return Object.freeze({ version: 1 as const,
     kind: result.kind, result });

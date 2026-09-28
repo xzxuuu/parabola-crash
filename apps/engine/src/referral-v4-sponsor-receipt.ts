@@ -4,7 +4,8 @@ import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, Transaction
   from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH } from "./cluster.ts";
 import { assertIndependentReferralRpc } from "./referral-campaign-chain.ts";
-import { V4SponsorLedger, type V4SponsorFinalizedPlacement }
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN,
+  type V4SponsorFinalizedPlacement }
   from "./referral-v4-sponsor-ledger.ts";
 
 /** A source-only reconciliation gate. It has no private key, signer, send, or
@@ -21,7 +22,8 @@ export type V4SponsorReceiptResult =
 export class V4SponsorReceiptError extends Error {}
 
 type PendingRow = {
-  intent_key: string; status: string; campaign: string; round: string;
+  intent_key: string; route_kind: "referral" | "unbound";
+  status: string; campaign: string; round: string;
   owner: string; referrer: string; epoch_index: string;
   play_bet_address: string; owner_volume_address: string;
   message_sha256: string; signature_hex: string | null;
@@ -33,7 +35,11 @@ type PendingRow = {
 const UPGRADEABLE_LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const DISC = createHash("sha256").update("global:place_referral_play_bet_v4")
   .digest().subarray(0, 8);
+const UNBOUND_DISC = createHash("sha256").update("global:place_play_bet")
+  .digest().subarray(0, 8);
 const PLAY_BET_DISC = createHash("sha256").update("account:PlayBetV4")
+  .digest().subarray(0, 8);
+const UNBOUND_PLAY_BET_DISC = createHash("sha256").update("account:PlayBet")
   .digest().subarray(0, 8);
 const OWNER_VOLUME_DISC = createHash("sha256").update("account:OwnerEpochVolumeV4")
   .digest().subarray(0, 8);
@@ -42,6 +48,10 @@ const ACCOUNT_ABI = [
   [false, false], [true, false], [true, false], [false, false],
   [false, false], [true, false], [true, false], [false, true],
   [true, true], [false, false],
+] as const;
+const UNBOUND_ACCOUNT_ABI = [
+  [true, false], [true, false], [true, false], [true, false],
+  [true, false], [false, true], [true, true], [false, false],
 ] as const;
 const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const U64_MAX = (1n << 64n) - 1n;
@@ -92,6 +102,9 @@ function decodeBase58(value: string): Buffer {
 }
 
 function checkedTransaction(row: PendingRow, ledger: V4SponsorLedger): Transaction {
+  if (row.route_kind !== "referral" && row.route_kind !== "unbound") {
+    fail("journal placement route is invalid");
+  }
   if (row.status !== "signed" || !row.signed_transaction ||
       !row.signature_hex || !/^[0-9a-f]{128}$/.test(row.signature_hex)) {
     fail("journal has no persisted signed placement");
@@ -111,11 +124,13 @@ function checkedTransaction(row: PendingRow, ledger: V4SponsorLedger): Transacti
   }
   const game = tx.instructions.at(-1)!;
   const program = pubkey(ledger.identity.programId, "program");
+  const abi = row.route_kind === "unbound" ? UNBOUND_ACCOUNT_ABI : ACCOUNT_ABI;
+  const disc = row.route_kind === "unbound" ? UNBOUND_DISC : DISC;
   if (!game.programId.equals(program) || game.data.length !== 20 ||
-      !game.data.subarray(0, 8).equals(DISC) ||
-      game.keys.length !== ACCOUNT_ABI.length ||
-      game.keys.some((key, index) => key.isWritable !== ACCOUNT_ABI[index]![0] ||
-        key.isSigner !== ACCOUNT_ABI[index]![1])) {
+      !game.data.subarray(0, 8).equals(disc) ||
+      game.keys.length !== abi.length ||
+      game.keys.some((key, index) => key.isWritable !== abi[index]![0] ||
+        key.isSigner !== abi[index]![1])) {
     fail("persisted transaction is not the reviewed V4 placement ABI");
   }
   let seenLimit = false, seenPrice = false;
@@ -133,11 +148,29 @@ function checkedTransaction(row: PendingRow, ledger: V4SponsorLedger): Transacti
   }
   const sponsor = pubkey(ledger.identity.sponsor, "sponsor");
   const owner = pubkey(row.owner, "owner");
-  const referrer = pubkey(row.referrer, "referrer");
   const round = pubkey(row.round, "round");
+  const vault = pda(program, "vault")[0];
+  if (row.route_kind === "unbound") {
+    const stake = game.data.readBigUInt64LE(8);
+    const target = game.data.readUInt32LE(16);
+    const [playBet] = pda(program, "play_bet", round.toBuffer(), owner.toBuffer());
+    const expectedKeys = [vault, round, pda(program, "play", owner.toBuffer())[0],
+      pda(program, "play_session", owner.toBuffer())[0], playBet,
+      tx.signatures[1]!.publicKey, sponsor, SystemProgram.programId];
+    if (stake < 10_000_000n || stake > 10_000_000_000n ||
+        target < 10_103 || target > 1_000_000 ||
+        row.campaign !== V4_UNBOUND_CAMPAIGN || row.referrer !== row.owner ||
+        row.epoch_index !== "0" || row.first_owner !== 0 || row.owner_rent !== "0" ||
+        row.owner_volume_address !== row.play_bet_address ||
+        playBet.toBase58() !== row.play_bet_address ||
+        game.keys.some((key, index) => !key.pubkey.equals(expectedKeys[index]!))) {
+      fail("unbound placement accounts or journal sentinel differ from ABI");
+    }
+    return tx;
+  }
+  const referrer = pubkey(row.referrer, "referrer");
   const escrow = pubkey(row.campaign, "campaign escrow");
   const epochIndex = toU64Bytes(u64(row.epoch_index, "epoch index"));
-  const vault = pda(program, "vault")[0];
   const [ownerVolume] = pda(program, "referral_owner_epoch_v4",
     escrow.toBuffer(), epochIndex, owner.toBuffer());
   const [playBet] = pda(program, "play_bet_v4", round.toBuffer(), owner.toBuffer());
@@ -162,7 +195,8 @@ function checkedReceipt(value: VersionedTransactionResponse | null, tx: Transact
   if (!value || !Number.isSafeInteger(value.slot) || value.slot < 1 ||
       BigInt(value.slot) < u64(row.observed_slot, "admission slot") ||
       value.version !== undefined && value.version !== "legacy" ||
-      !value.meta || value.transaction.signatures.length !== tx.signatures.length ||
+      !value.meta || value.meta.err === undefined ||
+      value.transaction.signatures.length !== tx.signatures.length ||
       value.transaction.signatures[0] !== signature ||
       !Buffer.from(value.transaction.message.serialize()).equals(tx.serializeMessage())) {
     fail("finalized transaction is absent or differs from saved message");
@@ -187,12 +221,15 @@ function checkedReceipt(value: VersionedTransactionResponse | null, tx: Transact
   };
   if (keys[0]?.toBase58() !== tx.feePayer?.toBase58()) fail("finalized fee payer differs");
   const sponsorIndex = 0;
-  const ownerIndex = indexOf(row.owner_volume_address);
   const betIndex = indexOf(row.play_bet_address);
   const sponsorPreLamports = numberLamports(meta.preBalances[sponsorIndex], "sponsor pre balance");
   const sponsorPostLamports = numberLamports(meta.postBalances[sponsorIndex], "sponsor post balance");
-  const ownerPre = numberLamports(meta.preBalances[ownerIndex], "owner pre balance");
-  const ownerPost = numberLamports(meta.postBalances[ownerIndex], "owner post balance");
+  const unbound = row.route_kind === "unbound";
+  const ownerIndex = unbound ? -1 : indexOf(row.owner_volume_address);
+  const ownerPre = unbound ? 0n :
+    numberLamports(meta.preBalances[ownerIndex], "owner pre balance");
+  const ownerPost = unbound ? 0n :
+    numberLamports(meta.postBalances[ownerIndex], "owner post balance");
   const betPre = numberLamports(meta.preBalances[betIndex], "PlayBet pre balance");
   const betPost = numberLamports(meta.postBalances[betIndex], "PlayBet post balance");
   const feeLamports = numberLamports(meta.fee, "network fee");
@@ -205,10 +242,12 @@ function checkedReceipt(value: VersionedTransactionResponse | null, tx: Transact
         feeLamports + ownerRentLamports + playBetRentLamports ||
       betPre !== 0n ||
       (succeeded && (betPost !== u64(row.bet_rent, "reserved PlayBet rent") ||
-        (row.first_owner === 1
-          ? ownerPre !== 0n || ownerPost !== u64(row.owner_rent, "reserved owner rent")
-          : row.first_owner !== 0 || ownerPre !== ownerPost ||
-            u64(row.owner_rent, "reserved owner rent") !== 0n))) ||
+        (unbound
+          ? row.first_owner !== 0 || u64(row.owner_rent, "owner rent") !== 0n
+          : row.first_owner === 1
+            ? ownerPre !== 0n || ownerPost !== u64(row.owner_rent, "reserved owner rent")
+            : row.first_owner !== 0 || ownerPre !== ownerPost ||
+              u64(row.owner_rent, "reserved owner rent") !== 0n))) ||
       (!succeeded && (ownerPre !== ownerPost || betPre !== betPost))) {
     fail("finalized fee, rent, or sponsor balance delta differs from reservation");
   }
@@ -216,6 +255,38 @@ function checkedReceipt(value: VersionedTransactionResponse | null, tx: Transact
     sponsorPreLamports, sponsorPostLamports, feeLamports,
     ownerRentLamports, playBetRentLamports, succeeded,
     ownerPre, ownerPost, betPre, betPost };
+}
+
+function checkedUnboundBet(response: RpcResponseAndContext<AccountInfo<Buffer> | null>,
+  receiptSlot: number, program: PublicKey, tx: Transaction,
+  row: PendingRow): void {
+  const info = response.value;
+  if (!Number.isSafeInteger(response.context.slot) ||
+      response.context.slot < receiptSlot || !info || info.executable ||
+      !info.owner.equals(program) || !Number.isSafeInteger(info.lamports) ||
+      BigInt(info.lamports) < u64(row.bet_rent, "reserved PlayBet rent")) {
+    fail("unbound PlayBet is absent, stale, or underfunded");
+  }
+  const data = Buffer.from(info!.data);
+  const game = tx.instructions.at(-1)!;
+  const [address, bump] = pda(program, "play_bet",
+    pubkey(row.round, "round").toBuffer(), pubkey(row.owner, "owner").toBuffer());
+  if (address.toBase58() !== row.play_bet_address ||
+      data.length !== 186 ||
+      !data.subarray(0, 8).equals(UNBOUND_PLAY_BET_DISC) ||
+      data.at(-1) !== bump ||
+      !data.subarray(8, 40).equals(pubkey(row.round, "round").toBuffer()) ||
+      !data.subarray(40, 72).equals(pubkey(row.owner, "owner").toBuffer()) ||
+      !data.subarray(72, 104).equals(game.keys[5]!.pubkey.toBuffer()) ||
+      !data.subarray(104, 136).equals(tx.feePayer!.toBuffer())) {
+    fail("unbound PlayBet immutable identity differs from journal");
+  }
+  if (data.readBigUInt64LE(136) !== game.data.readBigUInt64LE(8) ||
+      data.readUInt32LE(144) !== game.data.readUInt32LE(16) ||
+      data.readBigUInt64LE(148) !==
+        game.data.readBigUInt64LE(8) * BigInt(game.data.readUInt32LE(16)) / 10_000n) {
+    fail("unbound PlayBet sponsor, stake, or target differs from saved wager");
+  }
 }
 
 function checkedAccount(response: RpcResponseAndContext<AccountInfo<Buffer> | null>,
@@ -297,6 +368,12 @@ async function verifyCurrentProgramAndAccounts(primary: V4SponsorReceiptRpc,
   }
   if (!succeeded) return;
   for (const rpc of rpcList) {
+    if (row.route_kind === "unbound") {
+      const bet = await rpc.getAccountInfoAndContext(
+        pubkey(row.play_bet_address, "PlayBet"), "finalized");
+      checkedUnboundBet(bet, receiptSlot, program, tx, row);
+      continue;
+    }
     const [bet, owner] = await Promise.all([
       rpc.getAccountInfoAndContext(pubkey(row.play_bet_address, "PlayBet"), "finalized"),
       rpc.getAccountInfoAndContext(pubkey(row.owner_volume_address, "owner volume"), "finalized"),

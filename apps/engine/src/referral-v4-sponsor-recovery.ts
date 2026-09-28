@@ -15,7 +15,7 @@ const ABSENCE_HALT: Record<Kind, string> = {
   close: "V4 sponsor close absence proof in progress; pending close held",
 };
 type Pending = { kind: Kind; key: string; status: "signed" | "reserved_unsigned";
-  last_valid_block_height: string };
+  last_valid_block_height: string; route_kind?: string };
 export type V4SponsorRecoveryResult = Readonly<
   | { kind: "ready" }
   | { kind: "needs_absence"; family: Kind; key: string }
@@ -50,8 +50,9 @@ export class V4SponsorRecovery {
       ["close", "v4_sponsor_close_intents", "close_key"],
     ] as const;
     for (const [kind, table, key] of families) {
+      const route = kind === "placement" ? ",route_kind" : "";
       const row = this.ledger.db.prepare(`SELECT ${key} AS key,status,
-        last_valid_block_height FROM ${table}
+        last_valid_block_height${route} FROM ${table}
         WHERE status IN ('reserved_unsigned','signed')
         ORDER BY created_at LIMIT 1`).get() as
         { key: string; status: Pending["status"];
@@ -72,6 +73,9 @@ export class V4SponsorRecovery {
       if (!row) {
         await this.clearAfterReview();
         return { kind: "ready" };
+      }
+      if (row.kind === "placement" && row.route_kind !== "referral") {
+        throw new Error("V4 unbound placement recovery has no reviewed sender or absence path");
       }
       if (mode === "receipt" && row.status === "reserved_unsigned") {
         return { kind: "needs_absence", family: row.kind, key: row.key };

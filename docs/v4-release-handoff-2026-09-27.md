@@ -266,11 +266,20 @@ sentinels and cannot enter the referral cashout or rent-close paths. Restart
 with a pending unbound intent halts new admission. Adding the unbound budget
 changes the journal's settings identity, so an existing configured V4 journal
 requires a reviewed transition before the new limits can be opened.
-This is still an unsigned reservation boundary: unbound receipt and absence
-recovery, exact-byte sender, cashout and close paths, and browser routing are
-not integrated. No unbound signer or V4 live route is enabled.
-The focused admission and migration checks, engine typecheck, all 389 engine
-tests, and the 125-file review-pin check pass for this source snapshot.
+The shared two-provider receipt checker now recognizes the unbound route's
+`place_play_bet` instruction and 186-byte `PlayBet` account. It compares exact
+saved signed bytes, finalized signatures and statuses, the sponsor fee and
+PlayBet rent balance changes, current account identity and rent payer, and the
+reviewed ProgramData on both providers. A finalized failure charges only its
+fee; absent, pruned, conflicting, or unsigned evidence retains the full
+reservation and halts where required. This receipt path remains source-only.
+Unbound archival absence recovery, exact-byte signer and sender, cashout and
+rent-close paths, and browser routing are still unintegrated. No unbound
+signer or V4 live route is enabled.
+The existing referral retry, absence, and restart worker explicitly refuse an
+unbound row, leaving its liability held until its own reviewed paths exist.
+All 395 engine tests, engine typecheck, and the 127-file review-pin check pass
+for this source snapshot.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet
