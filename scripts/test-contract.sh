@@ -232,6 +232,8 @@ run_contract_test() {
   ANCHOR_PROVIDER_URL="$rpc_url" \
   ANCHOR_WALLET="$PWD/target/test-wallet.json" \
   CONTRACT_TEST_IDL_PATH="$test_idl" \
+  CONTRACT_TEST_BINARY_PATH="$program_elf" \
+  CONTRACT_TEST_PROGRAM_ID="$expected_program_id" \
   CONTRACT_TEST_USE_GENESIS_MINT="$contract_test_use_genesis_mint" \
   CONTRACT_TEST_WARP_STATE_FILE="$warp_state_file" \
   CONTRACT_TEST_WARP_PHASE="$1" \
@@ -260,6 +262,8 @@ if [[ "$litesvm_rent_test" == "1" ]]; then
   # Load the exact settled account bytes and SBF binary from this localnet run,
   # then advance the in-process Clock without restarting Agave on macOS.
   CONTRACT_TEST_WARP_STATE_FILE="$warp_state_file" \
+    CONTRACT_TEST_BINARY_PATH="$program_elf" \
+    CONTRACT_TEST_PROGRAM_ID="$expected_program_id" \
     node --test tests/contract-v4-rent-litesvm.test.mjs
 fi
 

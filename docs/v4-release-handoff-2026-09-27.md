@@ -438,6 +438,23 @@ latency drill yet.
   a validator. These runs exercise exact candidate bytes at its declared
   address on localnet. They do not prove a Devnet upgrade, independent RPC
   behavior, or live browser-to-sponsor latency.
+- The reviewed-bundle rent drill also passed on 28 September:
+
+  ```sh
+  CONTRACT_TEST_REVIEW_BUNDLE=1 CONTRACT_TEST_SKIP_BUILD=1 \
+    CONTRACT_TEST_LITESVM_RENT=1 CONTRACT_TEST_TICKS_PER_SLOT=8 \
+    CONTRACT_TEST_FILE=tests/contract-referral-play-v4.localnet.test.mjs \
+    bash scripts/test-contract.sh
+  ```
+
+  It placed and settled a PlayBetV4 under the candidate's Devnet program ID
+  on localnet, then loaded that exact candidate ELF and settled account bytes
+  into LiteSVM. The early close and wrong recipient failed, and the close at
+  the 216,000-slot retention boundary returned the exact account rent to its
+  saved sponsor. Preparation and the retention check each passed 1/1. The
+  original localnet fixture ELF passed the same two phases after this harness
+  change. This establishes candidate-key instruction behavior in a local
+  validator and LiteSVM, not a Devnet deployment or sponsor close-worker run.
 - A fresh Anchor 0.32.1 localnet build produced the 1,300,104-byte fixture ELF
   with SHA-256 `04d795fe6ccc13ea40fc87e858fedeff9c5d9e8d86249efbda677d7ff43c6bd8`.
   The contract harness now waits until the upgradeable Program and ProgramData

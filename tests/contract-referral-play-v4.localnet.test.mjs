@@ -152,7 +152,8 @@ if (process.env.CONTRACT_TEST_WARP_PHASE === 'prepare-rent') {
           rentPayer: sponsor.publicKey.toBase58(), rentLamports: account.lamports,
           settledSlot, retentionSlot, warpSlot,
           programId: programId.toBase58(),
-          programSha256: sha(readFileSync(new URL('../target/deploy/crash_bankroll.so', import.meta.url))).toString('hex'),
+          programSha256: sha(readFileSync(process.env.CONTRACT_TEST_BINARY_PATH ??
+            new URL('../target/deploy/crash_bankroll.so', import.meta.url))).toString('hex'),
           accountDataBase64: account.data.toString('base64') }), { mode: 0o600 });
     });
 } else if (process.env.CONTRACT_TEST_WARP_PHASE === 'verify-rent') {

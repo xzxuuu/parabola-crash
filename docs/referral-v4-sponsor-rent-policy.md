@@ -120,6 +120,20 @@ together with the settled snapshot path to
 `tests/contract-v4-rent-litesvm.test.mjs`. This is instruction execution over
 a rebased localnet account snapshot, not a candidate-key placement and
 settlement lifecycle, a full validator warp, or a production close-worker test.
+The stronger reviewed-bundle drill now also places and settles a PlayBetV4
+under the candidate's own program ID on an ephemeral local validator, then
+runs its exact settled bytes and exact candidate ELF through the same LiteSVM
+retention test. Both phases passed on 28 September 2026. Reproduce with:
+
+```sh
+CONTRACT_TEST_REVIEW_BUNDLE=1 CONTRACT_TEST_SKIP_BUILD=1 \
+  CONTRACT_TEST_LITESVM_RENT=1 CONTRACT_TEST_TICKS_PER_SLOT=8 \
+  CONTRACT_TEST_FILE=tests/contract-referral-play-v4.localnet.test.mjs \
+  bash scripts/test-contract.sh
+```
+
+This is still a localnet and LiteSVM check; a funded Devnet sponsor and a
+reviewed close worker need a separate end-to-end rehearsal after deployment.
 
 ### Source-only journal now available
 

@@ -18,7 +18,8 @@ const mismatches = [];
 for (const [, relative, expected] of rows) {
   if (seen.has(relative)) throw new Error(`Duplicate V4 review pin: ${relative}`);
   seen.add(relative);
-  const sourcePath = /^(?:apps\/engine\/(?:src|test)|apps\/web\/(?:src\/(?:lib|components|app)|scripts|public\/idl)|scripts|review-candidates\/v4-devnet-2026-09-27)\/[A-Za-z0-9._/-]+$/.test(relative);
+  const sourcePath = /^(?:apps\/engine\/(?:src|test)|apps\/web\/(?:src\/(?:lib|components|app)|scripts|public\/idl)|scripts|review-candidates\/v4-devnet-2026-09-27)\/[A-Za-z0-9._/-]+$/.test(relative) ||
+    /^tests\/contract-[A-Za-z0-9._-]+\.test\.mjs$/.test(relative);
   const manifestPath = relative === "apps/web/package.json" || relative === "package-lock.json";
   if ((!sourcePath && !manifestPath) || relative.includes("..")) {
     throw new Error(`Unsafe V4 review pin path: ${relative}`);

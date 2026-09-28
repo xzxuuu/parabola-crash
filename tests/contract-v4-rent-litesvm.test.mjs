@@ -15,7 +15,13 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 const sha = (bytes) => createHash('sha256').update(bytes).digest();
 const fixtureProgram = '5h1JXxJmqywbq1sPJipTTNWrwje9zPDb7BajcYhGFqEX';
 const devnetProgram = '9gVRGtjJ6kcP7d86Xy9ZdfCNqnKyz79PEANBmbqZogcB';
-const binaryPath = fileURLToPath(new URL('../target/deploy/crash_bankroll.so', import.meta.url));
+const binaryPath = process.env.CONTRACT_TEST_BINARY_PATH ??
+  fileURLToPath(new URL('../target/deploy/crash_bankroll.so', import.meta.url));
+const expectedProgram = process.env.CONTRACT_TEST_PROGRAM_ID ?? fixtureProgram;
+assert.equal(Boolean(process.env.CONTRACT_TEST_BINARY_PATH),
+  Boolean(process.env.CONTRACT_TEST_PROGRAM_ID),
+  'the placed program ID and binary must be selected together');
+assert.ok(isAbsolute(binaryPath), 'the placed binary path must be absolute');
 const candidateElf = process.env.CONTRACT_TEST_CANDIDATE_ELF;
 const candidateSha256 = process.env.CONTRACT_TEST_CANDIDATE_SHA256;
 const candidateProgramId = process.env.CONTRACT_TEST_CANDIDATE_PROGRAM_ID;
@@ -39,7 +45,7 @@ function settledSnapshot() {
   assert.ok(statePath, 'prepare-rent localnet phase must supply a settled account snapshot');
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
   const binary = readFileSync(binaryPath);
-  assert.equal(state.programId, fixtureProgram);
+  assert.equal(state.programId, expectedProgram);
   assert.equal(sha(binary).toString('hex'), state.programSha256,
     'the LiteSVM binary must equal the one used for localnet placement and settlement');
   const betData = Buffer.from(state.accountDataBase64, 'base64');
@@ -53,7 +59,7 @@ function settledSnapshot() {
   const [roundZero] = PublicKey.findProgramAddressSync(
     [Buffer.from('round'), u64le(0)], program);
   assert.deepEqual(betData.subarray(8, 40), roundZero.toBuffer(),
-    'the original settled bet must reference round 0 under the fixture program');
+    'the original settled bet must reference round 0 under the placed program');
   const [expectedBet, bump] = PublicKey.findProgramAddressSync([
     Buffer.from('play_bet_v4'), roundZero.toBuffer(), betData.subarray(40, 72),
   ], program);
