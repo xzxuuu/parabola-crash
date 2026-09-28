@@ -9,6 +9,8 @@ import type { V4SponsorSerialWorker }
 const RETENTION_SLOTS = 216_000n;
 const CLOSE_DISC = createHash("sha256")
   .update("global:close_referral_play_bet_v4").digest().subarray(0, 8);
+const UNBOUND_CLOSE_DISC = createHash("sha256")
+  .update("global:close_play_bet").digest().subarray(0, 8);
 
 type CloseWorker = Pick<V4SponsorSerialWorker, "retryClose" | "closeSponsoredBet">;
 type CloseRpc = Pick<Connection, "getSlot" | "getLatestBlockhashAndContext">;
@@ -67,7 +69,8 @@ export class V4SponsorCloseMaintenance {
     if (!Number.isSafeInteger(slot) || slot < 0) {
       throw new Error("V4 close maintenance finalized slot is invalid");
     }
-    const rows = this.ledger.db.prepare(`SELECT intent_key,play_bet_address,finalized_slot
+    const rows = this.ledger.db.prepare(`SELECT intent_key,route_kind,
+      play_bet_address,finalized_slot
       FROM v4_sponsor_intents AS p
       WHERE p.status='finalized_success' AND p.actual_bet_rent IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM v4_sponsor_close_intents AS c
@@ -75,7 +78,8 @@ export class V4SponsorCloseMaintenance {
             AND c.status IN ('reserved_unsigned','signed','finalized_success'))
       ORDER BY CAST(p.finalized_slot AS INTEGER), p.created_at
       LIMIT 8 OFFSET ?`).all(this.offset) as Array<{
-        intent_key: string; play_bet_address: string; finalized_slot: string;
+        intent_key: string; route_kind: string;
+        play_bet_address: string; finalized_slot: string;
       }>;
     if (rows.length === 0) {
       const wasScanning = this.offset !== 0;
@@ -85,6 +89,9 @@ export class V4SponsorCloseMaintenance {
     const program = new PublicKey(this.ledger.identity.programId);
     const sponsor = new PublicKey(this.ledger.identity.sponsor);
     for (const row of rows) {
+      if (row.route_kind !== "referral" && row.route_kind !== "unbound") {
+        throw new Error("V4 close maintenance placement route is invalid");
+      }
       if (!/^[1-9][0-9]*$/.test(row.finalized_slot) ||
           BigInt(row.finalized_slot) + RETENTION_SLOTS > BigInt(slot)) continue;
       const latest = await this.primary.getLatestBlockhashAndContext("finalized");
@@ -95,7 +102,8 @@ export class V4SponsorCloseMaintenance {
       }
       const tx = new Transaction({ feePayer: sponsor,
         recentBlockhash: latest.value.blockhash });
-      tx.add({ programId: program, data: CLOSE_DISC,
+      tx.add({ programId: program,
+        data: row.route_kind === "unbound" ? UNBOUND_CLOSE_DISC : CLOSE_DISC,
         keys: [
           { pubkey: new PublicKey(row.play_bet_address),
             isWritable: true, isSigner: false },

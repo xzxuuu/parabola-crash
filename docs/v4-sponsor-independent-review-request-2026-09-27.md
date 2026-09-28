@@ -30,7 +30,7 @@ header match.
 | --- | --- |
 | `apps/engine/src/referral-v4-sponsor-close-absence.ts` | `98632a684953cfcd0af49ea881a0189b63de6dad24c2cfcc33916df5552842e2` |
 | `apps/engine/src/referral-v4-sponsor-absence.ts` | `d951f91b6a642f8601b2e49177b2d38291f477fe8b68628ff190d7ab88499628` |
-| `apps/engine/src/referral-v4-sponsor-ledger.ts` | `330127424396458956dcd9a8d77d34bdb22cd8e50b6ba6452926931efc382e19` |
+| `apps/engine/src/referral-v4-sponsor-ledger.ts` | `fda7c8633fbd95f7a4c01202554eee95ae6c9a295ef598e2bee34d461630cc34` |
 | `apps/engine/src/referral-v4-sponsor-receipt.ts` | `d1ed6dab5ed0846142a8cffe226e967833a02ebc2b50e95c4b4b50cb146e0a85` |
 | `apps/engine/src/v4-unbound-play-placement.ts` | `df3b2798a6dfdbe27fbe2afaa87889a941e968ddf81fc2d6b9f199fc94a57d86` |
 | `apps/engine/test/v4-unbound-play-placement.test.ts` | `61f1502d323cf5ffd5d4d875cd8ba39a35cd23f3f92f89e5839849dc8c4c4f2d` |
@@ -45,12 +45,12 @@ header match.
 | `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `59035b08256bddc320cf7a408f5c363db75bf8267098f5a5c8726a14a6c00bae` |
 | `apps/engine/src/referral-v4-sponsor-sender.ts` | `7efa63a483579cfb39f5be48c5ed7b721bcb6adfa87fb94b50f5ff3ac94bb56b` |
 | `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d35c1e065ddfc02fb22d61a334c5f764a8b5e3809911562a7e13237bb785496e` |
-| `apps/engine/src/referral-v4-close-proof.ts` | `19db21aade43316c391538e481d0c5b15f9258944a39b608f4630f41e1c0e812` |
-| `apps/engine/src/referral-v4-close-maintenance.ts` | `692859d962230b66296b5fd30cae17c1c39f0ff2c3703ed58493db1042669c0d` |
+| `apps/engine/src/referral-v4-close-proof.ts` | `41154cdb7a827e131acd2634f4d2de8fed76e98f832d64517fde38c1ae668289` |
+| `apps/engine/src/referral-v4-close-maintenance.ts` | `36c4830d26b7e45a4a8f1c9942cc5f1f7b1ad40cbfadf0fb5eeadc5a1c6b517c` |
 | `apps/engine/src/run-v4-close-maintenance.ts` | `b82f76a4ba629e0545ba80cfd5f7bf4ee7870f34bf14ccc09ddccb47ce9d6878` |
 | `apps/engine/src/referral-v4-sponsor-recovery.ts` | `228b5547c3f052fa5732098630421748385b4b7ec720bdf686f6c9dfdecc0d01` |
 | `apps/engine/test/referral-v4-sponsor-recovery.test.ts` | `b550c11bc5d8c33aacbe479f8258fed85a5c1c7f8aa91257bb2e2508aa4ec931` |
-| `apps/engine/test/referral-v4-close-maintenance.test.ts` | `400baa2c6268c4f7ba47b3a9f27cc8e553b1dfbb4d9a31d25f5637b3e0a30870` |
+| `apps/engine/test/referral-v4-close-maintenance.test.ts` | `8c91efa50ea4b3afe21f86b962eabc2483c9bf85efc7935dce11bfc8f6c3965c` |
 | `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
 | `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |
 | `apps/engine/src/referral-v4-placement-ingress.ts` | `e858f5dc792e13bbe5bcb64a5cbe760f1271bb0513d2e4969616d3fd1dcf6612` |
@@ -76,7 +76,7 @@ header match.
 | `apps/engine/src/referral-v4-sponsor-cashout-absence.ts` | `32d4334c20105e295a2bc765bfc0f5cc97e0ba6213abea819fdd4f08551fccb6` |
 | `apps/engine/test/referral-v4-sponsor-cashout-absence.test.ts` | `f8023351fa82790b6e4235a27b247b9a5c9156df0d279f213e45fcc2a8ad7d20` |
 | `apps/engine/test/referral-v4-sponsor-absence.test.ts` | `3bcdf972ca18083e1087a58ad441b83d1422e3dfbed34cc1e539eb85faf4e748` |
-| `apps/engine/test/referral-v4-sponsor-close-absence.test.ts` | `d1bf1f7458ebafe308129c3b61a3ff7ad92a0bf92cb53fa37961f3fc47ac5208` |
+| `apps/engine/test/referral-v4-sponsor-close-absence.test.ts` | `1346375f5586c945fa823f330c5f1202a6b00f7f4627e9ff664b970a4c85fddd` |
 | `apps/engine/test/referral-v4-sponsor-ledger.test.ts` | `d807d8d60b66873e92577e9b93e18bf18cd944437b98a23fd0e46f5737c7773f` |
 | `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `fa4512f7d6b21a0ecd780c9985a0742ec19c55417a995bea0be1638c2052a5e7` |
 | `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
@@ -99,7 +99,7 @@ header match.
 | `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `be381b5df1e3967ccafec3bd63f8369bbe3ec6c8ca0752074a7103366235f94f` |
 | `apps/engine/src/referral-v4-cashout-proof.ts` | `acde1bc62f009436a061e210ad53325f8576a8bbffac1a60c001fb7a4692d3fc` |
 | `apps/engine/src/referral-v4-cashout-retry.ts` | `edf2a51c925ef43a6825a3dfe2a170dc685dd497c436043a36c78649f7b0ad16` |
-| `apps/engine/test/referral-v4-close-proof.test.ts` | `45b41705d1e2da4d7873d7c5c1ef28e0f68a10aacf45daa900b64597ec9326c2` |
+| `apps/engine/test/referral-v4-close-proof.test.ts` | `f79823c954a6da768263972777cf69dec07ae41fab73d534578a8df7da57ada7` |
 | `apps/engine/test/referral-v4-cashout-quote.test.ts` | `eb5fbb91ee0e44d2c6ddd7a1a4782ee6b6bdc87feee489021fe24679ed9bd4a2` |
 | `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `102a2f9b0926c627caa8abb766a59efeb62237fb1ba4405d02f33a849950ea76` |
 | `apps/web/src/lib/play-session.ts` | `286851fa5055a35683cedeb7a11801e328a07b8eac9fcff42a04331e11d4a583` |

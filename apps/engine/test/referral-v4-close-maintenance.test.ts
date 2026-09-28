@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { Keypair, Message, Transaction }
   from "@solana/web3.js";
@@ -18,7 +19,8 @@ const hash = Keypair.generate().publicKey.toBase58();
 
 function fixture(options: {
   pending?: { close_key: string; status: string };
-  rows?: Array<{ intent_key: string; play_bet_address: string;
+  rows?: Array<{ intent_key: string; route_kind?: string;
+    play_bet_address: string;
     finalized_slot: string }>;
   slot?: number;
   close?: (key: string) => Promise<unknown>;
@@ -31,7 +33,8 @@ function fixture(options: {
       get: () => { assert.match(sql, /v4_sponsor_close_intents/);
         return options.pending; },
       all: (offset = 0) => { assert.match(sql, /v4_sponsor_intents/);
-        return (options.rows ?? []).slice(offset, offset + 8); },
+        return (options.rows ?? []).slice(offset, offset + 8).map((row) => ({
+          ...row, route_kind: row.route_kind ?? "referral" })); },
     }) },
   } as unknown as V4SponsorLedger;
   const worker = {
@@ -44,6 +47,11 @@ function fixture(options: {
       assert.equal(tx.instructions.length, 1);
       assert.equal(tx.instructions[0]?.programId.toBase58(), program.toBase58());
       assert.equal(tx.instructions[0]?.keys[0]?.pubkey.toBase58(), bet.toBase58());
+      const route = options.rows?.find((row) => row.intent_key === key)?.route_kind;
+      const action = route === "unbound" ? "close_play_bet" :
+        "close_referral_play_bet_v4";
+      assert.deepEqual(tx.instructions[0]?.data, createHash("sha256")
+        .update(`global:${action}`).digest().subarray(0, 8));
       return await options.close?.(key) ??
         { kind: "submitted", closeKey: key, signature: "new" };
     },
@@ -90,6 +98,14 @@ test("eligible close message has the sponsor payer and exact reviewed accounts",
   const result = await f.keeper.runOnce();
   assert.equal(result.kind, "close");
   assert.deepEqual(f.calls, ["close:placed"]);
+});
+
+test("unbound maintenance builds the legacy PlayBet close instruction", async () => {
+  const f = fixture({ rows: [{ intent_key: "unbound",
+    route_kind: "unbound", play_bet_address: bet.toBase58(),
+    finalized_slot: "600" }] });
+  assert.equal((await f.keeper.runOnce()).kind, "close");
+  assert.deepEqual(f.calls, ["close:unbound"]);
 });
 
 test("an old unready page does not starve a later eligible close", async () => {

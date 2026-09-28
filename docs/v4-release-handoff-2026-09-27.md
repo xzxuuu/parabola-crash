@@ -290,10 +290,16 @@ requires that checked archive proof after expiry before releasing an unknown
 placement's rent and fee. Backups and startup replay the stored transcript;
 possible inclusion, pruned history, disagreement, or tampering keep the journal
 halted. The referral absence and retry entrypoints still reject unbound rows.
-Unbound cashout and rent-close paths, private
+The source-only close maintenance now chooses `close_play_bet` for an unbound
+186-byte PlayBet. Its two-provider quote and receipt checks use the legacy
+account layout and PDA, the recorded sponsor rent payer, settlement retention,
+and exact rent return. Finalized failure charges its fee and retains the rent.
+The existing saved-byte retry and archival close-absence path cover both
+placement routes.
+Unbound cashout, private
 runtime budget configuration, HTTP ingress, and browser routing remain open.
 No unbound route is enabled in the live V2 engine or V4 runtime.
-All 404 engine tests, engine typecheck, and the 128-file review-pin check pass
+All 409 engine tests, engine typecheck, and the 128-file review-pin check pass
 for this source snapshot.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and

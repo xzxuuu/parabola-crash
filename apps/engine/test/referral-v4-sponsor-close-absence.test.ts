@@ -11,7 +11,7 @@ import { backupV4SponsorJournal } from "../src/referral-v4-sponsor-backup.ts";
 import { createV4SponsorBackupKey, encryptV4SponsorJournalBackup,
   restoreV4SponsorJournalBackup }
   from "../src/referral-v4-sponsor-encrypted-backup.ts";
-import { V4SponsorLedger, type V4SponsorLedgerLimits }
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN, type V4SponsorLedgerLimits }
   from "../src/referral-v4-sponsor-ledger.ts";
 import { proveV4SponsorCloseAbsent, resolveProvenAbsentV4SponsorClose,
   auditDurableV4SponsorCloseAbsenceTranscript }
@@ -39,7 +39,8 @@ const limits: V4SponsorLedgerLimits = {
   uniqueOwnersPerEpoch: 10, uniqueOwnersPerReferrerEpoch: 10,
   ownerActionsPerWindow: 10, referrerActionsPerWindow: 10,
   globalActionsPerWindow: 10, actionWindowMs: 60_000,
-  campaigns: { A: { permanentLamports: 100_000n } },
+  campaigns: { A: { permanentLamports: 100_000n },
+    [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 100_000n } },
 };
 const identity = { genesisHash: DEVNET_GENESIS_HASH, programId: DEVNET_PROGRAM_ID,
   programDataSha256: pin, sponsor: sponsor.publicKey.toBase58() };
@@ -71,17 +72,25 @@ function rpc(state: State): V4SponsorAbsenceRpc {
     },
   } as unknown as V4SponsorAbsenceRpc;
 }
-function fixture(path = ":memory:", signed = true) {
+function fixture(path = ":memory:", signed = true,
+  routeKind: "referral" | "unbound" = "referral") {
   const ledger = new V4SponsorLedger(path, identity, limits);
   const placement = new Transaction({ feePayer: sponsor.publicKey,
     recentBlockhash: address() });
   placement.add(SystemProgram.transfer({ fromPubkey: sponsor.publicKey,
     toPubkey: Keypair.generate().publicKey, lamports: 1 }));
   const playBetAddress = address();
-  const placed = ledger.reserve({ campaign: "A", round: address(), owner: address(),
-    referrer: address(), epochIndex: 1n, playBetAddress, ownerVolumeAddress: address(),
+  const owner = address();
+  const placed = ledger.reserve({ routeKind,
+    campaign: routeKind === "unbound" ? V4_UNBOUND_CAMPAIGN : "A",
+    round: address(), owner,
+    referrer: routeKind === "unbound" ? owner : address(),
+    epochIndex: routeKind === "unbound" ? 0n : 1n,
+    playBetAddress,
+    ownerVolumeAddress: routeKind === "unbound" ? playBetAddress : address(),
     message: placement.serializeMessage(), lastValidBlockHeight: 90n,
-    firstOwnerInEpoch: true, ownerRentLamports: 100n,
+    firstOwnerInEpoch: routeKind === "referral",
+    ownerRentLamports: routeKind === "unbound" ? 0n : 100n,
     playBetRentLamports: 200n, maximumFeeLamports: 10n,
     observedSponsorBalanceLamports: 100_000n, observedSlot: 50n,
     observedBlockHeight: 80n }, 1_000_000);
@@ -90,12 +99,15 @@ function fixture(path = ":memory:", signed = true) {
     { nowMs: 1_000_001, observedBlockHeight: 81n });
   ledger.recordFinalizedSuccess(placed.key, { signatureHex: placedSigned.signatureHex!,
     finalizedSlot: 95n, sponsorPreLamports: 100_000n,
-    sponsorPostLamports: 99_692n, feeLamports: 8n,
-    ownerRentLamports: 100n, playBetRentLamports: 200n });
+    sponsorPostLamports: routeKind === "unbound" ? 99_792n : 99_692n,
+    feeLamports: 8n,
+    ownerRentLamports: routeKind === "unbound" ? 0n : 100n,
+    playBetRentLamports: 200n });
   const closeTx = new Transaction({ feePayer: sponsor.publicKey,
     recentBlockhash: address() });
   closeTx.add({ programId: program,
-    data: createHash("sha256").update("global:close_referral_play_bet_v4")
+    data: createHash("sha256").update(routeKind === "unbound"
+      ? "global:close_play_bet" : "global:close_referral_play_bet_v4")
       .digest().subarray(0, 8),
     keys: [{ pubkey: new PublicKey(playBetAddress), isSigner: false, isWritable: true },
       { pubkey: sponsor.publicKey, isSigner: true, isWritable: true }] });
@@ -159,6 +171,19 @@ test("signed close absence releases only fee after dual expiry proof and replay"
       finalizedFloorSlot: 104n, finalizedFloorBlockHeight: 204n,
       finalizedFloorBlockhash: block(104).blockhash }, 1_000_005);
     assert.equal(second.attempt, 1);
+  } finally { f.ledger.close(); }
+});
+
+test("unbound close absence retains legacy PlayBet rent for a later retry", async () => {
+  const f = fixture(":memory:", true, "unbound");
+  try {
+    assert.match(f.admitted.key, /close_play_bet/);
+    const proof = await f.prove();
+    resolveProvenAbsentV4SponsorClose(f.ledger, proof, 1_000_004);
+    assert.equal(f.ledger.snapshot(1_000_004).outstandingPlayBetRentLamports, 200n);
+    assert.equal(f.ledger.pendingWalletCommitmentLamports(), 0n);
+    assert.equal(auditDurableV4SponsorCloseAbsenceTranscript(f.ledger,
+      f.admitted.key).blockCount, 4);
   } finally { f.ledger.close(); }
 });
 

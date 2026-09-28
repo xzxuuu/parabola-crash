@@ -26,6 +26,8 @@ function notReady(reason: string): never { throw new V4CloseNotReadyError(`V4 cl
 const hash = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 const PLAY_DISC = createHash("sha256").update("account:PlayBetV4").digest().subarray(0, 8);
 const CLOSE_DISC = createHash("sha256").update("global:close_referral_play_bet_v4").digest().subarray(0, 8);
+const UNBOUND_PLAY_DISC = createHash("sha256").update("account:PlayBet").digest().subarray(0, 8);
+const UNBOUND_CLOSE_DISC = createHash("sha256").update("global:close_play_bet").digest().subarray(0, 8);
 const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const RETENTION = 216_000n;
@@ -96,12 +98,15 @@ function checkProgram(program: AccountInfo<Buffer> | null,
     fail("full ProgramData pin or executable link differs");
   }
 }
-type Placement = { intent_key: string; status: string; round: string; owner: string;
+type Placement = { intent_key: string; route_kind: "referral" | "unbound";
+  status: string; round: string; owner: string;
   play_bet_address: string; actual_bet_rent: string | null; finalized_slot: string | null };
 function placement(ledger: V4SponsorLedger, placementKey: string): Placement {
   const row = ledger.db.prepare("SELECT * FROM v4_sponsor_intents WHERE intent_key = ?")
     .get(placementKey) as Placement | undefined;
-  if (!row || row.intent_key !== placementKey || row.status !== "finalized_success" ||
+  if (!row || row.intent_key !== placementKey ||
+      (row.route_kind !== "referral" && row.route_kind !== "unbound") ||
+      row.status !== "finalized_success" ||
       !row.actual_bet_rent || !/^[1-9][0-9]*$/.test(row.actual_bet_rent)) {
     fail("placement has no outstanding sponsored rent");
   }
@@ -117,7 +122,8 @@ function checkedMessage(raw: Buffer, ledger: V4SponsorLedger, placed: Placement)
       tx.compileMessage().header.numRequiredSignatures !== 1 ||
       tx.instructions.length !== 1 || !instruction ||
       !instruction.programId.equals(key(ledger.identity.programId, "program")) ||
-      !instruction.data.equals(CLOSE_DISC) || instruction.keys.length !== 2 ||
+      !instruction.data.equals(placed.route_kind === "unbound"
+        ? UNBOUND_CLOSE_DISC : CLOSE_DISC) || instruction.keys.length !== 2 ||
       !instruction.keys[0]?.pubkey.equals(key(placed.play_bet_address, "PlayBet")) ||
       !instruction.keys[0].isWritable || instruction.keys[0].isSigner ||
       !instruction.keys[1]?.pubkey.equals(key(ledger.identity.sponsor, "rent payer")) ||
@@ -159,22 +165,26 @@ export async function reserveVerifiedV4CloseFee(ledger: V4SponsorLedger,
     const betAccount = snapshots[0].value[2];
     const sponsorAccount = snapshots[0].value[3];
     if (!betAccount || betAccount.executable || !betAccount.owner.equals(program) ||
-        betAccount.data.length !== 298 ||
-        !betAccount.data.subarray(0, 8).equals(PLAY_DISC) ||
+        betAccount.data.length !== (placed.route_kind === "unbound" ? 186 : 298) ||
+        !betAccount.data.subarray(0, 8).equals(placed.route_kind === "unbound"
+          ? UNBOUND_PLAY_DISC : PLAY_DISC) ||
         !betAccount.data.subarray(8, 40).equals(key(placed.round, "round").toBuffer()) ||
         !betAccount.data.subarray(40, 72).equals(key(placed.owner, "owner").toBuffer()) ||
         !betAccount.data.subarray(104, 136).equals(sponsor.toBuffer()) ||
-        betAccount.data[296] !== 1 ||
+        betAccount.data[placed.route_kind === "unbound" ? 184 : 296] !== 1 ||
         BigInt(betAccount.lamports) !== BigInt(placed.actual_bet_rent!)) {
       fail("terminal PlayBet identity, rent payer, or rent differs");
     }
     const [canonical, bump] = PublicKey.findProgramAddressSync(
-      [Buffer.from("play_bet_v4"), key(placed.round, "round").toBuffer(),
+      [Buffer.from(placed.route_kind === "unbound" ? "play_bet" : "play_bet_v4"),
+        key(placed.round, "round").toBuffer(),
         key(placed.owner, "owner").toBuffer()], program);
-    if (!canonical.equals(bet) || betAccount.data[297] !== bump) {
+    if (!canonical.equals(bet) ||
+        betAccount.data[placed.route_kind === "unbound" ? 185 : 297] !== bump) {
       fail("terminal PlayBet PDA or bump differs");
     }
-    const settledSlot = betAccount.data.readBigUInt64LE(288);
+    const settledSlot = betAccount.data.readBigUInt64LE(
+      placed.route_kind === "unbound" ? 176 : 288);
     const retentionSlot = settledSlot + RETENTION;
     if (settledSlot === 0n || settledSlot < BigInt(placed.finalized_slot ?? "0")) {
       fail("terminal PlayBet settlement slot is inconsistent");

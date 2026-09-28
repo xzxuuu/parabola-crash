@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
-import { V4SponsorLedger, type V4SponsorLedgerIdentity,
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN, type V4SponsorLedgerIdentity,
   type V4SponsorLedgerLimits } from "../src/referral-v4-sponsor-ledger.ts";
 import { reconcileV4SponsorClose, reserveVerifiedV4CloseFee,
   type V4CloseRpc } from "../src/referral-v4-close-proof.ts";
@@ -34,6 +34,8 @@ const owner = new PublicKey(random());
 const wrongPayer = new PublicKey(random());
 const bet = PublicKey.findProgramAddressSync(
   [Buffer.from("play_bet_v4"), round.toBuffer(), owner.toBuffer()], program);
+const unboundBet = PublicKey.findProgramAddressSync(
+  [Buffer.from("play_bet"), round.toBuffer(), owner.toBuffer()], program);
 const loader = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const programDataAddress = PublicKey.findProgramAddressSync([program.toBuffer()], loader)[0];
 const programData = Buffer.alloc(46);
@@ -68,16 +70,33 @@ betData.writeBigUInt64LE(600n, 288); betData[296] = 1; betData[297] = bet[1];
 const beforeAccounts = [account(programAccount, loader, 1, true),
   account(programData, loader, 1), account(betData, program, 200),
   account(Buffer.alloc(0), system, 10_000)];
+const unboundBetData = Buffer.alloc(186);
+createHash("sha256").update("account:PlayBet").digest().subarray(0, 8)
+  .copy(unboundBetData, 0);
+round.toBuffer().copy(unboundBetData, 8);
+owner.toBuffer().copy(unboundBetData, 40);
+sponsor.publicKey.toBuffer().copy(unboundBetData, 104);
+unboundBetData.writeBigUInt64LE(600n, 176);
+unboundBetData[184] = 1;
+unboundBetData[185] = unboundBet[1];
 
-function makeFixture(path = ":memory:", policy = limits) {
+function makeFixture(path = ":memory:", policy = limits,
+  routeKind: "referral" | "unbound" = "referral") {
   const ledger = new V4SponsorLedger(path, identity, policy);
+  const playBet = routeKind === "unbound" ? unboundBet[0] : bet[0];
   const placementTx = new Transaction({ feePayer: sponsor.publicKey, recentBlockhash: random() });
   placementTx.add(SystemProgram.transfer({ fromPubkey: sponsor.publicKey,
     toPubkey: new PublicKey(random()), lamports: 1 }));
-  const placed = ledger.reserve({ campaign, round: round.toBase58(), owner: owner.toBase58(),
-    referrer: random(), epochIndex: 1n, playBetAddress: bet[0].toBase58(),
-    ownerVolumeAddress: random(), message: placementTx.serializeMessage(),
-    lastValidBlockHeight: 500n, firstOwnerInEpoch: true, ownerRentLamports: 100n,
+  const placed = ledger.reserve({ routeKind,
+    campaign: routeKind === "unbound" ? V4_UNBOUND_CAMPAIGN : campaign,
+    round: round.toBase58(), owner: owner.toBase58(),
+    referrer: routeKind === "unbound" ? owner.toBase58() : random(),
+    epochIndex: routeKind === "unbound" ? 0n : 1n,
+    playBetAddress: playBet.toBase58(),
+    ownerVolumeAddress: routeKind === "unbound" ? playBet.toBase58() : random(),
+    message: placementTx.serializeMessage(),
+    lastValidBlockHeight: 500n, firstOwnerInEpoch: routeKind === "referral",
+    ownerRentLamports: routeKind === "unbound" ? 0n : 100n,
     playBetRentLamports: 200n, maximumFeeLamports: 10n,
     observedSponsorBalanceLamports: 10_000n, observedSlot: 450n,
     observedBlockHeight: 400n }, 1_000_000);
@@ -86,13 +105,16 @@ function makeFixture(path = ":memory:", policy = limits) {
     { nowMs: 1_000_001, observedBlockHeight: 401n });
   ledger.recordFinalizedSuccess(placed.key, { signatureHex: signed.signatureHex!,
     finalizedSlot: 600n, sponsorPreLamports: 10_000n,
-    sponsorPostLamports: 9_692n, feeLamports: 8n,
-    ownerRentLamports: 100n, playBetRentLamports: 200n });
+    sponsorPostLamports: routeKind === "unbound" ? 9_792n : 9_692n,
+    feeLamports: 8n,
+    ownerRentLamports: routeKind === "unbound" ? 0n : 100n,
+    playBetRentLamports: 200n });
   const closeTx = new Transaction({ feePayer: sponsor.publicKey, recentBlockhash: random() });
   closeTx.add({ programId: program,
-    data: createHash("sha256").update("global:close_referral_play_bet_v4")
+    data: createHash("sha256").update(routeKind === "unbound"
+      ? "global:close_play_bet" : "global:close_referral_play_bet_v4")
       .digest().subarray(0, 8),
-    keys: [{ pubkey: bet[0], isSigner: false, isWritable: true },
+    keys: [{ pubkey: playBet, isSigner: false, isWritable: true },
       { pubkey: sponsor.publicKey, isSigner: true, isWritable: true }] });
   return { ledger, placed, closeTx };
 }
@@ -300,14 +322,17 @@ test("cashout retry sends only persisted bytes and keeps ambiguous send reserved
 function rpc(closeTx: Transaction, outcome: "success" | "failure" = "success",
   mutation: "none" | "early" | "rent_payer" | "receipt_fee" | "post_bet" |
     "program" | "stale_height" = "none",
-  endpoint = "http://127.0.0.1:8899"): V4CloseRpc {
-  const changedBet = Buffer.from(betData);
-  if (mutation === "early") changedBet.writeBigUInt64LE(602n, 288);
+  endpoint = "http://127.0.0.1:8899",
+  routeKind: "referral" | "unbound" = "referral"): V4CloseRpc {
+  const changedBet = Buffer.from(routeKind === "unbound" ? unboundBetData : betData);
+  if (mutation === "early") changedBet.writeBigUInt64LE(602n,
+    routeKind === "unbound" ? 176 : 288);
   if (mutation === "rent_payer") wrongPayer.toBuffer().copy(changedBet, 104);
   const snapshot = [...beforeAccounts];
   snapshot[2] = account(changedBet, program, 200);
   const keys = closeTx.compileMessage().accountKeys;
-  const betIndex = keys.findIndex((key) => key.equals(bet[0]));
+  const betIndex = keys.findIndex((key) => key.equals(
+    routeKind === "unbound" ? unboundBet[0] : bet[0]));
   const pre = keys.map(() => 0); pre[0] = 10_000; pre[betIndex] = 200;
   const post = [...pre];
   post[0] = outcome === "success" ? 10_195 : 9_995;
@@ -384,6 +409,69 @@ test("dual-RPC terminal quote reserves fee; finalized close releases exact rent"
   assert.equal(ledger.pendingWalletCommitmentLamports(), 0n);
   assert.equal(ledger.snapshot(1_000_005).outstandingPlayBetRentLamports, 0n);
   ledger.close();
+});
+
+test("unbound close proves legacy PlayBet rent returns to its recorded sponsor", async () => {
+  const policy: V4SponsorLedgerLimits = { ...limits,
+    campaigns: { ...limits.campaigns,
+      [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 1_000n } } };
+  const { ledger, placed, closeTx } = makeFixture(":memory:", policy, "unbound");
+  try {
+    const a = rpc(closeTx, "success", "none", "http://127.0.0.1:8899", "unbound");
+    const b = rpc(closeTx, "success", "none", "http://127.0.0.1:8898", "unbound");
+    const admitted = await reserveVerifiedV4CloseFee(ledger, placed.key,
+      closeTx.serializeMessage(), a, b, "localnet", 1_000_002);
+    assert.match(admitted.key, /close_play_bet/);
+    assert.equal(ledger.snapshot(1_000_002).outstandingPlayBetRentLamports, 200n);
+    closeTx.sign(sponsor);
+    ledger.recordSignedClose(admitted.key, closeTx.serialize(),
+      { nowMs: 1_000_003, observedBlockHeight: 401n });
+    const result = await reconcileV4SponsorClose(ledger, admitted.key,
+      a, b, "localnet", 1_000_005);
+    assert.equal(result.kind, "finalized_success");
+    assert.equal(ledger.snapshot(1_000_005).outstandingPlayBetRentLamports, 0n);
+    assert.equal(ledger.snapshot(1_000_005).campaignPermanentLamports[V4_UNBOUND_CAMPAIGN],
+      13n);
+  } finally { ledger.close(); }
+});
+
+test("unbound close rejects the referral ABI before reserving a fee", async () => {
+  const policy: V4SponsorLedgerLimits = { ...limits,
+    campaigns: { ...limits.campaigns,
+      [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 1_000n } } };
+  const { ledger, placed, closeTx } = makeFixture(":memory:", policy, "unbound");
+  try {
+    closeTx.instructions[0]!.data = createHash("sha256")
+      .update("global:close_referral_play_bet_v4").digest().subarray(0, 8);
+    const a = rpc(closeTx, "success", "none", "http://127.0.0.1:8899", "unbound");
+    const b = rpc(closeTx, "success", "none", "http://127.0.0.1:8898", "unbound");
+    await assert.rejects(reserveVerifiedV4CloseFee(ledger, placed.key,
+      closeTx.serializeMessage(), a, b, "localnet", 1_000_002),
+    /exact reviewed ABI/);
+    assert.equal(ledger.pendingWalletCommitmentLamports(), 0n);
+  } finally { ledger.close(); }
+});
+
+test("failed unbound close charges its fee and retains PlayBet rent", async () => {
+  const policy: V4SponsorLedgerLimits = { ...limits,
+    campaigns: { ...limits.campaigns,
+      [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 1_000n } } };
+  const { ledger, placed, closeTx } = makeFixture(":memory:", policy, "unbound");
+  try {
+    const a = rpc(closeTx, "failure", "none", "http://127.0.0.1:8899", "unbound");
+    const b = rpc(closeTx, "failure", "none", "http://127.0.0.1:8898", "unbound");
+    const admitted = await reserveVerifiedV4CloseFee(ledger, placed.key,
+      closeTx.serializeMessage(), a, b, "localnet", 1_000_002);
+    closeTx.sign(sponsor);
+    ledger.recordSignedClose(admitted.key, closeTx.serialize(),
+      { nowMs: 1_000_003, observedBlockHeight: 401n });
+    const result = await reconcileV4SponsorClose(ledger, admitted.key,
+      a, b, "localnet", 1_000_005);
+    assert.equal(result.kind, "finalized_failure");
+    assert.equal(ledger.snapshot(1_000_005).outstandingPlayBetRentLamports, 200n);
+    assert.equal(ledger.snapshot(1_000_005).campaignPermanentLamports[V4_UNBOUND_CAMPAIGN],
+      13n);
+  } finally { ledger.close(); }
 });
 
 test("local close signer requires a reserved message, matching key, and held lock", async () => {

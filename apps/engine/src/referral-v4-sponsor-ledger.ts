@@ -228,6 +228,7 @@ const ACTION = "place_referral_play_bet_v4";
 const UNBOUND_ACTION = "place_play_bet";
 export const V4_UNBOUND_CAMPAIGN = "unbound-play-v4";
 const CLOSE_ACTION = "close_referral_play_bet_v4";
+const UNBOUND_CLOSE_ACTION = "close_play_bet";
 const CASHOUT_ACTION = "request_referral_play_cashout_v4";
 const ABSENCE_SCAN_HALT = "V4 sponsor absence proof in progress";
 const CLOSE_ABSENCE_SCAN_HALT = "V4 sponsor close absence proof in progress";
@@ -235,6 +236,7 @@ const CASHOUT_ABSENCE_SCAN_HALT = "V4 sponsor cashout absence proof in progress"
 const RESTART_RECONCILIATION_HALT =
   "unfinalized placement, close, or cashout intent after restart; reconcile on chain";
 const CLOSE_DISC = createHash("sha256").update(`global:${CLOSE_ACTION}`).digest().subarray(0, 8);
+const UNBOUND_CLOSE_DISC = createHash("sha256").update(`global:${UNBOUND_CLOSE_ACTION}`).digest().subarray(0, 8);
 const CASHOUT_DISC = createHash("sha256").update(`global:${CASHOUT_ACTION}`).digest().subarray(0, 8);
 const statuses = new Set<V4SponsorIntentStatus>([
   "reserved_unsigned", "signed", "finalized_success", "finalized_failure", "rent_recovered",
@@ -1633,7 +1635,9 @@ export class V4SponsorLedger {
     }
     const instruction = transaction.instructions[0]!;
     if (!instruction.programId.equals(new PublicKey(this.identity.programId)) ||
-        !instruction.data.equals(CLOSE_DISC) || instruction.keys.length !== 2 ||
+        !(instruction.data.equals(CLOSE_DISC) ||
+          instruction.data.equals(UNBOUND_CLOSE_DISC)) ||
+        instruction.keys.length !== 2 ||
         !instruction.keys[0]?.isWritable || instruction.keys[0].isSigner ||
         !instruction.keys[1]?.isWritable || !instruction.keys[1].isSigner ||
         !instruction.keys[1].pubkey.equals(new PublicKey(this.identity.sponsor))) {
@@ -1648,7 +1652,9 @@ export class V4SponsorLedger {
       if (meta.halt_reason !== null) throw new Error(`V4 sponsor unavailable: ${meta.halt_reason}`);
       if (nowMs < meta.last_clock_ms) throw new Error("V4 sponsor close clock moved backwards");
       const placement = this.getRow(input.placementKey);
-      if (!placement || placement.route_kind !== "referral" ||
+      if (!placement ||
+          !instruction.data.equals(placement.route_kind === "unbound"
+            ? UNBOUND_CLOSE_DISC : CLOSE_DISC) ||
           placement.status !== "finalized_success" ||
           !instruction.keys[0].pubkey.equals(new PublicKey(placement.play_bet_address)) ||
           BigInt(placement.actual_bet_rent ?? "0") <= 0n) {
@@ -1723,7 +1729,8 @@ export class V4SponsorLedger {
         throw new Error("V4 sponsor close wallet reserve would be breached");
       }
       const attempt = attempts.length;
-      const key = JSON.stringify([input.placementKey, attempt, CLOSE_ACTION]);
+      const key = JSON.stringify([input.placementKey, attempt,
+        placement.route_kind === "unbound" ? UNBOUND_CLOSE_ACTION : CLOSE_ACTION]);
       this.db.prepare(`INSERT INTO v4_sponsor_close_intents (
         close_key,placement_key,attempt,message_sha256,last_valid_block_height,
         observed_balance,observed_slot,observed_block_height,maximum_fee,
