@@ -30,7 +30,8 @@ type Proof = {
 type BetProof = {
   address: string;
   betType: "Wallet bet" | "Play balance bet" |
-    "V4 invite Play balance" | "V4 standard Play balance";
+    "V4 invite wallet" | "V4 invite Play balance" |
+    "V4 standard Play balance";
   roundId: string;
   player: string;
   stakeLamports: string;
@@ -154,7 +155,7 @@ export function FairnessVerifier() {
       ]);
       const betInfo = betObserved.value;
       if (!betInfo || !betInfo.owner.equals(programId)) throw new Error("Bet account was not found for this program and network.");
-      if (betInfo.data.length === 298 ||
+      if ([234, 298].includes(betInfo.data.length) ||
           process.env.NEXT_PUBLIC_V4_GAME_ENABLED === "true" &&
             betInfo.data.length === 186) {
         setBetProof(await verifyV4Bet(address));
@@ -287,8 +288,11 @@ export function FairnessVerifier() {
           contextSlot: evidence.contextSlot },
       ],
       inputs: { betType: evidence.route === "referral"
-        ? "v4-referral-play" : "v4-unbound-play", roundId,
+        ? "v4-referral-play" : evidence.route === "wallet-referral"
+          ? "v4-referral-wallet" : "v4-unbound-play", roundId,
         player: player.toBase58(),
+        nonce: evidence.route === "wallet-referral"
+          ? evidence.position.nonce.toString() : null,
         stakeLamports: position.stake.toString(),
         maxCashoutBps: position.maxCashoutBps,
         maxPayoutLamports: maxPayout.toString(),
@@ -306,7 +310,8 @@ export function FairnessVerifier() {
     });
     return { address: address.toBase58(),
       betType: evidence.route === "referral" ? "V4 invite Play balance"
-        : "V4 standard Play balance",
+        : evidence.route === "wallet-referral" ? "V4 invite wallet"
+          : "V4 standard Play balance",
       roundId, player: player.toBase58(),
       stakeLamports: position.stake.toString(),
       requestedBps: position.requestedBps,

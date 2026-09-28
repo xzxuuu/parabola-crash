@@ -121,8 +121,8 @@ header match.
 | `apps/web/src/lib/v4-play-route.test.ts` | `ec11ae88679ccf21b44c3874a96f080866634fda3f2e36be62d11e1b9b6e3e79` |
 | `apps/web/src/lib/v4-any-play-position.ts` | `68477cd575e8fcdab0e0f49bc5acd48d32b788052b2eecd3bf9f6c628aac7d03` |
 | `apps/web/src/lib/v4-any-play-position.test.ts` | `877ede4f53a7b761ad0598a13135d3131015355405dea5943a4913c7995415a0` |
-| `apps/web/src/lib/v4-bet-proof.ts` | `7c1025552402451800133b80d34f8e5e2d44c14a52be032c2ba9a609e3e677d1` |
-| `apps/web/src/lib/v4-bet-proof.test.ts` | `cd68b991f2643f798f8a97b9dcde065930412c62c9ebed625ff7079405bfd05c` |
+| `apps/web/src/lib/v4-bet-proof.ts` | `6e98562c38863547740899013c5e92cb42300b5a4fa54cab5bb7558074f625d6` |
+| `apps/web/src/lib/v4-bet-proof.test.ts` | `d1d1097a14c22c43fbb6a90fd72fca3fab6d4defbdf79604005034dca34ec72e` |
 | `apps/web/src/lib/v4-owner-cashout.ts` | `0083abf33bbd096ccc709c742d11465d27561e10310a60f1f7679fcd3f278b51` |
 | `apps/web/src/lib/v4-owner-cashout.test.ts` | `100e5715f81b370b37148ea5a327ea54c9093ff12b5e2be41b76b41fcbe12dc9` |
 | `apps/web/src/lib/v4-play-flow.ts` | `1822df55faf26fc4db917cc279fff674578dbfb7bb7a436d4b5db1ea6e9b8f7c` |
@@ -132,7 +132,7 @@ header match.
 | `apps/web/src/lib/v4-game-browser.ts` | `4f120d0d76ce3848db5ec5bbe8aca4380385dfbcb96a13a129440d2561748d06` |
 | `apps/web/src/components/dashboard.tsx` | `5fadb592c4cdf0945e214fb7f4bf6b137f643d82cf960046c8b56caa32949ced` |
 | `apps/web/src/components/v4-play-balance-panel.tsx` | `124d463295e07cedbe232886fcf797ab53d48d283a8b7e249d934ea75c0bbc11` |
-| `apps/web/src/components/fairness-verifier.tsx` | `0eb3eb3c5a0d3f90ed7fa056cfea1f4b845e4570dcd745f94f412876267d7930` |
+| `apps/web/src/components/fairness-verifier.tsx` | `a44ae0c30963166e858db7f3d1957484b2e967a5adc871c79a69c9f9f11ca420` |
 | `apps/web/src/components/play-balance-panel.module.css` | `d8c5ee4d6017a28eba4cb71da01f74e316f800068f42e63e38674e5848269ae8` |
 | `apps/web/src/app/vaporwave.css` | `ef3f6a2dbe9516032e353eec0067b0887da88765265afbd702d74847d28e1a42` |
 | `apps/web/src/components/referrals-page.tsx` | `13ddd0b7be4d30a094352e4123056de3c3e477f620f3878f2b7e232e5b395321` |

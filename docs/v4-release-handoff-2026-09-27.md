@@ -333,10 +333,11 @@ accounts in one finalized bank for each round, and lets a player choose among
 recovered positions. Owner cashout uses the account's actual route. A binding
 added later does not hide an earlier legacy position. The V4 bet link now
 opens a payout verifier that reads the bet and Round in one finalized RPC bank,
-checks the canonical PDA and both V4 PlayBet layouts, recalculates the quote,
-payout, and round proof, and exports both account byte strings with a shared
+checks the canonical PDA and the legacy PlayBet, PlayBetV4, and direct wallet
+BetV4 layouts, recalculates the quote, payout, and round proof, and exports
+both account byte strings with a shared
 context slot. This is arithmetic verification of reported account bytes, not
-proof of canonical transaction history or deployed program identity. All 168
+proof of canonical transaction history or deployed program identity. All 169
 web tests, web typecheck, and the production web build pass for this source
 snapshot. No live Devnet V4 transaction has exercised this panel.
 An owner-signed cashout fallback is also source-only. It checks the reviewed

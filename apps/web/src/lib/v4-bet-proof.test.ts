@@ -15,10 +15,13 @@ seed.writeBigUInt64LE(7n);
 const [roundAddress, roundBump] = PublicKey.findProgramAddressSync([
   Buffer.from("round"), seed,
 ], programId);
-const addr = (route: "referral" | "unbound") =>
+type Route = "referral" | "unbound" | "wallet-referral";
+const addr = (route: Route) =>
   PublicKey.findProgramAddressSync([
-    Buffer.from(route === "referral" ? "play_bet_v4" : "play_bet"),
+    Buffer.from(route === "referral" ? "play_bet_v4" :
+      route === "unbound" ? "play_bet" : "bet_v4"),
     roundAddress.toBytes(), owner.toBytes(),
+    ...(route === "wallet-referral" ? [Buffer.from([9, 0, 0, 0, 0, 0, 0, 0])] : []),
   ], programId);
 const account = (data: Buffer): AccountInfo<Buffer> => ({ data,
   owner: programId, executable: false, lamports: 1_000_000, rentEpoch: 0 });
@@ -29,7 +32,7 @@ function bytes(name: string, length: number, bump: number): Buffer {
   data[length - 1] = bump;
   return data;
 }
-function fixture(route: "referral" | "unbound") {
+function fixture(route: Route) {
   const [address, bump] = addr(route);
   const r = bytes("Round", 191, roundBump);
   PublicKey.findProgramAddressSync([Buffer.from("vault")], programId)[0]
@@ -39,11 +42,16 @@ function fixture(route: "referral" | "unbound") {
   r.writeBigUInt64LE(220n, 56);
   r[189] = 2;
   const referral = route === "referral";
-  const b = bytes(referral ? "PlayBetV4" : "PlayBet",
-    referral ? 298 : 186, bump);
-  for (const [offset, key] of [[8, roundAddress], [40, owner],
-    [72, delegate], [104, sponsor]] as const) {
+  const wallet = route === "wallet-referral";
+  const b = bytes(referral ? "PlayBetV4" :
+    wallet ? "BetV4" : "PlayBet",
+    referral ? 298 : wallet ? 234 : 186, bump);
+  for (const [offset, key] of [[8, roundAddress], [40, owner]] as const) {
     key.toBuffer().copy(b, offset);
+  }
+  if (!wallet) {
+    delegate.toBuffer().copy(b, 72);
+    sponsor.toBuffer().copy(b, 104);
   }
   if (referral) {
     for (const [offset, key] of [[136, referrer], [168, escrow],
@@ -56,6 +64,17 @@ function fixture(route: "referral" | "unbound") {
     b.writeBigUInt64LE(1_000n, 280);
     b.writeBigUInt64LE(230n, 288);
     b[296] = 1;
+  } else if (wallet) {
+    for (const [offset, key] of [[72, referrer], [104, escrow],
+      [136, epoch]] as const) key.toBuffer().copy(b, offset);
+    b.writeBigUInt64LE(9n, 168);
+    b.writeBigUInt64LE(10_000_000n, 176);
+    b.writeUInt32LE(20_000, 184);
+    b.writeBigUInt64LE(20_000_000n, 188);
+    b.writeBigUInt64LE(99n, 208);
+    b.writeBigUInt64LE(10_000_000n, 216);
+    b.writeBigUInt64LE(1_000n, 224);
+    b[232] = 1;
   } else {
     b.writeBigUInt64LE(10_000_000n, 136);
     b.writeUInt32LE(20_000, 144);
@@ -85,7 +104,7 @@ function rpc(f: ReturnType<typeof fixture>): Pick<Connection,
 }
 
 test("V4 payout evidence reads each bet format with Round from one bank", async () => {
-  for (const route of ["referral", "unbound"] as const) {
+  for (const route of ["referral", "unbound", "wallet-referral"] as const) {
     const f = fixture(route);
     const proof = await readV4BetProof({ connection: rpc(f), programId,
       address: f.address });
@@ -96,16 +115,19 @@ test("V4 payout evidence reads each bet format with Round from one bank", async 
   }
 });
 
-test("V4 payout evidence checks a recorded winning quote on both routes", async () => {
+test("V4 payout evidence checks a recorded winning quote on all three routes", async () => {
   const requested = multiplierAtSlot("100", "130", "220");
   assert.ok(requested > 10_103 && requested <= 20_000);
-  for (const route of ["referral", "unbound"] as const) {
+  for (const route of ["referral", "unbound", "wallet-referral"] as const) {
     const f = fixture(route);
     f.round.data[189] = 1;
     f.round.data.writeUInt32LE(30_000, 160);
-    const quoteOffset = route === "referral" ? 252 : 156;
-    const slotOffset = route === "referral" ? 256 : 160;
-    const payoutOffset = route === "referral" ? 272 : 168;
+    const quoteOffset = route === "referral" ? 252 :
+      route === "wallet-referral" ? 196 : 156;
+    const slotOffset = route === "referral" ? 256 :
+      route === "wallet-referral" ? 200 : 160;
+    const payoutOffset = route === "referral" ? 272 :
+      route === "wallet-referral" ? 216 : 168;
     f.bet.data.writeUInt32LE(requested, quoteOffset);
     f.bet.data.writeBigUInt64LE(130n, slotOffset);
     f.bet.data.writeBigUInt64LE(10_000_000n * BigInt(requested) /
@@ -126,4 +148,15 @@ test("V4 payout evidence rejects fabricated payout and changed account owner", a
   f.bet.owner = Keypair.generate().publicKey;
   await assert.rejects(readV4BetProof({ connection: rpc(f),
     programId, address: f.address }), /account or finalized context is invalid/);
+});
+
+test("direct V4 wallet proof rejects changed nonce and referral identity", async () => {
+  const f = fixture("wallet-referral");
+  f.bet.data.writeBigUInt64LE(10n, 168);
+  await assert.rejects(readV4BetProof({ connection: rpc(f),
+    programId, address: f.address }), /reviewed account ABI/);
+  f.bet.data.writeBigUInt64LE(9n, 168);
+  owner.toBuffer().copy(f.bet.data, 72);
+  await assert.rejects(readV4BetProof({ connection: rpc(f),
+    programId, address: f.address }), /reviewed account ABI/);
 });
