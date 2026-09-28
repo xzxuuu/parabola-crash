@@ -1,0 +1,56 @@
+# Source-only V4 referral award keeper
+
+The award keeper prepares and submits referral epoch actions using a dedicated
+finite-balance fee payer. It is not part of the live V2 engine or the default
+package scripts. The live Devnet program and served IDL are still V2. Do not
+run the sender against Devnet until the V4 candidate, independent review,
+archival recovery, backup, and rollout gates in the
+[release handoff](v4-release-handoff-2026-09-27.md) are complete.
+
+## Custody and setup
+
+- Use a fee payer that differs from both the game operator and sponsor. Keep
+  only enough SOL for fees in it. Store its Solana keypair JSON in an owner-only
+  file in an owner-only directory.
+- Give the award journal its own owner-only directory. Never share the sponsor
+  journal path or copy an award journal into a second active worker.
+- Set `ENGINE_V4_CONFIG_PATH` to the private, pinned V4 engine config;
+  `ENGINE_OPERATOR_KEYPAIR` to the existing game operator key;
+  `ENGINE_V4_AWARD_KEEPER_KEYPAIR` to the dedicated award payer key;
+  `ENGINE_V4_AWARD_JOURNAL_PATH` to a new absolute SQLite path; and
+  `ENGINE_RPC_URL` and `ENGINE_V4_AUDIT_RPC_URL` to independent HTTPS Devnet
+  endpoints. The optional `ENGINE_V4_AWARD_POLL_MS` is 5,000–300,000 ms and
+  defaults to 30,000 ms. Keep endpoint credentials and private keys out of
+  the repository and command history.
+- Create the journal once with
+  `node --experimental-strip-types apps/engine/src/run-v4-award-keeper.ts --bootstrap`.
+  Bootstrap binds the journal to the program, Devnet genesis, full deployed
+  ProgramData digest, candidate IDL digest, escrow, and payer. It does not
+  broadcast a transaction. A normal run refuses a missing or mismatched
+  journal.
+
+After the release gates are met, run one epoch with `--once <epoch-index>` or
+start the supervised `--loop` mode. The loop checks at most eight epochs per
+pass, resumes an unresolved signature before preparing another action, and
+stops with a nonzero exit on a halt or RPC disagreement. Both providers must
+report the exact pinned V4 deployment. The planner verifies finalized escrow,
+epoch, and complete owner scans before constructing one action. The sender
+rechecks the action ABI, signs with its own payer, saves the exact signed bytes
+to SQLite, and only then broadcasts. A timeout preserves that signature for
+an exact-byte retry on restart.
+
+## Recovery boundaries
+
+Only matching finalized receipts from both providers resolve a pending
+signature automatically. A finalized execution error or conflicting receipts
+halts the journal. If both finalized block heights pass the transaction's last
+valid height without a receipt, the journal halts for checked archival absence.
+That absence recovery is **not yet implemented for award transactions**. Do
+not delete the journal, clear its halt, reuse the payer with another award
+sender, or sign a replacement manually. Preserve the journal and ask for an
+independent archival review of the exact signature and full relevant blocks.
+
+The journal has no encrypted backup/restore workflow, scheduled backup, or
+off-host copy yet. A live award operation requires those controls and a
+restore drill before enabling this sender. Review the exact source pins in
+the [independent review request](v4-sponsor-independent-review-request-2026-09-27.md).

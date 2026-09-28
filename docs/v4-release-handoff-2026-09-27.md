@@ -670,9 +670,16 @@ remainder release. It requires the pinned candidate IDL, matching finalized
 escrow and epoch snapshots from two providers, a complete owner scan on both,
 and recomputed volume, fee, pool, summary-hash, and award invariants. Four
 focused tests passed, and the exact candidate-key localnet test exercised all
-four prepared action types against real program accounts. The planner has no
-signer or broadcaster. A separately reviewed, durable sender and schedule are
-still needed before referral awards are delivered automatically.
+four prepared action types against real program accounts. A source-only
+[award sender and keeper command](referral-v4-award-keeper-operations.md) now
+use a separate fee payer and owner-only SQLite journal. The sender saves one
+signed transaction before broadcast, retries the same bytes after an ambiguous
+send, and halts on finalized failure, conflicting receipts, or expiry without
+an archival absence proof. Six focused sender tests passed. The keeper is not
+part of live V2 or the default engine scripts. Checked archival absence
+recovery for award signatures, encrypted journal backup/restore, a supervised
+schedule, independent review, and a deployed V4 drill remain open before
+referral awards can be delivered automatically.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet

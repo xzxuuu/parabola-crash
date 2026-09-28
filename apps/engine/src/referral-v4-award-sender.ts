@@ -1,0 +1,435 @@
+import { createHash } from "node:crypto";
+import { chmodSync, closeSync, lstatSync, openSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, basename } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Keypair, PublicKey, Transaction, type Connection }
+  from "@solana/web3.js";
+import { assertIndependentReferralRpc } from "./referral-campaign-chain.ts";
+import { base58 } from "./referral-v4-sponsor-absence.ts";
+import { V4SponsorWorkerLock } from "./referral-v4-sponsor-worker-lock.ts";
+import type { SourceOnlyV4AwardKeeper, V4AwardAction }
+  from "./referral-v4-award-keeper.ts";
+
+type AwardRpc = Pick<Connection, "getLatestBlockhashAndContext" | "getBlockHeight" |
+  "getBalance" | "getSignatureStatuses"> & { readonly rpcEndpoint: string };
+type Sender = Readonly<{ sendRawTransaction(bytes: Uint8Array,
+  options: { skipPreflight: false; maxRetries: 0 }): Promise<string> }>;
+type Pending = {
+  signature: string; epoch_index: string; action_kind: V4AwardAction["kind"];
+  owner: string | null; referrer: string | null; expected_pool: string | null;
+  signed_transaction: Uint8Array; signed_sha256: string;
+  last_valid_block_height: number; observed_slot: number;
+};
+export type V4AwardSenderIdentity = Readonly<{
+  programId: string; genesisHash: string; programDataSha256: string;
+  idlSha256: string; escrow: string; payer: string;
+}>;
+export type V4AwardSendResult = Readonly<
+  | { kind: "idle"; epochIndex: string }
+  | { kind: "submitted" | "submission_unknown" | "pending" |
+      "finalized_success" | "finalized_failure";
+      epochIndex: string; signature: string }
+>;
+
+const SHA = /^[0-9a-f]{64}$/;
+const DECIMAL = /^(0|[1-9][0-9]*)$/;
+const MAX_U64 = (1n << 64n) - 1n;
+const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const disc = (name: string) => createHash("sha256").update(`global:${name}`)
+  .digest().subarray(0, 8);
+const actionName: Record<V4AwardAction["kind"], string> = {
+  publish: "publish_referral_epoch_v4",
+  finalize: "finalize_owner_award_v4",
+  claim: "claim_owner_award_v4",
+  release: "release_unallocated_epoch_v4",
+};
+const u64 = (value: bigint) => {
+  if (value < 0n || value > MAX_U64) throw new Error("V4 award sender u64 is invalid");
+  const data = Buffer.alloc(8); data.writeBigUInt64LE(value); return data;
+};
+function canonicalKey(value: string): PublicKey {
+  const key = new PublicKey(value);
+  if (key.toBase58() !== value) throw new Error("V4 award sender key is not canonical");
+  return key;
+}
+function validateIdentity(identity: V4AwardSenderIdentity): void {
+  canonicalKey(identity.programId);
+  canonicalKey(identity.escrow);
+  canonicalKey(identity.payer);
+  if (!SHA.test(identity.programDataSha256) || !SHA.test(identity.idlSha256) ||
+      typeof identity.genesisHash !== "string" || identity.genesisHash.length < 16) {
+    throw new Error("V4 award sender deployment identity is invalid");
+  }
+}
+function checkedPrivatePath(path: string, existing: boolean): void {
+  if (!isAbsolute(path)) throw new Error("V4 award journal path must be absolute");
+  const parent = lstatSync(dirname(path));
+  if (!parent.isDirectory() || parent.isSymbolicLink() ||
+      (parent.mode & 0o077) !== 0) {
+    throw new Error("V4 award journal directory must be private and canonical");
+  }
+  if (existing) {
+    const file = lstatSync(path);
+    if (!file.isFile() || file.isSymbolicLink() || file.nlink !== 1 ||
+        (file.mode & 0o077) !== 0 ||
+        realpathSync(path) !== join(realpathSync(dirname(path)), basename(path))) {
+      throw new Error("V4 award journal must be an owner-only regular file");
+    }
+  }
+}
+const SCHEMA = `CREATE TABLE award_meta (
+  id INTEGER PRIMARY KEY CHECK(id=1), identity TEXT NOT NULL,
+  halt_reason TEXT
+);
+CREATE TABLE award_attempts (
+  signature TEXT PRIMARY KEY,
+  epoch_index TEXT NOT NULL, action_kind TEXT NOT NULL,
+  owner TEXT, referrer TEXT, expected_pool TEXT,
+  status TEXT NOT NULL CHECK(status IN
+    ('pending','finalized_success','finalized_failure')),
+  signed_transaction BLOB NOT NULL, signed_sha256 TEXT NOT NULL,
+  last_valid_block_height INTEGER NOT NULL, observed_slot INTEGER NOT NULL,
+  finalized_slot INTEGER, created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX award_one_pending ON award_attempts(status)
+  WHERE status='pending';`;
+
+/** One-time explicit provisioning. A normal worker never creates a missing
+ * journal, because losing it would lose an unresolved signed signature. */
+export function bootstrapV4AwardJournal(path: string,
+  identity: V4AwardSenderIdentity): void {
+  validateIdentity(identity);
+  checkedPrivatePath(path, false);
+  const descriptor = openSync(path, "wx", 0o600);
+  closeSync(descriptor);
+  const db = new DatabaseSync(path);
+  try {
+    chmodSync(path, 0o600);
+    db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;");
+    db.exec(SCHEMA);
+    db.prepare("INSERT INTO award_meta(id,identity) VALUES(1,?)")
+      .run(JSON.stringify(identity));
+  } finally { db.close(); }
+}
+
+function openJournal(path: string, identity: V4AwardSenderIdentity):
+  { db: DatabaseSync; lock: V4SponsorWorkerLock } {
+  validateIdentity(identity);
+  checkedPrivatePath(path, true);
+  const lock = V4SponsorWorkerLock.acquire(path);
+  try {
+    const db = new DatabaseSync(path, { timeout: 0 });
+    try {
+      db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;");
+      const saved = db.prepare("SELECT identity FROM award_meta WHERE id=1")
+        .get() as { identity: string } | undefined;
+      if (!saved || saved.identity !== JSON.stringify(identity)) {
+        throw new Error("V4 award journal deployment or payer identity differs");
+      }
+      return { db, lock };
+    } catch (error) { db.close(); throw error; }
+  } catch (error) { lock.close(); throw error; }
+}
+
+/** Source-only, one-signature-at-a-time payout sender. Unknown inclusion keeps
+ * its signed bytes in the private SQLite journal. After blockhash expiry it
+ * halts rather than creating a new signature without an archival absence proof. */
+export class SourceOnlyV4AwardSender {
+  private readonly db: DatabaseSync;
+  private readonly lock: V4SponsorWorkerLock;
+  private readonly journalPath: string;
+  private readonly identity: V4AwardSenderIdentity;
+  private readonly payer: Keypair;
+  private readonly planner: Pick<SourceOnlyV4AwardKeeper, "program" | "escrow" | "prepare">;
+  private readonly providers: readonly [AwardRpc, AwardRpc];
+  private readonly transport: Sender;
+  private readonly assertDeployment: () => Promise<void>;
+  private closed = false;
+
+  private constructor(input: {
+    journalPath: string; identity: V4AwardSenderIdentity;
+    payer: Keypair;
+    planner: Pick<SourceOnlyV4AwardKeeper, "program" | "escrow" | "prepare">;
+    providers: readonly [AwardRpc, AwardRpc]; transport: Sender;
+    assertDeployment: () => Promise<void>;
+  }, opened: { db: DatabaseSync; lock: V4SponsorWorkerLock }) {
+    this.db = opened.db;
+    this.lock = opened.lock;
+    this.journalPath = input.journalPath;
+    this.identity = Object.freeze({ ...input.identity });
+    this.payer = Keypair.fromSecretKey(Uint8Array.from(input.payer.secretKey));
+    this.planner = Object.freeze({
+      program: new PublicKey(input.planner.program.toBuffer()),
+      escrow: new PublicKey(input.planner.escrow.toBuffer()),
+      prepare: input.planner.prepare.bind(input.planner),
+    });
+    this.providers = Object.freeze([input.providers[0], input.providers[1]]);
+    this.transport = Object.freeze({
+      sendRawTransaction: input.transport.sendRawTransaction.bind(input.transport),
+    });
+    this.assertDeployment = input.assertDeployment;
+    // Decode persisted bytes before this process can sign or send anything.
+    this.pending();
+  }
+
+  static open(input: {
+    journalPath: string; identity: V4AwardSenderIdentity;
+    payer: Keypair;
+    planner: Pick<SourceOnlyV4AwardKeeper, "program" | "escrow" | "prepare">;
+    providers: readonly [AwardRpc, AwardRpc]; transport: Sender;
+    assertDeployment: () => Promise<void>;
+    network: "devnet" | "localnet";
+  }): SourceOnlyV4AwardSender {
+    if (!input.payer.publicKey.equals(canonicalKey(input.identity.payer)) ||
+        !input.planner.program.equals(canonicalKey(input.identity.programId)) ||
+        !input.planner.escrow.equals(canonicalKey(input.identity.escrow)) ||
+        input.providers.length !== 2 || input.providers[0] === input.providers[1]) {
+      throw new Error("V4 award sender payer, planner, or providers differ");
+    }
+    assertIndependentReferralRpc(input.providers[0].rpcEndpoint,
+      input.providers[1].rpcEndpoint, input.network);
+    if (input.network === "devnet" &&
+        input.providers.some((rpc) => new URL(rpc.rpcEndpoint).protocol !== "https:")) {
+      throw new Error("V4 award sender Devnet RPCs require HTTPS");
+    }
+    const opened = openJournal(input.journalPath, input.identity);
+    try { return new SourceOnlyV4AwardSender(input, opened); }
+    catch (error) { opened.db.close(); opened.lock.close(); throw error; }
+  }
+
+  private halt(reason: string): never {
+    this.db.prepare("UPDATE award_meta SET halt_reason=? WHERE id=1").run(reason);
+    throw new Error(`V4 award sender halted: ${reason}`);
+  }
+  private ready(): void {
+    this.lock.assertExclusive(this.journalPath);
+    if (this.closed) throw new Error("V4 award sender is closed");
+    const row = this.db.prepare("SELECT halt_reason FROM award_meta WHERE id=1")
+      .get() as { halt_reason: string | null };
+    if (row.halt_reason) throw new Error("V4 award sender journal requires review");
+  }
+
+  private pending(): Pending | null {
+    const rows = this.db.prepare(`SELECT signature,epoch_index,action_kind,owner,
+      referrer,expected_pool,signed_transaction,signed_sha256,
+      last_valid_block_height,observed_slot FROM award_attempts
+      WHERE status='pending'`).all() as Pending[];
+    if (rows.length > 1) this.halt("multiple unresolved signatures");
+    const row = rows[0];
+    if (!row) return null;
+    try {
+      const epochIndex = BigInt(row.epoch_index);
+      const program = canonicalKey(this.identity.programId);
+      const escrow = canonicalKey(this.identity.escrow);
+      const [epoch] = PublicKey.findProgramAddressSync([
+        Buffer.from("referral_epoch_v4"), escrow.toBuffer(), u64(epochIndex),
+      ], program);
+      const tx = Transaction.from(Buffer.from(row.signed_transaction));
+      const ix = tx.instructions[0];
+      const kind = row.action_kind;
+      const expectedKeys = [escrow, epoch];
+      let expectedData: Buffer = disc(actionName[kind]);
+      if (kind === "publish") {
+        expectedData = Buffer.concat([expectedData, u64(epochIndex),
+          u64(BigInt(row.expected_pool!))]);
+      } else if (kind === "finalize" || kind === "claim") {
+        const owner = canonicalKey(row.owner!);
+        expectedKeys.push(PublicKey.findProgramAddressSync([
+          Buffer.from("referral_owner_epoch_v4"), escrow.toBuffer(),
+          u64(epochIndex), owner.toBuffer(),
+        ], program)[0]);
+        if (kind === "claim") expectedKeys.push(canonicalKey(row.referrer!));
+      }
+      const expectedWritables = kind === "claim"
+        ? [true, false, true, true] : expectedKeys.map(() => true);
+      const bytes = Buffer.from(row.signed_transaction);
+      if (!DECIMAL.test(row.epoch_index) || !Object.hasOwn(actionName, kind) ||
+          !Number.isSafeInteger(row.last_valid_block_height) ||
+          row.last_valid_block_height < 0 ||
+          !Number.isSafeInteger(row.observed_slot) || row.observed_slot < 0 ||
+          !tx.serialize().equals(bytes) || !tx.verifySignatures() ||
+          tx.signatures.length !== 1 || !tx.feePayer?.equals(this.payer.publicKey) ||
+          !tx.signature || base58(tx.signature) !== row.signature ||
+          hash(bytes) !== row.signed_sha256 ||
+          tx.instructions.length !== 1 || !ix.programId.equals(program) ||
+          !ix.data.equals(expectedData) || ix.keys.length !== expectedKeys.length ||
+          ix.keys.some((key, index) => !key.pubkey.equals(expectedKeys[index]) ||
+            key.isSigner || key.isWritable !== expectedWritables[index])) {
+        this.halt("persisted signed award differs from reviewed instruction");
+      }
+    } catch { this.halt("persisted signed award is malformed"); }
+    return row;
+  }
+
+  private resolve(row: Pending, status: "finalized_success" | "finalized_failure",
+    slot: number): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = this.db.prepare(`UPDATE award_attempts SET status=?,
+        finalized_slot=? WHERE signature=? AND status='pending'`)
+        .run(status, slot, row.signature);
+      if (result.changes !== 1) throw new Error("V4 award pending row changed");
+      if (status === "finalized_failure") this.db.prepare(
+        "UPDATE award_meta SET halt_reason=? WHERE id=1")
+        .run("finalized award transaction failed; inspect the exact receipt");
+      this.db.exec("COMMIT");
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+  }
+
+  private async sendSaved(row: Pending): Promise<V4AwardSendResult> {
+    this.ready();
+    await this.assertDeployment();
+    this.ready();
+    try {
+      const returned = await this.transport.sendRawTransaction(
+        Buffer.from(row.signed_transaction), { skipPreflight: false,
+          maxRetries: 0 });
+      if (returned !== row.signature) {
+        this.halt("RPC returned a different award signature");
+      }
+      return { kind: "submitted", epochIndex: row.epoch_index,
+        signature: row.signature };
+    } catch (error) {
+      if ((error as Error).message.startsWith("V4 award sender halted:")) throw error;
+      return { kind: "submission_unknown", epochIndex: row.epoch_index,
+        signature: row.signature };
+    }
+  }
+
+  private async run(epochIndex: bigint): Promise<V4AwardSendResult> {
+    this.ready();
+    const pending = this.pending();
+    if (pending) {
+      let statuses: Awaited<ReturnType<AwardRpc["getSignatureStatuses"]>>[];
+      try { statuses = await Promise.all(this.providers.map((rpc) =>
+        rpc.getSignatureStatuses([pending.signature], {
+          searchTransactionHistory: true }))); }
+      catch { throw new Error("V4 award receipt providers are unavailable"); }
+      const [a, b] = statuses.map((result) => result.value[0] ?? null);
+      if (a?.confirmationStatus === "finalized" &&
+          b?.confirmationStatus === "finalized") {
+        if (!Number.isSafeInteger(a.slot) || a.slot < 0 ||
+            a.slot !== b.slot || JSON.stringify(a.err) !== JSON.stringify(b.err)) {
+          this.halt("finalized award receipts disagree");
+        }
+        const kind = a.err === null ? "finalized_success" : "finalized_failure";
+        this.resolve(pending, kind, a.slot);
+        return { kind, epochIndex: pending.epoch_index,
+          signature: pending.signature };
+      }
+      let heights: number[];
+      try { heights = await Promise.all(this.providers.map((rpc) =>
+        rpc.getBlockHeight("finalized"))); }
+      catch { throw new Error("V4 award block heights are unavailable"); }
+      if (heights.some((height) => !Number.isSafeInteger(height) || height < 0)) {
+        throw new Error("V4 award finalized block height is invalid");
+      }
+      if (Math.min(...heights) > pending.last_valid_block_height) {
+        this.halt("expired award signature needs checked archival absence");
+      }
+      return await this.sendSaved(pending);
+    }
+    await this.assertDeployment();
+    this.ready();
+    const latest = await this.providers[0].getLatestBlockhashAndContext("finalized");
+    if (!Number.isSafeInteger(latest.context.slot) || latest.context.slot < 0 ||
+        !Number.isSafeInteger(latest.value.lastValidBlockHeight) ||
+        latest.value.lastValidBlockHeight < 0) {
+      throw new Error("V4 award blockhash context is invalid");
+    }
+    const action = await this.planner.prepare(epochIndex, latest.context.slot);
+    if (!action) return { kind: "idle", epochIndex: epochIndex.toString() };
+    if (action.epochIndex !== epochIndex ||
+        !action.instruction.programId.equals(this.planner.program)) {
+      this.halt("V4 award planner returned a different action");
+    }
+    const [epoch] = PublicKey.findProgramAddressSync([
+      Buffer.from("referral_epoch_v4"), this.planner.escrow.toBuffer(),
+      u64(epochIndex),
+    ], this.planner.program);
+    const expectedKeys = [this.planner.escrow, epoch];
+    let expectedData = disc(actionName[action.kind]);
+    if (action.kind === "publish") {
+      if (action.expectedPool === undefined || action.owner || action.referrer) {
+        this.halt("V4 award publication fields differ");
+      }
+      expectedData = Buffer.concat([expectedData, u64(epochIndex),
+        u64(action.expectedPool)]);
+    } else if (action.kind === "finalize" || action.kind === "claim") {
+      if (!action.owner || action.expectedPool !== undefined ||
+          (action.kind === "claim") !== Boolean(action.referrer)) {
+        this.halt("V4 owner award fields differ");
+      }
+      expectedKeys.push(PublicKey.findProgramAddressSync([
+        Buffer.from("referral_owner_epoch_v4"),
+        this.planner.escrow.toBuffer(), u64(epochIndex),
+        action.owner.toBuffer(),
+      ], this.planner.program)[0]);
+      if (action.kind === "claim") expectedKeys.push(action.referrer!);
+    } else if (action.kind !== "release" || action.owner || action.referrer ||
+        action.expectedPool !== undefined) {
+      this.halt("V4 award action differs from the reviewed ABI");
+    }
+    const writable = action.kind === "claim" ? [true, false, true, true] :
+      expectedKeys.map(() => true);
+    if (!action.instruction.data.equals(expectedData) ||
+        action.instruction.keys.length !== expectedKeys.length ||
+        action.instruction.keys.some((key, index) =>
+          !key.pubkey.equals(expectedKeys[index]) || key.isSigner ||
+          key.isWritable !== writable[index])) {
+      this.halt("V4 award planner instruction differs from the reviewed ABI");
+    }
+    await this.assertDeployment();
+    this.ready();
+    const [balanceA, balanceB, heightA, heightB] = await Promise.all([
+      this.providers[0].getBalance(this.payer.publicKey, "finalized"),
+      this.providers[1].getBalance(this.payer.publicKey, "finalized"),
+      this.providers[0].getBlockHeight("finalized"),
+      this.providers[1].getBlockHeight("finalized"),
+    ]);
+    if (![balanceA, balanceB, heightA, heightB].every((value) =>
+      Number.isSafeInteger(value) && value >= 0) ||
+        Math.min(balanceA, balanceB) < 1_000_000 ||
+        latest.value.lastValidBlockHeight - Math.max(heightA, heightB) < 40) {
+      throw new Error("V4 award fee payer or blockhash margin is insufficient");
+    }
+    const tx = new Transaction({ feePayer: this.payer.publicKey,
+      recentBlockhash: latest.value.blockhash });
+    tx.add(action.instruction);
+    tx.sign(this.payer);
+    const bytes = tx.serialize();
+    if (!tx.signature) throw new Error("V4 award transaction has no signature");
+    const signature = base58(tx.signature);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare(`INSERT INTO award_attempts(signature,epoch_index,
+        action_kind,owner,referrer,expected_pool,status,signed_transaction,
+        signed_sha256,last_valid_block_height,observed_slot,created_at)
+        VALUES(?,?,?,?,?,?,'pending',?,?,?,?,?)`).run(signature,
+        epochIndex.toString(), action.kind, action.owner?.toBase58() ?? null,
+        action.referrer?.toBase58() ?? null,
+        action.expectedPool?.toString() ?? null, bytes, hash(bytes),
+        latest.value.lastValidBlockHeight, latest.context.slot, Date.now());
+      this.db.exec("COMMIT");
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    const saved = this.pending();
+    if (!saved || saved.signature !== signature) {
+      this.halt("signed award was not durably recovered");
+    }
+    return await this.sendSaved(saved);
+  }
+
+  runOnce(epochIndex: bigint): Promise<V4AwardSendResult> {
+    if (this.closed || epochIndex < 0n || epochIndex > MAX_U64) {
+      throw new Error("V4 award sender is closed or epoch is invalid");
+    }
+    return this.lock.runExclusive(this.journalPath, () => this.run(epochIndex));
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    await this.lock.drainAndClose();
+    this.db.close();
+  }
+}
