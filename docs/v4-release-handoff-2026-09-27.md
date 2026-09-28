@@ -241,6 +241,17 @@ The panel does not yet provide a V4 wager path for a player without an invite;
 release needs a reviewed non-referral route or an explicit onboarding policy
 with a valid referrer. Do not open the V4 game switch for general play until
 that path and its disclosure are settled.
+A source-only unbound placement inspector now accepts exactly the staged V4
+`place_play_bet` ABI. It checks canonical delegate-signed bytes, ordered PDA
+metas, wager arguments, and a bounded sponsor fee policy, and rejects referral
+instructions or extra actions. Four focused tests and the full engine suite
+passed. It has no signer, RPC, journal, HTTP route, or browser activation.
+The remaining unbound route must independently quote the same chain state
+through two providers, reserve in the same sponsor wallet journal, reconcile
+placements and cashouts, recover PlayBet rent, and route the browser only when
+that gateway is available. A binding-aware routing policy must also decide
+when a bound wallet may choose ordinary non-rewarding play, such as when the
+campaign is closed. None of these steps is established by this inspector.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet
