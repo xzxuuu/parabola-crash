@@ -8,12 +8,14 @@ import { Keypair, PublicKey, SystemProgram, Transaction,
   type ParsedBlockResponse } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { backupV4SponsorJournal } from "../src/referral-v4-sponsor-backup.ts";
-import { V4SponsorLedger, type V4SponsorIntent,
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN, type V4SponsorIntent,
   type V4SponsorLedgerLimits } from "../src/referral-v4-sponsor-ledger.ts";
 import { assertVerifiedV4SponsorAbsence, auditDurableV4SponsorAbsenceTranscript,
   clearV4SponsorHaltAfterAbsenceAudit,
   proveV4SponsorPlacementAbsent,
+  proveV4UnboundPlacementAbsent,
   resolveProvenAbsentV4SponsorPlacement,
+  resolveProvenAbsentV4UnboundPlacement,
   type V4SponsorAbsenceRpc } from "../src/referral-v4-sponsor-absence.ts";
 import { V4SponsorWorkerLock }
   from "../src/referral-v4-sponsor-worker-lock.ts";
@@ -37,7 +39,8 @@ const limits: V4SponsorLedgerLimits = {
   uniqueOwnersPerEpoch: 10, uniqueOwnersPerReferrerEpoch: 10,
   ownerActionsPerWindow: 10, referrerActionsPerWindow: 10,
   globalActionsPerWindow: 10, actionWindowMs: 60_000,
-  campaigns: { A: { permanentLamports: 100_000n } },
+  campaigns: { A: { permanentLamports: 100_000n },
+    [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 100_000n } },
 };
 const base58 = (bytes: Uint8Array): string => {
   const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -82,7 +85,7 @@ function rpc(state: State): V4SponsorAbsenceRpc {
   } as unknown as V4SponsorAbsenceRpc;
 }
 function fixture(options: { late?: boolean; floor?: boolean;
-  journalPath?: string } = {}) {
+  journalPath?: string; unbound?: boolean } = {}) {
   const late = options.late ?? false;
   const floorSlot = 2_000;
   const floorHeight = 2_098;
@@ -95,11 +98,18 @@ function fixture(options: { late?: boolean; floor?: boolean;
     genesisHash: DEVNET_GENESIS_HASH, programId: DEVNET_PROGRAM_ID,
     programDataSha256: pin, sponsor: sponsor.publicKey.toBase58(),
   }, limits);
+  const owner = address();
+  const playBetAddress = address();
   const input: V4SponsorIntent = {
-    campaign: "A", round: address(), owner: address(), referrer: address(),
-    epochIndex: 1n, playBetAddress: address(), ownerVolumeAddress: address(),
+    ...(options.unbound ? { routeKind: "unbound" as const } : {}),
+    campaign: options.unbound ? V4_UNBOUND_CAMPAIGN : "A",
+    round: address(), owner, referrer: options.unbound ? owner : address(),
+    epochIndex: options.unbound ? 0n : 1n,
+    playBetAddress,
+    ownerVolumeAddress: options.unbound ? playBetAddress : address(),
     message: tx.serializeMessage(), lastValidBlockHeight: late ? 2_101n : 201n,
-    firstOwnerInEpoch: true, ownerRentLamports: 100n,
+    firstOwnerInEpoch: !options.unbound,
+    ownerRentLamports: options.unbound ? 0n : 100n,
     playBetRentLamports: 200n, maximumFeeLamports: 10n,
     observedSponsorBalanceLamports: 100_000n,
     observedSlot: late ? 2_002n : 100n,
@@ -124,7 +134,8 @@ function fixture(options: { late?: boolean; floor?: boolean;
     data: Buffer.from(programData), program: Buffer.from(programAccount),
     endpoint: "https://audit.example/rpc" };
   return { ledger, input, admission, tx, one, two,
-    prove: () => proveV4SponsorPlacementAbsent(ledger, admission.key,
+    prove: () => (options.unbound ? proveV4UnboundPlacementAbsent
+      : proveV4SponsorPlacementAbsent)(ledger, admission.key,
       rpc(one), rpc(two)) };
 }
 
@@ -420,4 +431,110 @@ test("false floor block, copied proof, cross-ledger proof, and stale row never r
       proof), /no longer matches/);
     assert.equal(f.ledger.snapshot().pendingIntentCount, 1);
   } finally { f.ledger.close(); other.ledger.close(); }
+});
+
+test("unbound absence uses a route-bound proof and survives backup and restart", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "v4-unbound-absence-"));
+  const journalPath = join(directory, "sponsor.sqlite");
+  const f = fixture({ late: true, floor: true, unbound: true, journalPath });
+  try {
+    const worker = V4SponsorWorkerLock.acquire(journalPath);
+    try {
+      await worker.runExclusive(journalPath, async () => {
+        await assert.rejects(proveV4SponsorPlacementAbsent(f.ledger,
+          f.admission.key, rpc(f.one), rpc(f.two), worker),
+        /referral absence path/);
+        assert.equal(f.ledger.haltReason(), null);
+        const proof = await proveV4UnboundPlacementAbsent(f.ledger,
+          f.admission.key, rpc(f.one), rpc(f.two), worker);
+        assert.equal(proof.routeKind, "unbound");
+        assert.throws(() => resolveProvenAbsentV4SponsorPlacement(f.ledger,
+          proof, worker), /route differs/);
+        assert.throws(() => resolveProvenAbsentV4UnboundPlacement(f.ledger,
+          { ...proof }, worker), /not certified/);
+        assert.equal(f.ledger.snapshot().pendingIntentCount, 1);
+        resolveProvenAbsentV4UnboundPlacement(f.ledger, proof, worker);
+      });
+    } finally { worker.close(); }
+    assert.equal(f.ledger.snapshot().pendingIntentCount, 0);
+    assert.equal(f.ledger.snapshot().outstandingPlayBetRentLamports, 0n);
+    assert.equal(auditDurableV4SponsorAbsenceTranscript(f.ledger,
+      f.admission.key).blockCount, 5);
+    const backup = await backupV4SponsorJournal(journalPath,
+      join(directory, "snapshot.sqlite"));
+    assert.equal(backup.provenAbsences, 1);
+    f.ledger.close();
+    const reopened = new V4SponsorLedger(journalPath, {
+      genesisHash: DEVNET_GENESIS_HASH, programId: DEVNET_PROGRAM_ID,
+      programDataSha256: pin, sponsor: sponsor.publicKey.toBase58(),
+    }, limits);
+    try {
+      assert.equal(reopened.snapshot().pendingIntentCount, 0);
+      reopened.clearHaltAfterReconciliation();
+      assert.equal(reopened.haltReason(), null);
+      const row = reopened.db.prepare(`SELECT proof_json FROM
+        v4_sponsor_absence_transcripts WHERE intent_key=?`)
+        .get(f.admission.key) as { proof_json: string };
+      const altered = JSON.parse(row.proof_json) as Record<string, unknown>;
+      delete altered.routeKind;
+      reopened.db.prepare(`UPDATE v4_sponsor_absence_transcripts SET proof_json=?
+        WHERE intent_key=?`).run(JSON.stringify(altered), f.admission.key);
+      assert.throws(() => auditDurableV4SponsorAbsenceTranscript(reopened,
+        f.admission.key), /durable absence transcript differs/);
+    } finally { reopened.close(); }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("unbound archive holds signed and unsigned placements when inclusion is possible", async () => {
+  const unsigned = fixture({ unbound: true });
+  try {
+    unsigned.one.blocks.set(101, block(101, 100, 200,
+      [transaction(program, sponsor.publicKey, "7".repeat(87), true)]));
+    unsigned.two.blocks.set(101, unsigned.one.blocks.get(101)!);
+    await assert.rejects(unsigned.prove(), /possible sponsor V4 transaction/);
+    assert.equal(unsigned.ledger.snapshot().pendingIntentCount, 1);
+  } finally { unsigned.ledger.close(); }
+  const signed = fixture({ unbound: true });
+  try {
+    signed.tx.sign(sponsor);
+    signed.ledger.recordSigned(signed.admission.key, signed.tx.serialize(),
+      { nowMs: 1_000_001, observedBlockHeight: 200n });
+    signed.one.blocks.set(101, block(101, 100, 200,
+      [transaction(SystemProgram.programId, sponsor.publicKey,
+        base58(signed.tx.signature!), true)]));
+    signed.two.blocks.set(101, signed.one.blocks.get(101)!);
+    await assert.rejects(signed.prove(), /possible sponsor V4 transaction/);
+    assert.equal(signed.ledger.snapshot().pendingIntentCount, 1);
+  } finally { signed.ledger.close(); }
+  const pruned = fixture({ unbound: true });
+  try {
+    pruned.two.blocks.delete(101);
+    await assert.rejects(pruned.prove());
+    assert.equal(pruned.ledger.snapshot().pendingIntentCount, 1);
+  } finally { pruned.ledger.close(); }
+});
+
+test("signed unbound placement releases only after checked expiry with no inclusion", async () => {
+  const f = fixture({ unbound: true });
+  try {
+    f.tx.sign(sponsor);
+    f.ledger.recordSigned(f.admission.key, f.tx.serialize(),
+      { nowMs: 1_000_001, observedBlockHeight: 200n });
+    const proof = await f.prove();
+    assert.equal(proof.routeKind, "unbound");
+    assert.equal(proof.statusAtProof, "signed");
+    assert.equal(proof.signedSignature, base58(f.tx.signature!));
+    assert.equal(f.ledger.snapshot().pendingIntentCount, 1);
+    resolveProvenAbsentV4UnboundPlacement(f.ledger, proof);
+    const row = f.ledger.db.prepare(`SELECT status,actual_owner_rent,
+      actual_bet_rent,actual_fee FROM v4_sponsor_intents WHERE intent_key=?`)
+      .get(f.admission.key) as Record<string, string>;
+    assert.equal(row.status, "proven_absent");
+    assert.equal(row.actual_owner_rent, "0");
+    assert.equal(row.actual_bet_rent, "0");
+    assert.equal(row.actual_fee, "0");
+    assert.equal(f.ledger.snapshot().pendingIntentCount, 0);
+    assert.equal(auditDurableV4SponsorAbsenceTranscript(f.ledger,
+      f.admission.key).blockCount, 6);
+  } finally { f.ledger.close(); }
 });

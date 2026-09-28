@@ -30,6 +30,7 @@ import { signPreparedV4PlacementWithLocalKey, signPreparedV4UnboundWithLocalKey,
   signReservedV4CloseWithLocalKey, signClaimedV4CashoutWithLocalKey }
   from "./referral-v4-sponsor-local-signer.ts";
 import { proveV4SponsorPlacementAbsent, resolveProvenAbsentV4SponsorPlacement,
+  proveV4UnboundPlacementAbsent, resolveProvenAbsentV4UnboundPlacement,
   type V4SponsorAbsenceRpc } from "./referral-v4-sponsor-absence.ts";
 import { proveV4SponsorCloseAbsent, resolveProvenAbsentV4SponsorClose }
   from "./referral-v4-sponsor-close-absence.ts";
@@ -264,6 +265,15 @@ export class V4SponsorSerialWorker {
         this.archivalRpcs[0], this.archivalRpcs[1], this.lock);
       this.lock.assertHeld(this.ledger.journalPath!);
       return resolveProvenAbsentV4SponsorPlacement(this.ledger, proof, this.lock);
+    });
+  }
+
+  proveAndResolveUnboundPlacementAbsent(intentKey: string) {
+    return this.exclusive(async () => {
+      const proof = await proveV4UnboundPlacementAbsent(this.ledger, intentKey,
+        this.archivalRpcs[0], this.archivalRpcs[1], this.lock);
+      this.lock.assertHeld(this.ledger.journalPath!);
+      return resolveProvenAbsentV4UnboundPlacement(this.ledger, proof, this.lock);
     });
   }
 

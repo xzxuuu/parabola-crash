@@ -74,8 +74,9 @@ export class V4SponsorRecovery {
         await this.clearAfterReview();
         return { kind: "ready" };
       }
-      if (row.kind === "placement" && row.route_kind !== "referral") {
-        throw new Error("V4 unbound placement restart recovery lacks a reviewed absence path");
+      if (row.kind === "placement" &&
+          row.route_kind !== "referral" && row.route_kind !== "unbound") {
+        throw new Error("V4 recovery placement route is corrupt");
       }
       if (mode === "receipt" && row.status === "reserved_unsigned") {
         return { kind: "needs_absence", family: row.kind, key: row.key };
@@ -89,7 +90,9 @@ export class V4SponsorRecovery {
       let result: { kind: string };
       try {
         result = row.kind === "placement"
-          ? await this.worker.retryPlacement(row.key)
+          ? row.route_kind === "unbound"
+            ? await this.worker.retryUnboundPlacement(row.key)
+            : await this.worker.retryPlacement(row.key)
           : row.kind === "cashout"
             ? await this.worker.retryCashout(row.key)
             : await this.worker.retryClose(row.key);
@@ -127,7 +130,11 @@ export class V4SponsorRecovery {
 
   private async proveAbsent(row: Pending): Promise<V4SponsorRecoveryResult> {
     if (row.kind === "placement") {
-      await this.worker.proveAndResolvePlacementAbsent(row.key);
+      if (row.route_kind === "unbound") {
+        await this.worker.proveAndResolveUnboundPlacementAbsent(row.key);
+      } else {
+        await this.worker.proveAndResolvePlacementAbsent(row.key);
+      }
     } else if (row.kind === "cashout") {
       await this.worker.proveAndResolveCashoutAbsent(row.key);
     } else {

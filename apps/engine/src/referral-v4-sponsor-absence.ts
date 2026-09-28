@@ -15,6 +15,8 @@ export type V4SponsorAbsenceRpc = Pick<Connection,
 
 export type VerifiedV4SponsorAbsence = Readonly<{
   key: string;
+  /** Omitted for existing referral proofs and transcripts. */
+  routeKind?: "unbound";
   messageSha256: string;
   sponsor: string;
   programId: string;
@@ -47,7 +49,8 @@ const certified = new WeakMap<VerifiedV4SponsorAbsence,
     blocks: readonly string[]; transcriptSha256: string;
     operation: object | null }>();
 type PendingRow = Record<string, unknown> & {
-  intent_key: string; status: string; message_sha256: string; signature_hex: string | null;
+  intent_key: string; route_kind: "referral" | "unbound";
+  status: string; message_sha256: string; signature_hex: string | null;
   observed_slot: string; observed_block_height: string; last_valid_block_height: string;
   play_bet_address: string; round: string; owner: string; owner_volume_address: string;
   finalized_floor_slot: string | null;
@@ -121,6 +124,7 @@ function pendingRow(ledger: V4SponsorLedger, intentKey: string): PendingRow {
     .get(intentKey) as PendingRow | undefined;
   if (!row) fail("pending journal intent is missing or corrupt");
   if (row.intent_key !== intentKey ||
+      (row.route_kind !== "referral" && row.route_kind !== "unbound") ||
       (row.status !== "reserved_unsigned" && row.status !== "signed") ||
       !/^[0-9a-f]{64}$/.test(row.message_sha256) ||
       ![row.play_bet_address, row.round, row.owner, row.owner_volume_address].every(key) ||
@@ -291,15 +295,16 @@ export async function pinnedProgramData(primary: V4SponsorAbsenceRpc,
  * transaction leaves the reservation held. The terminal block itself has a
  * checked height above the saved last-valid height. A processed quote slot can
  * be on a dropped fork, so this also inspects the pinned deployment block. */
-export async function proveV4SponsorPlacementAbsent(ledger: V4SponsorLedger,
+async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
   intentKey: string, primary: V4SponsorAbsenceRpc,
   audit: V4SponsorAbsenceRpc,
-  worker?: V4SponsorWorkerLock): Promise<VerifiedV4SponsorAbsence> {
+  worker: V4SponsorWorkerLock | undefined,
+  routeKind: "referral" | "unbound"): Promise<VerifiedV4SponsorAbsence> {
   const operation = requireV4SponsorExclusive(ledger, worker);
   const route = ledger.db.prepare(`SELECT route_kind FROM v4_sponsor_intents
     WHERE intent_key = ?`).get(intentKey) as { route_kind: string } | undefined;
-  if (!route || route.route_kind !== "referral") {
-    fail("referral absence path cannot release an unbound placement");
+  if (!route || route.route_kind !== routeKind) {
+    fail(`${routeKind} absence path cannot release a different placement route`);
   }
   // Prevent a still-live process from signing or admitting while reads run.
   ledger.halt("V4 sponsor absence proof in progress; pending intent remains held");
@@ -377,7 +382,9 @@ export async function proveV4SponsorPlacementAbsent(ledger: V4SponsorLedger,
     }
     assertNoPossibleSponsorPlacement(anchor, signedSignature);
     const transcript: string[] = [];
-    const transcriptHash = createHash("sha256").update("PARABOLA_V4_SPONSOR_ABSENCE_TRANSCRIPT_V1\n");
+    const transcriptHash = createHash("sha256").update(routeKind === "unbound"
+      ? "PARABOLA_V4_SPONSOR_UNBOUND_ABSENCE_TRANSCRIPT_V1\n"
+      : "PARABOLA_V4_SPONSOR_ABSENCE_TRANSCRIPT_V1\n");
     let transcriptBytes = 0;
     const recordBlock = (block: CheckedBlock) => {
       const encoded = JSON.stringify(block);
@@ -391,7 +398,9 @@ export async function proveV4SponsorPlacementAbsent(ledger: V4SponsorLedger,
     recordBlock(anchor);
     let previous = anchor;
     let terminal: CheckedBlock | null = null;
-    const digest = createHash("sha256").update("PARABOLA_V4_SPONSOR_ABSENCE_V1\n")
+    const digest = createHash("sha256").update(routeKind === "unbound"
+      ? "PARABOLA_V4_SPONSOR_UNBOUND_ABSENCE_V1\n"
+      : "PARABOLA_V4_SPONSOR_ABSENCE_V1\n")
       .update(`${ledger.identity.genesisHash}:${ledger.identity.programId}:` +
         `${ledger.identity.programDataSha256}:${ledger.identity.sponsor}:` +
         `${providerHosts[0]}:${providerHosts[1]}:` +
@@ -428,6 +437,7 @@ export async function proveV4SponsorPlacementAbsent(ledger: V4SponsorLedger,
     }
     const proof: VerifiedV4SponsorAbsence = Object.freeze({
       key: intentKey, messageSha256: original.message_sha256,
+      ...(routeKind === "unbound" ? { routeKind: "unbound" as const } : {}),
       sponsor: ledger.identity.sponsor, programId: ledger.identity.programId,
       programDataSha256: ledger.identity.programDataSha256,
       genesisHash: ledger.identity.genesisHash,
@@ -454,6 +464,24 @@ export async function proveV4SponsorPlacementAbsent(ledger: V4SponsorLedger,
   }
 }
 
+export function proveV4SponsorPlacementAbsent(ledger: V4SponsorLedger,
+  intentKey: string, primary: V4SponsorAbsenceRpc,
+  audit: V4SponsorAbsenceRpc,
+  worker?: V4SponsorWorkerLock): Promise<VerifiedV4SponsorAbsence> {
+  return proveV4PlacementAbsentForRoute(ledger, intentKey, primary, audit,
+    worker, "referral");
+}
+
+/** The archive scan is instruction-agnostic and blocks any sponsor/program
+ * interaction. Unbound proofs use a distinct route and digest domain. */
+export function proveV4UnboundPlacementAbsent(ledger: V4SponsorLedger,
+  intentKey: string, primary: V4SponsorAbsenceRpc,
+  audit: V4SponsorAbsenceRpc,
+  worker?: V4SponsorWorkerLock): Promise<VerifiedV4SponsorAbsence> {
+  return proveV4PlacementAbsentForRoute(ledger, intentKey, primary, audit,
+    worker, "unbound");
+}
+
 /** A copied JSON object, another ledger instance, or a stale journal row is
  * never sufficient authority to free reserved rent or sponsor budget. */
 export function assertVerifiedV4SponsorAbsence(proof: VerifiedV4SponsorAbsence,
@@ -468,7 +496,9 @@ export function assertVerifiedV4SponsorAbsence(proof: VerifiedV4SponsorAbsence,
     fail("absence proof is not certified for this halted sponsor journal");
   }
   const row = pendingRow(ledger, intentKey);
-  if (rowDigest(row) !== state.rowDigest ||
+  if ((row.route_kind === "unbound" ? proof.routeKind !== "unbound"
+    : proof.routeKind !== undefined) ||
+      rowDigest(row) !== state.rowDigest ||
       row.status !== proof.statusAtProof || row.message_sha256 !== proof.messageSha256 ||
       (row.signature_hex === null ? null :
         base58(Buffer.from(row.signature_hex, "hex"))) !== proof.signedSignature ||
@@ -483,11 +513,16 @@ export function assertVerifiedV4SponsorAbsence(proof: VerifiedV4SponsorAbsence,
  * produced it. The proof remains in-process only; the transition commits its
  * digest and terminal block to the durable journal. The intent key stays
  * burned to prevent a later duplicate sponsor signature for this wager. */
-export function resolveProvenAbsentV4SponsorPlacement(ledger: V4SponsorLedger,
+function resolveProvenAbsentV4PlacementForRoute(ledger: V4SponsorLedger,
   proof: VerifiedV4SponsorAbsence,
-  worker?: V4SponsorWorkerLock): Readonly<{ key: string; blockDigest: string;
+  worker: V4SponsorWorkerLock | undefined,
+  routeKind: "referral" | "unbound"): Readonly<{ key: string; blockDigest: string;
     terminalSlot: number; terminalBlockHeight: number }> {
   const operation = requireV4SponsorExclusive(ledger, worker);
+  if (routeKind === "unbound" ? proof.routeKind !== "unbound"
+    : proof.routeKind !== undefined) {
+    fail("absence proof route differs from release path");
+  }
   assertVerifiedV4SponsorAbsence(proof, ledger, proof.key);
   const state = certified.get(proof)!;
   if (state.operation !== operation) {
@@ -550,6 +585,20 @@ export function resolveProvenAbsentV4SponsorPlacement(ledger: V4SponsorLedger,
   }
 }
 
+export function resolveProvenAbsentV4SponsorPlacement(ledger: V4SponsorLedger,
+  proof: VerifiedV4SponsorAbsence,
+  worker?: V4SponsorWorkerLock): Readonly<{ key: string; blockDigest: string;
+    terminalSlot: number; terminalBlockHeight: number }> {
+  return resolveProvenAbsentV4PlacementForRoute(ledger, proof, worker, "referral");
+}
+
+export function resolveProvenAbsentV4UnboundPlacement(ledger: V4SponsorLedger,
+  proof: VerifiedV4SponsorAbsence,
+  worker?: V4SponsorWorkerLock): Readonly<{ key: string; blockDigest: string;
+    terminalSlot: number; terminalBlockHeight: number }> {
+  return resolveProvenAbsentV4PlacementForRoute(ledger, proof, worker, "unbound");
+}
+
 /** Recheck the durable normalized transcript after a process restart. This
  * verifies its internal commitments and classification, not the historical
  * truth of two RPC responses once their blocks have been pruned. */
@@ -575,7 +624,9 @@ export function auditDurableV4SponsorAbsenceTranscript(ledger: V4SponsorLedger,
     const proof = JSON.parse(header.proof_json) as Record<string, unknown>;
     const observedHeight = decimal(String(proof.observedBlockHeight), "stored observed height");
     const lastValid = decimal(String(proof.lastValidBlockHeight), "stored expiry height");
-    if (proof.key !== intentKey || proof.genesisHash !== ledger.identity.genesisHash ||
+    if ((row.route_kind === "unbound" ? proof.routeKind !== "unbound"
+        : proof.routeKind !== undefined) ||
+        proof.key !== intentKey || proof.genesisHash !== ledger.identity.genesisHash ||
         proof.programId !== ledger.identity.programId ||
         proof.programDataSha256 !== ledger.identity.programDataSha256 ||
         proof.sponsor !== ledger.identity.sponsor ||
@@ -610,7 +661,9 @@ export function auditDurableV4SponsorAbsenceTranscript(ledger: V4SponsorLedger,
       .all(intentKey) as Array<{ sequence: number; slot: number;
         block_json: string; block_sha256: string }>;
     if (blocks.length !== header.block_count) fail("durable absence block count differs");
-    const transcriptHash = createHash("sha256").update("PARABOLA_V4_SPONSOR_ABSENCE_TRANSCRIPT_V1\n");
+    const transcriptHash = createHash("sha256").update(row.route_kind === "unbound"
+      ? "PARABOLA_V4_SPONSOR_UNBOUND_ABSENCE_TRANSCRIPT_V1\n"
+      : "PARABOLA_V4_SPONSOR_ABSENCE_TRANSCRIPT_V1\n");
     let totalBytes = 0;
     const checked: CheckedBlock[] = [];
     for (const [index, entry] of blocks.entries()) {
@@ -682,7 +735,9 @@ export function auditDurableV4SponsorAbsenceTranscript(ledger: V4SponsorLedger,
         BigInt(last.blockHeight) <= lastValid) {
       fail("durable absence terminal block differs");
     }
-    const digest = createHash("sha256").update("PARABOLA_V4_SPONSOR_ABSENCE_V1\n")
+    const digest = createHash("sha256").update(row.route_kind === "unbound"
+      ? "PARABOLA_V4_SPONSOR_UNBOUND_ABSENCE_V1\n"
+      : "PARABOLA_V4_SPONSOR_ABSENCE_V1\n")
       .update(`${proof.genesisHash}:${proof.programId}:` +
         `${proof.programDataSha256}:${proof.sponsor}:` +
         `${(proof.providerHosts as string[])[0]}:${(proof.providerHosts as string[])[1]}:` +

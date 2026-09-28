@@ -11,12 +11,6 @@ import { reconcileV4SponsorPlacement, type V4SponsorReceiptRpc }
 import { reviewExactV4SponsorRetryV1,
   type V4SponsorLifecycleRpcs }
   from "../src/referral-v4-sponsor-lifecycle.ts";
-import { V4SponsorRecovery, V4_RESTART_HALT }
-  from "../src/referral-v4-sponsor-recovery.ts";
-import type { V4SponsorSerialWorker }
-  from "../src/referral-v4-sponsor-serial-worker.ts";
-import type { V4SponsorWorkerLock }
-  from "../src/referral-v4-sponsor-worker-lock.ts";
 
 const hash = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -248,20 +242,6 @@ test("referral exact-byte retry cannot broadcast an unbound placement", async ()
     const { key } = placed(journal);
     await assert.rejects(reviewExactV4SponsorRetryV1(journal, key,
       [] as unknown as V4SponsorLifecycleRpcs), /cannot broadcast a different placement route/);
-    assert.equal(journal.snapshot(1_000_002).pendingIntentCount, 1);
-  } finally { journal.close(); }
-});
-
-test("restart recovery keeps an unbound row halted pending archival review", async () => {
-  const journal = ledger();
-  try {
-    placed(journal);
-    journal.halt(V4_RESTART_HALT);
-    const recovery = new V4SponsorRecovery(journal,
-      {} as V4SponsorSerialWorker, {} as V4SponsorWorkerLock,
-      [] as unknown as ConstructorParameters<typeof V4SponsorRecovery>[3]);
-    await assert.rejects(recovery.runOnce("receipt"), /lacks a reviewed absence path/);
-    assert.equal(journal.haltReason(), V4_RESTART_HALT);
     assert.equal(journal.snapshot(1_000_002).pendingIntentCount, 1);
   } finally { journal.close(); }
 });
