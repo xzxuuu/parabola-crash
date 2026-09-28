@@ -104,6 +104,14 @@ header match.
 | `apps/web/src/lib/v4-owner-cashout.test.ts` | `100e5715f81b370b37148ea5a327ea54c9093ff12b5e2be41b76b41fcbe12dc9` |
 | `apps/web/src/lib/v4-play-flow.ts` | `94084ca29e937256f95fb10fd56f2d21adb0abbb6fe3bc5ae7440e285741122a` |
 | `apps/web/src/lib/v4-play-flow.test.ts` | `2f09aa854173d4599debb7bb5c9c9c195dc22e2525797f854b0d5a026f7b613c` |
+| `apps/web/src/lib/v4-game-activation.ts` | `3fda004df30bc9fdb4a079e42df289d470aedc3070207087bea7d953498a3c19` |
+| `apps/web/src/lib/v4-game-activation.test.ts` | `28bdc21c126d8510bc711e86b2c7675e58d6119b64ce4876ed04850a5743ba7c` |
+| `apps/web/src/lib/v4-game-browser.ts` | `5f088dc95301064d1a1889211ab691fc3487d6501e7070e2743fe54839aa86b7` |
+| `apps/web/src/lib/v4-game-browser.test.ts` | `9aa71fde5a0e87918e954aab9750580aa553e1f6d8452076e08c10ccd38db4df` |
+| `apps/web/src/lib/engine-origin.ts` | `587095fe7e3304d8e62d23c79aa5fe569f9b03e80727f7b5f0e33a338978cc1a` |
+| `apps/web/src/lib/engine.ts` | `84ac45dda3a4bff80685643421700a491bc0f4fbd1466995af19e040bad6d5cd` |
+| `apps/web/scripts/sync-idl.mjs` | `74a38461e7c176437b18f0e3d57995aed319c2eb93840aadad2f43f24b7e7ddc` |
+| `apps/web/public/idl/crash_bankroll.v4.candidate.json` | `7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea` |
 | `apps/web/src/lib/play-session.test.ts` | `3ded77fa3b3fd78356abcce6dc0177e33e8eda11c1c4ab98f77fccb8b0a34c88` |
 | `apps/web/src/lib/v4-cashout-ticket-client.ts` | `1e5dbb396b642804608cca3f350a73356486fc922ba7708b15f4213eda596bc0` |
 | `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `f66812599cbaca5c226f62a0ba33f9a5bc5d2ecffd88fb89d8b8b35f8879bdac` |
@@ -120,7 +128,7 @@ header match.
 | `scripts/run-v4-sponsor-local-cycle.mjs` | `4ec298337968890f9922f294e583f0c4271b345b6134e4a00bcbd1e9cb28d2b5` |
 | `scripts/run-v4-sponsor-backup-cycle.mjs` | `29eedb0b228e8e1c1d4b2bc4d81ed44f6d2b20b7bb0fc62601516ad218e28b65` |
 | `scripts/run-v4-sponsor-backup-cycle.test.mjs` | `00c4bb6a04974d4294bba2d0b0a493c7a7380b57f2da5a821e8681fa98baa131` |
-| `scripts/check-v4-review-pins.mjs` | `808158e9c1ca223d9ecc54257ee5e454f3b9eb6df2cf42a1e7bf9548ff5934bc` |
+| `scripts/check-v4-review-pins.mjs` | `22d9b60bbf3795a51feb7242991b20038b6650e3bb7ae6568d2dc68f0146c32c` |
 | `scripts/smoke-v4-sponsor-close-absence.mjs` | `640b765d242879b60993de5c48a64d5c7e0d61678b0a3c86c7e2f27f08224fc2` |
 | `scripts/verify-v4-review-bundle.mjs` | `9477aa4a693f4f41c37bfa022886b5f0551305cdffe285c14dabba8fd92c7d88` |
 | `review-candidates/v4-devnet-2026-09-27/README.md` | `fb3aacf096890c0c33fb2c37ca5847d54ec9cd46292ac445c0c617dd0fc49d66` |

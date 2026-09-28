@@ -195,6 +195,18 @@ journal request fails or returns invalid data. It labels that journal state
 unverified and still refuses ticket creation without finalized journal proof.
 Disposing the flow during an account read prevents an old wallet position from
 returning to the UI. These behaviors are covered by source-only fake-RPC tests.
+A source-only browser activation gate now compares explicit release pins to the
+raw served V4 IDL, the full finalized upgradeable ProgramData account, the
+wallet RPC genesis, and both placement and cashout engine capabilities. The
+V4 candidate IDL is copied to a separate public asset by the web build; the
+live V2 IDL and game controls are unchanged. The browser adapter binds a
+reviewed in-memory session and one prepared placement to the existing V4 play
+flow only when the sponsor, program, network, IDL, and ProgramData agree.
+It has no live game-page mount or release pins configured. Tests cover a
+matching fixture and failures for changed code, IDL, network, sponsor, or
+disabled gateway. The next browser step is the complete V4 Play Balance
+component, including account funding, session authorization, one-use wager,
+ticketed cashout, on-chain position recovery, and owner wallet fallback.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet

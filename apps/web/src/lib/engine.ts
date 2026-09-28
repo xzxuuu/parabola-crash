@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { mergeRoundHistory } from "./round-history";
+import { engineUrl } from "./engine-origin";
+export { engineUrl } from "./engine-origin";
 
 export type RoundPhase = "betting" | "live" | "settling" | "revealed" | "refunded";
 
@@ -38,9 +40,6 @@ type EngineState = {
 };
 
 export type ConnectionStatus = "unconfigured" | "connecting" | "live" | "reconnecting" | "offline";
-
-const configuredUrl = process.env.NEXT_PUBLIC_ENGINE_URL?.replace(/\/$/, "") || "";
-export const engineUrl = configuredUrl || (process.env.NODE_ENV === "development" ? "http://localhost:8787" : "");
 
 function numeric(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return value;

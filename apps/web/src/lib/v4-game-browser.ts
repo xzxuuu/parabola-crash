@@ -1,0 +1,79 @@
+import { PublicKey, type Connection } from "@solana/web3.js";
+import { engineUrl } from "./engine-origin.ts";
+import { InMemoryPlaySession, type V4PreparedSponsoredPlacement }
+  from "./play-session.ts";
+import { loadV4GameActivation, type V4ActivationPins,
+  type V4GameActivation } from "./v4-game-activation.ts";
+import { SourceOnlyV4PlayFlow } from "./v4-play-flow.ts";
+import { createV4PlacementHttpApi } from "./v4-placement-client.ts";
+import { createV4CashoutTicketHttpApi } from "./v4-cashout-ticket-client.ts";
+
+/** Build-time release pins. A missing value keeps the candidate route off.
+ * The Devnet ELF digest is not a substitute for the full deployed ProgramData
+ * digest: that final hash exists only after the upgrade is finalized. */
+export function configuredV4GamePins(): V4ActivationPins {
+  return {
+    enabled: process.env.NEXT_PUBLIC_V4_GAME_ENABLED === "true",
+    programId: process.env.NEXT_PUBLIC_PROGRAM_ID?.trim() || "",
+    network: process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet",
+    programDataSha256: process.env.NEXT_PUBLIC_V4_PROGRAMDATA_SHA256?.trim() || "",
+    idlSha256: process.env.NEXT_PUBLIC_V4_IDL_SHA256?.trim() || "",
+    campaignIdHash: process.env.NEXT_PUBLIC_V4_CAMPAIGN_ID_HASH?.trim() || "",
+    policyHash: process.env.NEXT_PUBLIC_V4_POLICY_HASH?.trim() || "",
+    allowMainnetTransactions: process.env.NEXT_PUBLIC_ALLOW_MAINNET_TRANSACTIONS === "true",
+  };
+}
+
+/** Browser entry for the source-only V4 candidate. The route switch must be
+ * reviewed, configured, and deployed with the web bundle. The current V2 game
+ * does not call this function. */
+export async function loadConfiguredV4GameActivation(connection: Pick<Connection,
+  "getGenesisHash" | "getMultipleAccountsInfoAndContext">,
+  fetcher: typeof fetch = fetch): Promise<V4GameActivation> {
+  const pins = configuredV4GamePins();
+  if (!pins.enabled) throw new Error("V4 game route has not been released.");
+  if (!engineUrl) throw new Error("V4 game engine origin is not configured.");
+  const response = await fetcher("/idl/crash_bankroll.v4.candidate.json", {
+    cache: "no-store", credentials: "same-origin",
+  });
+  const length = Number(response.headers.get("content-length"));
+  if (!response.ok || (Number.isFinite(length) && length > 2_000_000)) {
+    throw new Error("V4 candidate IDL is unavailable or oversized.");
+  }
+  const idlBytes = new Uint8Array(await response.arrayBuffer());
+  if (idlBytes.length === 0 || idlBytes.length > 2_000_000) {
+    throw new Error("V4 candidate IDL is unavailable or oversized.");
+  }
+  return loadV4GameActivation({ connection, engineUrl, idlBytes,
+    pins, fetcher });
+}
+
+/** Bind an already reviewed, delegate-signed wager to both V4 HTTP clients.
+ * It is still one-use and journal/on-chain observations remain separate. */
+export function createActivatedV4PlayFlow(input: {
+  activation: V4GameActivation;
+  session: InMemoryPlaySession;
+  prepared: V4PreparedSponsoredPlacement;
+  connection: ConstructorParameters<typeof SourceOnlyV4PlayFlow>[0]["connection"];
+  engineOrigin: string;
+  fetcher?: typeof fetch;
+}): SourceOnlyV4PlayFlow {
+  const { activation, session, prepared } = input;
+  const review = activation.review;
+  if (!session.owner.equals(prepared.owner) ||
+      !session.delegate.equals(prepared.delegate) ||
+      !session.programId.equals(review.programId) ||
+      session.genesisHash !== review.genesisHash ||
+      !prepared.sponsor.equals(activation.sponsor) ||
+      prepared.programDataSha256 !== review.reviewedProgramDataSha256 ||
+      prepared.idlSha256 !== review.reviewedIdlSha256 ||
+      prepared.escrow.equals(PublicKey.default)) {
+    throw new Error("V4 wager, session, and activated deployment differ.");
+  }
+  const fetcher = input.fetcher ?? fetch;
+  return new SourceOnlyV4PlayFlow({ session, prepared,
+    connection: input.connection, idlBytes: review.idlBytes,
+    placementApi: createV4PlacementHttpApi(input.engineOrigin, fetcher),
+    cashoutApi: createV4CashoutTicketHttpApi(input.engineOrigin, fetcher),
+  });
+}
