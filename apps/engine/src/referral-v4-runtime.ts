@@ -60,6 +60,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   retentionAtStartup: V4SponsorRetentionResult;
   admissionOpen(): boolean;
   refreshRetention(): Promise<V4SponsorRetentionResult>;
+  stopAdmission(): void;
   close(): void;
   shutdown(): Promise<void>;
 }>> {
@@ -234,7 +235,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     return Object.freeze({ placement, unboundPlacement, cashout,
       closeMaintenance, recovery,
       retentionAtStartup,
-      admissionOpen, refreshRetention, close: () => {
+      admissionOpen, refreshRetention, stopAdmission, close: () => {
         stopAdmission();
         lock!.close();
         ledger.close();

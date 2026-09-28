@@ -155,6 +155,7 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
         return sponsor.closeMaintenance.runOnce();
       },
       admissionOpen: sponsor.admissionOpen,
+      stopAdmission: sponsor.stopAdmission,
       refreshRetention: sponsor.refreshRetention,
       primaryConnection: providers[0],
       programId: programId.toBase58(), genesisHash: DEVNET_GENESIS_HASH,
@@ -207,6 +208,7 @@ export function attachSourceOnlyV4ControllerApi(input: {
     if (shutdownPromise) return shutdownPromise;
     shutdownPromise = (async () => {
       controller.stop();
+      runtime.stopAdmission();
       let firstError: unknown = null;
       // Closing HTTP first lets accepted click requests finish while their
       // sponsor worker and journal are still available.

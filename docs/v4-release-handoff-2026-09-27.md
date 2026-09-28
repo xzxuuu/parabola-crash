@@ -664,6 +664,10 @@ and LiteSVM contract evidence and exact candidate hashes are in
    fixture exercises this distinction after recovery from a retention pause.
    The same HTTP fixture observes placement capability turn off after an
    archival retention refresh blocks new admission.
+   Shutdown now closes sponsor placement admission before awaiting HTTP drain;
+   accepted cashout requests can finish under the still-held sponsor worker
+   lock. A focused fixture confirms that the placement capability turns off
+   synchronously when shutdown begins, before the API close promise resolves.
    Its idempotent shutdown stops the controller, closes HTTP while accepted
    sponsor work can finish, waits for controller idle, then drains the sponsor
    journal and releases its worker lock. The caller must then release the
@@ -733,6 +737,14 @@ and LiteSVM contract evidence and exact candidate hashes are in
    shallower first-available boundary had advanced to slot 504057270.
    These are local and point-in-time checks, not a Devnet V4 transaction or
    an independent review.
+   A 28 September read-only recheck at finalized slot 505141977 found both
+   providers on the pinned V2 ProgramData, with a 9.973789480 test SOL admin
+   balance against 9.725385720 test SOL temporary V4 upgrade capacity.
+   The vault had zero exposure but was unpaused, so the quiescence gate still
+   failed. A provider-only archival sample at head 505142002 matched recent
+   and historical finalized blocks; the shallower provider's first available
+   slot was 504067648. Neither sample proves continuous historical coverage
+   or authorizes a deployment.
 5. **Devnet smoke before paid routing:** with the exact deployed ProgramData
    pin, run the release-mode archival preflight, first-owner and repeat-owner
    sponsor placement, finalized receipt reconciliation, failed placement fee,

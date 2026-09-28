@@ -468,6 +468,38 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
   }
 });
 
+test("V4 shutdown closes new placement admission before draining HTTP", async () => {
+  const f = fixture();
+  const store = new EngineStore(":memory:", randomBytes(32));
+  let runtime: Awaited<ReturnType<typeof createSourceOnlyV4CutoverRuntime>> | null = null;
+  let attached: ReturnType<typeof attachSourceOnlyV4ControllerApi> | null = null;
+  try {
+    runtime = await createSourceOnlyV4CutoverRuntime({
+      ...f.input, store, operator: f.operator,
+      expectedOperatorAddress: f.operator.publicKey.toBase58(),
+      assertLease: () => true,
+    });
+    attached = attachSourceOnlyV4ControllerApi({ runtime, store,
+      gateway: { connection: f.input.providers[0], programId,
+        operatorAddress: f.operator.publicKey.toBase58() } as Parameters<
+          typeof attachSourceOnlyV4ControllerApi>[0]["gateway"],
+      allowedOrigins: ["http://localhost:3000"],
+    });
+    await attached.api.listen("127.0.0.1", 0);
+    assert.equal(runtime.placement.capabilities().enabled, true);
+    const stopping = attached.shutdown();
+    assert.equal(runtime.admissionOpen(), false);
+    assert.equal(runtime.placement.capabilities().enabled, false);
+    assert.equal(runtime.cashout.capabilities().enabled, true);
+    await stopping;
+  } finally {
+    if (attached) await attached.shutdown();
+    else await runtime?.shutdown();
+    store.close();
+    rmSync(f.directory, { recursive: true, force: true });
+  }
+});
+
 test("V4 cutover rejects signer mismatch before creating a sponsor journal", async () => {
   const f = fixture();
   const store = new EngineStore(":memory:", randomBytes(32));
