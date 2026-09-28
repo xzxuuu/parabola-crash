@@ -33,6 +33,8 @@ header match.
 | `apps/engine/src/referral-v4-sponsor-ledger.ts` | `0622338548121457dd36ad07a07a93f5d0b16f417f49d4ef671af5515d0b2fb5` |
 | `apps/engine/src/v4-unbound-play-placement.ts` | `df3b2798a6dfdbe27fbe2afaa87889a941e968ddf81fc2d6b9f199fc94a57d86` |
 | `apps/engine/test/v4-unbound-play-placement.test.ts` | `61f1502d323cf5ffd5d4d875cd8ba39a35cd23f3f92f89e5839849dc8c4c4f2d` |
+| `apps/engine/src/v4-unbound-play-quote.ts` | `b4abd55bd2e8ce5d0a779b938520a1e71d80c803ce18e9f520517c5ef4e2e779` |
+| `apps/engine/test/v4-unbound-play-quote.test.ts` | `efc0f05c05326f6eda0a42eac04c957c63cae835ab950feb8f7362cb6c00aff9` |
 | `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `1d27ecaecef193fafe3b1f0e59f808024129540191ecf17641d1cc6d59c55e32` |
 | `apps/engine/test/referral-v4-sponsor-worker-lock.test.ts` | `ea5964bb24a5ce62dfec7cabb78e3a658480311380614e8e7ea7a8649ae0a1bf` |
 | `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `08661506f9e825fa3b298b73522d05fa576614bba0d6dfff1e514bde4796cb77` |

@@ -252,6 +252,16 @@ placements and cashouts, recover PlayBet rent, and route the browser only when
 that gateway is available. A binding-aware routing policy must also decide
 when a bound wallet may choose ordinary non-rewarding play, such as when the
 campaign is closed. None of these steps is established by this inspector.
+A source-only dual-provider quote now checks the unbound transaction against
+matched finalized V4 ProgramData and processed account snapshots, Play Balance
+and session limits, the round curve and vault risk capacity, an absent PlayBet
+and binding, exact-message network fee, PlayBet rent, a current blockhash,
+slot and height headroom, and a checked finalized block floor. It copies
+caller inputs before RPC awaits, returns only a process-local certified quote,
+and redacts private provider errors. Five focused tests and the full
+385-test engine suite pass. This quote still cannot reserve sponsor funds;
+the shared journal, exact-byte sender, cashout and close recovery, and browser
+route remain to be integrated before a player can use the unbound V4 path.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet
