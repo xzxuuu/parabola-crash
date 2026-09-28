@@ -109,6 +109,28 @@ Backup checks that the independent signature witness matches the snapshot.
 Restore deliberately does not recreate or include that witness. The sender
 will not open the restored journal until a separately preserved current
 witness matches every signed attempt.
+
+For a single supervised local cycle, stop the award keeper first and prepare
+**separate** owner-only directories for journal archives and witness
+checkpoints. Run:
+
+```sh
+node --experimental-strip-types scripts/run-v4-award-local-cycle.mjs \
+  /private/award.sqlite /private/award-archives \
+  /private/award-witness-checkpoints /private/award-backup-key.bin
+```
+
+The cycle takes the same exclusive worker lock as the award sender. It chooses
+new immutable names, encrypts the journal and complete witness separately,
+authenticates a disposable restore of both, and checks the witness chain
+against every restored signed attempt. It returns the two filenames, SHA-256
+digests, and witness sequence/head without exposing signed bytes or keys.
+If it fails after publishing one artifact, preserve that artifact for review;
+the command does not report a healthy pair or remove a published file. A
+missing witness or running signer causes failure. Use a separate backup key
+from the sponsor journal. This local pair is **not** an off-host continuity
+record, a schedule, or permission to resume from an older snapshot.
+
 Keep the key separate from encrypted archives. The restore command checks
 authentication and journal integrity; it does **not** establish that the
 archive contains the latest signature. A restored older snapshot could omit

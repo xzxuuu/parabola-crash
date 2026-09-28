@@ -714,6 +714,12 @@ disposable Devnet-identity award journal exercised the new CLI path against
 those configured providers: `awardJournalChecked: true`, zero pending awards,
 and warning because the sponsor journal was intentionally omitted. This is a
 read-only parser and RPC rehearsal, not an active award or retention promise.
+A source-only local award backup cycle now holds the award worker lock and
+publishes an encrypted journal plus a separately encrypted complete witness
+checkpoint in distinct owner-only directories. It drills a joint restore and
+replays the witness against every signed attempt. Three focused cycle tests
+pass. The pair remains on one host; off-host continuity and scheduling are
+still open gates.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet
