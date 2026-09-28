@@ -101,7 +101,9 @@ header match.
 | `apps/engine/src/referral-v4-award-witness-backup.ts` | `c88d6e2419f3343859fec73da2a239aad8fcee436a84d42fb8f91f177ae292fb` |
 | `apps/engine/src/referral-v4-award-backup.ts` | `a87ce085c0b3ee70be987ec6171b5604b7b599119b219de0ac920c768b15a7db` |
 | `apps/engine/src/referral-v4-award-encrypted-backup.ts` | `ffbbcc02bf472e150f968be106db138140d580c02bc650ddf825aadde77d496d` |
-| `apps/engine/src/run-v4-award-keeper.ts` | `fb9ac80ea2ec349975b7c2376fcb2a7e871cafda523166c328f5254a7fcbf959` |
+| `apps/engine/src/referral-v4-award-loop.ts` | `638568bed7164dec89b2cadbbf95da5b09ba5c8362cf5d7afb966c41346d9ace` |
+| `apps/engine/src/run-v4-award-keeper.ts` | `3b001c23aebf9d903a289b1600eec320c4c9aefa34343f90ebb5d5c983235664` |
+| `apps/engine/test/referral-v4-award-loop.test.ts` | `8f3326c18c78ebac50872c9b66d72e6108cbefb6e8e802437a5ce521737148e0` |
 | `apps/engine/test/referral-v4-award-keeper.test.ts` | `0ce9837c3d1980c3a50ff3a1412882be2450b9d207abbaf1fa0aa71ef5380b42` |
 | `apps/engine/test/referral-v4-award-sender.test.ts` | `5e05f4d4db16d0dce4c5acfdd680dec9a618dac30e39a95f15fde04152349a68` |
 | `apps/engine/test/referral-v4-award-backup.test.ts` | `eb96e49ef49f6e21f096ff648301743ce2068b6ec6912a57544bb3de88d72076` |
@@ -304,6 +306,8 @@ header match.
    Review the award health check's newest-pair selection, authenticated
    restore, and comparison to the current signed-attempt witness. It is an
    operator check, not an independent continuity authority.
+   Review current-epoch priority and historical catch-up in the award loop;
+   its cursor is not durable, and RPC rate limits can interrupt a long sweep.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet

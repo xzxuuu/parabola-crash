@@ -9,6 +9,8 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "./cluster.ts";
 import { SourceOnlyV4AwardKeeper }
   from "./referral-v4-award-keeper.ts";
+import { runV4AwardLoopBatch, V4_AWARD_CATCHUP_DELAY_MS }
+  from "./referral-v4-award-loop.ts";
 import { SourceOnlyV4AwardSender, bootstrapV4AwardJournal,
   type V4AwardSenderIdentity }
   from "./referral-v4-award-sender.ts";
@@ -171,24 +173,33 @@ async function main(): Promise<void> {
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
     let cursor = 0n;
+    let previousMaximum: bigint | null = null;
+    let checkCurrentFirst = true;
     while (!stopping) {
       const maximum = await maxCurrentEpoch(providers, program, escrow,
         config.campaignIdHash, config.policyHash);
       if (maximum !== null) {
-        // Advance through at most eight historical epochs per pass. An action
-        // keeps the cursor on that epoch until its receipt is reconciled.
-        const checks = Number(maximum + 1n < 8n ? maximum + 1n : 8n);
-        for (let checked = 0; checked < checks && !stopping; checked++) {
-          if (cursor > maximum) cursor = 0n;
-          const result = await sender.runOnce(cursor);
-          if (result.kind !== "idle") {
-            cursor = BigInt(result.epochIndex);
-            process.stdout.write(JSON.stringify({ event: "v4_award_keeper",
-              ...result }) + "\n");
-            break;
-          }
-          cursor++;
+        if (cursor > maximum) { cursor = 0n; checkCurrentFirst = true; }
+        const batch = await runV4AwardLoopBatch({ maximum, cursor,
+          checkCurrentFirst: checkCurrentFirst ||
+            previousMaximum !== null && previousMaximum !== maximum,
+          runOnce: (index) => sender.runOnce(index),
+          shouldStop: () => stopping });
+        cursor = batch.cursor;
+        previousMaximum = maximum;
+        checkCurrentFirst = false;
+        if (batch.result) {
+          process.stdout.write(JSON.stringify({ event: "v4_award_keeper",
+            ...batch.result }) + "\n");
         }
+        if (batch.caughtUp) checkCurrentFirst = true;
+        const waitMs = batch.result || batch.caughtUp
+          ? pollMs : V4_AWARD_CATCHUP_DELAY_MS;
+        if (!stopping) await delay(waitMs, undefined,
+          { signal: sleep.signal }).catch((error) => {
+            if (!stopping) throw error;
+          });
+        continue;
       }
       if (!stopping) await delay(pollMs, undefined, { signal: sleep.signal })
         .catch((error) => { if (!stopping) throw error; });

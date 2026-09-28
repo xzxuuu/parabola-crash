@@ -732,6 +732,13 @@ The staged candidate passes; mutated round metas and PlayBet fields fail the
 focused fixture. This protects the V4 process from running its shared round
 gateway against a changed ABI, but does not replace a deployed transaction
 rehearsal.
+A targeted code review found that the award keeper restarted its eight-epoch
+scan at zero and slept a full 30-second poll interval after every idle batch.
+The source-only loop now checks the newest epoch at the start of each sweep
+and uses a one-second bounded catch-up delay between historical batches.
+Focused tests cover a 1,001-epoch history and pinning an active award to its
+own epoch. The cursor is still in memory, so persistent historical scan
+progress and live RPC rate behavior need a deployed operations drill.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet

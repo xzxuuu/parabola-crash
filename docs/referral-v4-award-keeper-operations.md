@@ -32,8 +32,12 @@ archival recovery, backup, and rollout gates in the
   witness require manual review; the worker does not invent one on startup.
 
 After the release gates are met, run one epoch with `--once <epoch-index>` or
-start the supervised `--loop` mode. The loop checks at most eight epochs per
-pass, resumes an unresolved signature before preparing another action, and
+start the supervised `--loop` mode. On each historical sweep the loop checks
+the newest epoch first, then walks older epochs in batches of at most eight
+checks with a one-second catch-up delay between idle batches. It sleeps for
+the configured poll interval after an action or when caught up. A restart
+begins a new historical sweep; the cursor is not persisted. The sender resumes
+an unresolved signature before preparing another action, and
 stops with a nonzero exit on a halt or RPC disagreement. Both providers must
 report the exact pinned V4 deployment. The planner verifies finalized escrow,
 epoch, and complete owner scans before constructing one action. The sender
