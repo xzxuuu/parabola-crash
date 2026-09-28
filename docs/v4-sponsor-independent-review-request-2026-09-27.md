@@ -107,7 +107,11 @@ header match.
 | `apps/web/src/lib/v4-placement-session.test.ts` | `b4a64a718ae548068ea6880efee37e7f76d09a307c9dd2dffd0abc6d7bb8e294` |
 | `apps/web/src/lib/v4-unbound-placement.ts` | `9e0866102ce79f765680e4cdc8fd91ddf9566d15dd1c07951aff9e0213f25078` |
 | `apps/web/src/lib/v4-unbound-placement.test.ts` | `7d563736457b22b9d3444bf462c7acb33548bf023f87cf2b079016c3e328cabc` |
-| `apps/web/src/lib/v4-unbound-position.ts` | `19874f8f1bfee31cf8c153c6b5d99d9e5cd78311d1a8730c244b0daea57e91cd` |
+| `apps/web/src/lib/v4-unbound-cashout.ts` | `00198d0b55199962a1ad6f6d42703f4558755f2ff3b9f88b0963ce2abf5eca4b` |
+| `apps/web/src/lib/v4-unbound-cashout.test.ts` | `277361ccf1958a988e113c5e7a09986fcbbe88784a57322c17cb41c780d2bc7b` |
+| `apps/web/src/lib/v4-unbound-play-flow.ts` | `9acdb08fd4e5842ab88429b3fb138ef7da3ab005e06258ea042b68c8384d43ce` |
+| `apps/web/src/lib/v4-unbound-owner-cashout.ts` | `5623651c84d1cb8fde9f9bf92ef01a93c4c0d25357c71b8c4c5b6db3ebe24e29` |
+| `apps/web/src/lib/v4-unbound-position.ts` | `9eb014c11d4b829e20c5d51a41c8e71ca70dfbc5069d6d285dd83a778bf20ca3` |
 | `apps/web/src/lib/v4-unbound-position.test.ts` | `ad61bf6119cda7a9ffc05ea17836d702746455b58374c2f872fa0b28619b24c5` |
 | `apps/web/src/lib/v4-placement-client.ts` | `3bd3440bf750d858ac3eff8f73c0e061b4ad5089bf9edc4ecf73a2cf968a6633` |
 | `apps/web/src/lib/v4-placement-client.test.ts` | `66e5d62b610aeee25f28e0d97a857ca47a478d9ed43be6bdef02e2221df75c94` |
@@ -119,7 +123,7 @@ header match.
 | `apps/web/src/lib/v4-play-flow.test.ts` | `481da57b4c4afdcb197f14ff484143f0a312545a74fb6660f1f4e7c7a59fc113` |
 | `apps/web/src/lib/v4-game-activation.ts` | `767e682c30028cbbbcb21f5db1e536ec699755d3561be1994680bfbde4302df2` |
 | `apps/web/src/lib/v4-game-activation.test.ts` | `21e486e34edce955062eb2614de6f0620740b2633a12ab203cb09ec1d9673093` |
-| `apps/web/src/lib/v4-game-browser.ts` | `10eedc9c020a7c4d9546f3fefcb5c42079dae76c14fcc77e20b903dd7cea327e` |
+| `apps/web/src/lib/v4-game-browser.ts` | `4f120d0d76ce3848db5ec5bbe8aca4380385dfbcb96a13a129440d2561748d06` |
 | `apps/web/src/components/dashboard.tsx` | `5fadb592c4cdf0945e214fb7f4bf6b137f643d82cf960046c8b56caa32949ced` |
 | `apps/web/src/components/v4-play-balance-panel.tsx` | `cb02fce25e49008eade6cfc303b14a4a70cafba0bb4f7f4c66edb2be5e9519ef` |
 | `apps/web/src/app/vaporwave.css` | `ef3f6a2dbe9516032e353eec0067b0887da88765265afbd702d74847d28e1a42` |
@@ -132,7 +136,7 @@ header match.
 | `apps/web/src/lib/http-transaction.test.ts` | `312d9f83d787aec0eda50d68276a49c86448d3407e0caa929e732ace82967f06` |
 | `apps/web/src/lib/local-rpc-proxy.ts` | `a5e288766d7dcbea1f215eff769b4d3cf3a65a4b688d6056543085687ca56baa` |
 | `apps/web/src/lib/local-rpc-proxy.test.ts` | `b9d55ff31bece77fafbd08d450164b31502d12e1c7d93b8a74a5aa430f09c461` |
-| `apps/web/src/lib/v4-game-browser.test.ts` | `5c20d341f70386524e838a5e043c648f7c7505fba59dba615c88ab5ea22e2d62` |
+| `apps/web/src/lib/v4-game-browser.test.ts` | `5591f805fd6f5bae25b218206cb5c3eb6a785e8fa26872097f05cb0e6d5e5c46` |
 | `apps/web/src/lib/engine-origin.ts` | `587095fe7e3304d8e62d23c79aa5fe569f9b03e80727f7b5f0e33a338978cc1a` |
 | `apps/web/src/lib/engine.ts` | `84ac45dda3a4bff80685643421700a491bc0f4fbd1466995af19e040bad6d5cd` |
 | `apps/web/scripts/sync-idl.mjs` | `74a38461e7c176437b18f0e3d57995aed319c2eb93840aadad2f43f24b7e7ddc` |

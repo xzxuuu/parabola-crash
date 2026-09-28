@@ -12,6 +12,8 @@ import { SourceOnlyV4PlacementClient, createV4PlacementHttpApi,
 import { createV4CashoutTicketHttpApi } from "./v4-cashout-ticket-client.ts";
 import type { V4PreparedUnboundPlacement }
   from "./v4-unbound-placement.ts";
+import { SourceOnlyV4UnboundPlayFlow }
+  from "./v4-unbound-play-flow.ts";
 
 /** Build-time release pins. A missing value keeps the candidate route off.
  * The Devnet ELF digest is not a substitute for the full deployed ProgramData
@@ -69,13 +71,11 @@ export async function loadConfiguredV4UnboundActivation(connection: Pick<Connect
 
 /** Placement-only assembly. Cashout ticket and owner recovery must be
  * attached before the interactive game panel can select this route. */
-export function createActivatedV4UnboundPlacementClient(input: {
+function assertActivatedUnbound(input: {
   activation: V4GameActivation;
   session: InMemoryPlaySession;
   prepared: V4PreparedUnboundPlacement;
-  engineOrigin: string;
-  fetcher?: typeof fetch;
-}): SourceOnlyV4PlacementClient {
+}): void {
   const { activation, session, prepared } = input;
   const review = activation.review;
   if (!session.owner.equals(prepared.owner) ||
@@ -87,9 +87,40 @@ export function createActivatedV4UnboundPlacementClient(input: {
       prepared.idlSha256 !== review.reviewedIdlSha256) {
     throw new Error("V4 unbound wager, session, and activated deployment differ.");
   }
-  return new SourceOnlyV4PlacementClient(session, prepared,
+}
+
+export function createActivatedV4UnboundPlacementClient(input: {
+  activation: V4GameActivation;
+  session: InMemoryPlaySession;
+  prepared: V4PreparedUnboundPlacement;
+  engineOrigin: string;
+  fetcher?: typeof fetch;
+}): SourceOnlyV4PlacementClient {
+  assertActivatedUnbound(input);
+  return new SourceOnlyV4PlacementClient(input.session, input.prepared,
     createV4UnboundPlacementHttpApi(input.engineOrigin,
       input.fetcher ?? fetch));
+}
+
+/** Bind unbound placement, on-chain recovery, and cashout tickets to one
+ * reviewed deployment. The live V2 panel still does not instantiate it. */
+export function createActivatedV4UnboundPlayFlow(input: {
+  activation: V4GameActivation;
+  session: InMemoryPlaySession;
+  prepared: V4PreparedUnboundPlacement;
+  connection: ConstructorParameters<typeof SourceOnlyV4UnboundPlayFlow>[0]["connection"];
+  engineOrigin: string;
+  fetcher?: typeof fetch;
+}): SourceOnlyV4UnboundPlayFlow {
+  assertActivatedUnbound(input);
+  const fetcher = input.fetcher ?? fetch;
+  return new SourceOnlyV4UnboundPlayFlow({
+    session: input.session, prepared: input.prepared,
+    connection: input.connection, review: input.activation.review,
+    placementApi: createV4UnboundPlacementHttpApi(input.engineOrigin,
+      fetcher),
+    cashoutApi: createV4CashoutTicketHttpApi(input.engineOrigin, fetcher),
+  });
 }
 
 /** Bind an already reviewed, delegate-signed wager to both V4 HTTP clients.

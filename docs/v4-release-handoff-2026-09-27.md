@@ -310,8 +310,8 @@ worker, journal, retention gate, deployment pins, and cashout gateway.
 Separate `/api/play-v4/unbound-placement` and read-only status/capability
 routes enforce the same bounded body and browser-origin checks as referral
 placement. The browser cannot choose the route or sponsor campaign. The live
-V2 engine supplies no V4 gateway, and no browser unbound placement flow is
-enabled. An independent review, deployed candidate, and Devnet drill remain
+V2 engine supplies no V4 gateway, and the interactive game does not offer
+unbound placement. An independent review, deployed candidate, and Devnet drill remain
 required before enabling paid sponsorship. All 418 engine tests and engine
 typecheck pass for this source snapshot.
 The source-only browser can now prepare an unbound legacy `place_play_bet`
@@ -320,10 +320,14 @@ bytes pass the engine's exact unbound placement inspector in a cross-boundary
 test. The browser transport checks a separate unbound capability, submits once,
 and binds status to the route-specific journal key. A read-only legacy PlayBet
 reader verifies open requests and automatic settlement against Round and Bet
-accounts; absence remains ambiguous after rent close. The interactive game
-panel still uses only the referral V4 flow. Unbound ticket preparation,
-cashout, owner fallback, and panel route selection must be integrated before
-an unbound player can use V4. All 157 web tests, web typecheck, and the
+accounts; absence remains ambiguous after rent close. A separate source-only
+unbound flow now combines placement, checked position reads, cashout ticket
+preparation, and a single no-popup click. The delegate-signed legacy cashout
+passes the engine's exact inspector. A wallet-signed owner fallback uses one
+processed-bank account snapshot and remains available after session revocation.
+The interactive panel still uses only the referral V4 flow; binding-based
+route selection and legacy position recovery must be integrated before an
+unbound player can use V4. All 161 web tests, web typecheck, and the
 production web build pass for this source snapshot.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and

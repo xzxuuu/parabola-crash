@@ -7,7 +7,8 @@ import { DEVNET_GENESIS_HASH } from "./cluster.ts";
 import { InMemoryPlaySession, type V4PreparedSponsoredPlacement }
   from "./play-session.ts";
 import { createActivatedV4PlayFlow,
-  createActivatedV4UnboundPlacementClient }
+  createActivatedV4UnboundPlacementClient,
+  createActivatedV4UnboundPlayFlow }
   from "./v4-game-browser.ts";
 import type { V4GameActivation } from "./v4-game-activation.ts";
 
@@ -83,6 +84,11 @@ test("unbound browser assembly uses the separate placement route", () => {
   const client = createActivatedV4UnboundPlacementClient({ activation,
     session, prepared: unbound, engineOrigin: "http://localhost:8788" });
   assert.equal(client.state, "idle");
+  const flow = createActivatedV4UnboundPlayFlow({ activation,
+    session, prepared: unbound, connection,
+    engineOrigin: "http://localhost:8788" });
+  assert.equal(flow.cashoutState, "idle");
+  flow.dispose();
   assert.throws(() => createActivatedV4UnboundPlacementClient({ activation,
     session, prepared: { ...unbound,
       sponsor: Keypair.generate().publicKey },

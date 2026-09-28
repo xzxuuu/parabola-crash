@@ -73,7 +73,29 @@ export async function readV4UnboundPosition(input: {
       snapshot.context.slot < 0 || snapshot.value.length !== 2) {
     throw new Error("V4 unbound position RPC snapshot is invalid.");
   }
-  const r = await checked(snapshot.value[0] ?? null, programId, "Round",
+  return inspectV4UnboundPositionSnapshot({ programId, owner, roundId,
+    roundAccount: snapshot.value[0], playBetAccount: snapshot.value[1],
+    observedSlot: snapshot.context.slot, commitment });
+}
+
+/** Inspect two accounts obtained from the same processed or finalized bank. */
+export async function inspectV4UnboundPositionSnapshot(input: {
+  programId: PublicKey; owner: PublicKey; roundId: bigint;
+  roundAccount: Account; playBetAccount: Account;
+  observedSlot: number; commitment: Commitment;
+}): Promise<V4UnboundPositionRead> {
+  const { programId, owner, roundId, observedSlot, commitment } = input;
+  if (typeof roundId !== "bigint" || roundId < 0n || roundId > U64_MAX ||
+      !Number.isSafeInteger(observedSlot) || observedSlot < 0 ||
+      (commitment !== "processed" && commitment !== "finalized")) {
+    throw new Error("V4 unbound position account snapshot is invalid.");
+  }
+  const seed = Buffer.alloc(8);
+  seed.writeBigUInt64LE(roundId);
+  const [round, roundBump] = pda(programId, "round", seed);
+  const [address, betBump] = pda(programId, "play_bet",
+    round.toBytes(), owner.toBytes());
+  const r = await checked(input.roundAccount, programId, "Round",
     191, roundBump);
   const vault = pda(programId, "vault")[0];
   const startSlot = u64(r, 48);
@@ -85,10 +107,10 @@ export async function readV4UnboundPosition(input: {
       state === 1 && (crashBps < 10_000 || crashBps > 1_000_000)) {
     throw new Error("V4 unbound Round fields differ from the candidate ABI.");
   }
-  const common = { commitment, observedSlot: snapshot.context.slot,
+  const common = { commitment, observedSlot,
     roundId, round, address };
-  if (!snapshot.value[1]) return { kind: "missing", ...common };
-  const b = await checked(snapshot.value[1], programId, "PlayBet", 186,
+  if (!input.playBetAccount) return { kind: "missing", ...common };
+  const b = await checked(input.playBetAccount, programId, "PlayBet", 186,
     betBump);
   const delegate = key(b, 72);
   const sponsor = key(b, 104);
@@ -111,13 +133,13 @@ export async function readV4UnboundPosition(input: {
         (requestedBps < 10_103 || requestedBps > maxCashoutBps)) ||
       (requestedBps === 0 ? cashoutSlot !== 0n :
         cashoutSlot <= startSlot || cashoutSlot > endSlot ||
-        cashoutSlot > BigInt(snapshot.context.slot) ||
+        cashoutSlot > BigInt(observedSlot) ||
         requestedBps !== multiplierAtSlot(String(startSlot),
           String(cashoutSlot), String(endSlot))) ||
       settled > 1 ||
       settled === 0 && (payout !== 0n || settledSlot !== 0n) ||
       settled === 1 && (settledSlot === 0n ||
-        settledSlot > BigInt(snapshot.context.slot) || state === 0)) {
+        settledSlot > BigInt(observedSlot) || state === 0)) {
     throw new Error("V4 unbound PlayBet fields differ from the candidate ABI.");
   }
   if (settled === 1) {
