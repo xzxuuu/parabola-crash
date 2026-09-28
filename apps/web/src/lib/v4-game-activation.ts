@@ -139,17 +139,10 @@ export async function loadV4GameActivation(input: {
     input.fetcher);
 }
 
-export async function verifyV4SponsorCapabilities(
-  deployment: V4DeploymentReview,
-  engineUrl: string,
-  fetcher: typeof fetch = fetch,
-): Promise<V4GameActivation> {
+function checkedSponsorCapabilities(deployment: V4DeploymentReview,
+  placementCapability: Capability, cashoutCapability: Capability,
+  route: "referral" | "unbound"): V4GameActivation {
   const { review } = deployment;
-  const placement = createV4PlacementHttpApi(engineUrl, fetcher);
-  const cashout = createV4CashoutTicketHttpApi(engineUrl, fetcher);
-  const [placementCapability, cashoutCapability] = await Promise.all([
-    placement.capabilities(), cashout.capabilities(),
-  ]);
   const sponsor = placementCapability.sponsor;
   if (typeof sponsor !== "string" ||
       !sameCapability(placementCapability, {
@@ -161,7 +154,9 @@ export async function verifyV4SponsorCapabilities(
         programDataSha256: review.reviewedProgramDataSha256,
         idlSha256: review.reviewedIdlSha256,
       })) {
-    throw new Error("V4 placement and cashout engine identities disagree with release pins.");
+    throw new Error(route === "referral"
+      ? "V4 placement and cashout engine identities disagree with release pins."
+      : "V4 unbound placement is disabled or differs from release pins.");
   }
   let sponsorKey: PublicKey;
   try { sponsorKey = new PublicKey(sponsor); }
@@ -172,6 +167,25 @@ export async function verifyV4SponsorCapabilities(
   return Object.freeze({ ...deployment, sponsor: sponsorKey });
 }
 
+export async function verifyV4SponsorCapabilities(
+  deployment: V4DeploymentReview,
+  engineUrl: string,
+  fetcher: typeof fetch = fetch,
+): Promise<V4GameActivation> {
+  const placement = createV4PlacementHttpApi(engineUrl, fetcher);
+  const cashout = createV4CashoutTicketHttpApi(engineUrl, fetcher);
+  const [placementCapability, cashoutCapability] = await Promise.all([
+    placement.capabilities(), cashout.capabilities(),
+  ]);
+  if (placementCapability.enabled === false &&
+      placementCapability.reason ===
+        "V4 placement has not been enabled on this deployment") {
+    throw new Error("Invite play is not open yet. An unbound wallet can use standard play.");
+  }
+  return checkedSponsorCapabilities(deployment, placementCapability,
+    cashoutCapability, "referral");
+}
+
 /** The unbound route has a separate private campaign cap and HTTP gateway.
  * A referral capability alone does not activate it. */
 export async function verifyV4UnboundSponsorCapabilities(
@@ -179,18 +193,11 @@ export async function verifyV4UnboundSponsorCapabilities(
   engineUrl: string,
   fetcher: typeof fetch = fetch,
 ): Promise<V4GameActivation> {
-  const activation = await verifyV4SponsorCapabilities(deployment,
-    engineUrl, fetcher);
-  const capability = await createV4UnboundPlacementHttpApi(engineUrl,
-    fetcher).capabilities();
-  if (!sameCapability(capability, {
-    programId: deployment.review.programId.toBase58(),
-    genesisHash: deployment.review.genesisHash,
-    sponsor: activation.sponsor.toBase58(),
-    programDataSha256: deployment.review.reviewedProgramDataSha256,
-    idlSha256: deployment.review.reviewedIdlSha256,
-  })) {
-    throw new Error("V4 unbound placement is disabled or differs from release pins.");
-  }
-  return activation;
+  const placement = createV4UnboundPlacementHttpApi(engineUrl, fetcher);
+  const cashout = createV4CashoutTicketHttpApi(engineUrl, fetcher);
+  const [placementCapability, cashoutCapability] = await Promise.all([
+    placement.capabilities(), cashout.capabilities(),
+  ]);
+  return checkedSponsorCapabilities(deployment, placementCapability,
+    cashoutCapability, "unbound");
 }

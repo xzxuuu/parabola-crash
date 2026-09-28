@@ -11,7 +11,7 @@ export type V4PlacementApi = Readonly<{
   route?: "referral" | "unbound";
   capabilities(): Promise<{ version: number; enabled: boolean;
     programId?: string; genesisHash?: string; sponsor?: string;
-    programDataSha256?: string; idlSha256?: string }>;
+    programDataSha256?: string; idlSha256?: string; reason?: string }>;
   submit(body: { owner: string; roundId: string; stake: string;
     maxCashoutBps: number; transactionBase64: string }): Promise<unknown>;
   status(owner: string, roundId: string): Promise<unknown>;

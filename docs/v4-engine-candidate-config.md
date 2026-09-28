@@ -12,6 +12,16 @@ cashout traffic. A restart with an unresolved intent still requires explicit
 archival reconciliation before the runtime can start, so this is not yet a
 sustained paid-routing configuration.
 
+The candidate's HTTP assembly now defaults to **standard unbound Play only**:
+`ENGINE_V4_PAID_PLACEMENT_ENABLED=0` is the default, and both paid placement
+and new invite binding are disabled. The unbound placement route still needs
+its separate sponsor budget and the matching cashout gateway. Set
+`ENGINE_V4_PAID_PLACEMENT_ENABLED=1` only after the paid referral review,
+archive, backup, and Devnet smoke gates pass. Existing wallets with a bound
+invite cannot use the unbound route during this limited rehearsal; they can
+still read positions and use owner recovery. No paid referral reward is
+available while the switch is off.
+
 Create one owner-only JSON file in an owner-only directory outside Git, such
 as `target/devnet/v4-engine.json`. The candidate IDL path must point to the
 exact committed Devnet review file. The `programDataSha256` is the **full

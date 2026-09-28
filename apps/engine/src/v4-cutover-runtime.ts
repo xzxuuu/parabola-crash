@@ -181,6 +181,8 @@ export function attachSourceOnlyV4ControllerApi(input: {
   gateway: ChainGateway & { connection: Connection;
     programId: PublicKey; operatorAddress: string };
   allowedOrigins: string[];
+  /** Paid referrals remain closed during the unbound Devnet rehearsal. */
+  paidPlacementEnabled?: boolean;
   bankroll?: BankrollMetricsSource | null;
   referrals?: ReferralService | null;
   settings?: EngineSettings;
@@ -200,7 +202,9 @@ export function attachSourceOnlyV4ControllerApi(input: {
   const api = new EngineApi(store, controller, input.allowedOrigins,
     input.bankroll ?? null, input.referrals ?? null, null,
     { programId: runtime.programId, genesisHash: runtime.genesisHash },
-    null, Boolean(input.referrals), runtime.cashout, runtime.placement,
+    null, Boolean(input.referrals) && input.paidPlacementEnabled === true,
+    runtime.cashout,
+    input.paidPlacementEnabled === true ? runtime.placement : null,
     runtime.unboundPlacement);
   controller.setViewerCountProvider(() => api.viewerCount());
   api.setFirstViewerHandler(() => { void controller.poll(); });

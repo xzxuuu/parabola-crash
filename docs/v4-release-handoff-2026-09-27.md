@@ -949,6 +949,14 @@ and LiteSVM contract evidence and exact candidate hashes are in
    `resourceAndQuiescenceReady: false`. A new local V2 rollback snapshot at
    finalized slot 505148851 passed its offline hash and SQLite restore check;
    it contains private keys and RPC credentials and is not an off-host backup.
+   A 28 September read-only recheck at finalized slot 505211031 again matched
+   both providers on the pinned V2 ProgramData and zero vault exposure. The
+   admin held 9.973789480 Devnet SOL against a 9.725385720 SOL temporary V4
+   upgrade quote. The vault was still unpaused and the V2 engine was serving
+   on localhost:8788, so cutover quiescence was not met and no upgrade was
+   attempted. The source-only V4 candidate now leaves paid placement and new
+   invite binding disabled by default; its standard unbound route can be
+   rehearsed separately after a coordinated deployment and sponsor setup.
 5. **Devnet smoke before paid routing:** with the exact deployed ProgramData
    pin, run the release-mode archival preflight, first-owner and repeat-owner
    sponsor placement, finalized receipt reconciliation, failed placement fee,

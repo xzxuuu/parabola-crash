@@ -153,14 +153,21 @@ test("engine origin is restricted before any capability request", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("unbound activation requires its own sponsor capability", async () => {
-  const ready = fixture();
+test("unbound activation remains available while paid placement is disabled", async () => {
+  const ready = fixture({ placement: { enabled: false,
+    reason: "V4 placement has not been enabled on this deployment" } });
   const deployment = await loadV4DeploymentReview(ready.input);
   const activation = await verifyV4UnboundSponsorCapabilities(deployment,
     ready.input.engineUrl, ready.input.fetcher);
   assert.equal(activation.sponsor.toBase58(), sponsor.toBase58());
-  assert.equal(ready.calls.length, 3);
-  assert.ok(ready.calls[2]?.endsWith("/unbound-placement-capabilities"));
+  assert.equal(ready.calls.length, 2);
+  assert.ok(ready.calls.some((url) =>
+    url.endsWith("/unbound-placement-capabilities")));
+  assert.ok(ready.calls.every((url) =>
+    !url.endsWith("/placement-capabilities") ||
+    url.endsWith("/unbound-placement-capabilities")));
+  await assert.rejects(loadV4GameActivation(ready.input),
+    /Invite play is not open yet/);
   for (const unbound of [{ enabled: false },
     { sponsor: programId.toBase58() },
     { idlSha256: "00".repeat(32) }]) {
@@ -169,4 +176,10 @@ test("unbound activation requires its own sponsor capability", async () => {
       await loadV4DeploymentReview(f.input),
       f.input.engineUrl, f.input.fetcher), /disabled or differs/);
   }
+  const cashoutOff = fixture({ placement: { enabled: false },
+    cashout: { enabled: false } });
+  await assert.rejects(verifyV4UnboundSponsorCapabilities(
+    await loadV4DeploymentReview(cashoutOff.input),
+    cashoutOff.input.engineUrl, cashoutOff.input.fetcher),
+  /disabled or differs/);
 });

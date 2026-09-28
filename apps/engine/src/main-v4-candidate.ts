@@ -120,6 +120,7 @@ async function main() {
         pauseMs, 3_600_000);
     attached = attachSourceOnlyV4ControllerApi({
       runtime, store, gateway, allowedOrigins: origins,
+      paidPlacementEnabled: flag("ENGINE_V4_PAID_PLACEMENT_ENABLED", "0"),
       referrals: new ReferralService(store, gateway.connection,
         gateway.programId, gateway.vaultAddress,
         verifiedReferralNetwork(rpcUrl, runtime.genesisHash)),

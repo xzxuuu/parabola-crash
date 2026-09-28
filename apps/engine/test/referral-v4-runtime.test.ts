@@ -451,6 +451,7 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
       /gateway differs/);
       attached = attachSourceOnlyV4ControllerApi({ runtime, store,
         gateway, allowedOrigins: ["http://localhost:3000"],
+        paidPlacementEnabled: true,
         referrals: new ReferralService(store, f.input.providers[0],
           programId, vaultAddress, "devnet") });
       assert.equal(attached.api.address(), null);
@@ -506,6 +507,7 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
 
 test("V4 shutdown closes new placement admission before draining HTTP", async () => {
   const f = fixture();
+  f.input.limits.campaigns[V4_UNBOUND_CAMPAIGN] = { permanentLamports: 100_000n };
   const store = new EngineStore(":memory:", randomBytes(32));
   let runtime: Awaited<ReturnType<typeof createSourceOnlyV4CutoverRuntime>> | null = null;
   let attached: ReturnType<typeof attachSourceOnlyV4ControllerApi> | null = null;
@@ -520,8 +522,20 @@ test("V4 shutdown closes new placement admission before draining HTTP", async ()
         operatorAddress: f.operator.publicKey.toBase58() } as Parameters<
           typeof attachSourceOnlyV4ControllerApi>[0]["gateway"],
       allowedOrigins: ["http://localhost:3000"],
+      referrals: new ReferralService(store, f.input.providers[0],
+        programId, vaultAddress, "devnet"),
     });
     await attached.api.listen("127.0.0.1", 0);
+    const address = attached.api.address();
+    assert.ok(address && typeof address !== "string");
+    const base = `http://127.0.0.1:${address.port}`;
+    const paid = await fetch(`${base}/api/play-v4/placement-capabilities`);
+    assert.deepEqual(await paid.json(), { version: 4, enabled: false,
+      reason: "V4 placement has not been enabled on this deployment" });
+    const standard = await fetch(`${base}/api/play-v4/unbound-placement-capabilities`);
+    assert.equal((await standard.json()).enabled, true);
+    const binding = await fetch(`${base}/api/referrals/binding-capabilities`);
+    assert.equal((await binding.json()).enabled, false);
     assert.equal(runtime.placement.capabilities().enabled, true);
     const stopping = attached.shutdown();
     assert.equal(runtime.admissionOpen(), false);
