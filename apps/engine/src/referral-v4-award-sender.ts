@@ -5,13 +5,15 @@ import { DatabaseSync } from "node:sqlite";
 import { Keypair, PublicKey, Transaction, type Connection }
   from "@solana/web3.js";
 import { assertIndependentReferralRpc } from "./referral-campaign-chain.ts";
+import { pairedFinalizedFloor } from "./referral-v4-dual-rpc-quote.ts";
 import { base58 } from "./referral-v4-sponsor-absence.ts";
 import { V4SponsorWorkerLock } from "./referral-v4-sponsor-worker-lock.ts";
 import type { SourceOnlyV4AwardKeeper, V4AwardAction }
   from "./referral-v4-award-keeper.ts";
 
 type AwardRpc = Pick<Connection, "getLatestBlockhashAndContext" | "getBlockHeight" |
-  "getBalance" | "getSignatureStatuses"> & { readonly rpcEndpoint: string };
+  "getBalance" | "getSignatureStatuses" | "getSlot" | "getBlocks" |
+  "getBlock"> & { readonly rpcEndpoint: string };
 type Sender = Readonly<{ sendRawTransaction(bytes: Uint8Array,
   options: { skipPreflight: false; maxRetries: 0 }): Promise<string> }>;
 type Pending = {
@@ -19,6 +21,9 @@ type Pending = {
   owner: string | null; referrer: string | null; expected_pool: string | null;
   signed_transaction: Uint8Array; signed_sha256: string;
   last_valid_block_height: number; observed_slot: number;
+  finalized_floor_slot: number | null;
+  finalized_floor_height: number | null;
+  finalized_floor_hash: string | null;
 };
 export type V4AwardSenderIdentity = Readonly<{
   programId: string; genesisHash: string; programDataSha256: string;
@@ -89,6 +94,8 @@ CREATE TABLE award_attempts (
     ('pending','finalized_success','finalized_failure')),
   signed_transaction BLOB NOT NULL, signed_sha256 TEXT NOT NULL,
   last_valid_block_height INTEGER NOT NULL, observed_slot INTEGER NOT NULL,
+  finalized_floor_slot INTEGER, finalized_floor_height INTEGER,
+  finalized_floor_hash TEXT,
   finalized_slot INTEGER, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX award_one_pending ON award_attempts(status)
@@ -125,6 +132,18 @@ function openJournal(path: string, identity: V4AwardSenderIdentity):
         .get() as { identity: string } | undefined;
       if (!saved || saved.identity !== JSON.stringify(identity)) {
         throw new Error("V4 award journal deployment or payer identity differs");
+      }
+      const columns = db.prepare("PRAGMA table_info(award_attempts)")
+        .all() as Array<{ name: string }>;
+      if (columns.length === 0) throw new Error("V4 award journal schema is missing");
+      for (const [name, definition] of [
+        ["finalized_floor_slot", "INTEGER"],
+        ["finalized_floor_height", "INTEGER"],
+        ["finalized_floor_hash", "TEXT"],
+      ]) {
+        if (!columns.some((column) => column.name === name)) {
+          db.exec(`ALTER TABLE award_attempts ADD COLUMN ${name} ${definition}`);
+        }
       }
       return { db, lock };
     } catch (error) { db.close(); throw error; }
@@ -212,7 +231,8 @@ export class SourceOnlyV4AwardSender {
   private pending(): Pending | null {
     const rows = this.db.prepare(`SELECT signature,epoch_index,action_kind,owner,
       referrer,expected_pool,signed_transaction,signed_sha256,
-      last_valid_block_height,observed_slot FROM award_attempts
+      last_valid_block_height,observed_slot,finalized_floor_slot,
+      finalized_floor_height,finalized_floor_hash FROM award_attempts
       WHERE status='pending'`).all() as Pending[];
     if (rows.length > 1) this.halt("multiple unresolved signatures");
     const row = rows[0];
@@ -247,6 +267,14 @@ export class SourceOnlyV4AwardSender {
           !Number.isSafeInteger(row.last_valid_block_height) ||
           row.last_valid_block_height < 0 ||
           !Number.isSafeInteger(row.observed_slot) || row.observed_slot < 0 ||
+          !Number.isSafeInteger(row.finalized_floor_slot) ||
+          row.finalized_floor_slot! < 0 ||
+          !Number.isSafeInteger(row.finalized_floor_height) ||
+          row.finalized_floor_height! < 0 ||
+          row.finalized_floor_height! >= row.last_valid_block_height ||
+          !row.finalized_floor_hash ||
+          canonicalKey(row.finalized_floor_hash).toBase58() !==
+            row.finalized_floor_hash ||
           !tx.serialize().equals(bytes) || !tx.verifySignatures() ||
           tx.signatures.length !== 1 || !tx.feePayer?.equals(this.payer.publicKey) ||
           !tx.signature || base58(tx.signature) !== row.signature ||
@@ -393,6 +421,18 @@ export class SourceOnlyV4AwardSender {
         latest.value.lastValidBlockHeight - Math.max(heightA, heightB) < 40) {
       throw new Error("V4 award fee payer or blockhash margin is insufficient");
     }
+    // This finalized produced block is an immutable pre-signing archive floor.
+    // A context slot can be skipped, so the paired helper verifies the actual
+    // produced block list and its full header on both providers.
+    const floor = await pairedFinalizedFloor(this.providers,
+      BigInt(latest.context.slot),
+      BigInt(latest.value.lastValidBlockHeight), 1n, false);
+    if (floor.finalizedFloorBlockHeight >=
+        BigInt(latest.value.lastValidBlockHeight)) {
+      throw new Error("V4 award archive floor reached blockhash expiry");
+    }
+    await this.assertDeployment();
+    this.ready();
     const tx = new Transaction({ feePayer: this.payer.publicKey,
       recentBlockhash: latest.value.blockhash });
     tx.add(action.instruction);
@@ -404,12 +444,17 @@ export class SourceOnlyV4AwardSender {
     try {
       this.db.prepare(`INSERT INTO award_attempts(signature,epoch_index,
         action_kind,owner,referrer,expected_pool,status,signed_transaction,
-        signed_sha256,last_valid_block_height,observed_slot,created_at)
-        VALUES(?,?,?,?,?,?,'pending',?,?,?,?,?)`).run(signature,
+        signed_sha256,last_valid_block_height,observed_slot,
+        finalized_floor_slot,finalized_floor_height,finalized_floor_hash,
+        created_at)
+        VALUES(?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?)`).run(signature,
         epochIndex.toString(), action.kind, action.owner?.toBase58() ?? null,
         action.referrer?.toBase58() ?? null,
         action.expectedPool?.toString() ?? null, bytes, hash(bytes),
-        latest.value.lastValidBlockHeight, latest.context.slot, Date.now());
+        latest.value.lastValidBlockHeight, latest.context.slot,
+        Number(floor.finalizedFloorSlot),
+        Number(floor.finalizedFloorBlockHeight),
+        floor.finalizedFloorBlockhash, Date.now());
       this.db.exec("COMMIT");
     } catch (error) { this.db.exec("ROLLBACK"); throw error; }
     const saved = this.pending();

@@ -36,8 +36,11 @@ stops with a nonzero exit on a halt or RPC disagreement. Both providers must
 report the exact pinned V4 deployment. The planner verifies finalized escrow,
 epoch, and complete owner scans before constructing one action. The sender
 rechecks the action ABI, signs with its own payer, saves the exact signed bytes
-to SQLite, and only then broadcasts. A timeout preserves that signature for
-an exact-byte retry on restart.
+to SQLite, and only then broadcasts. Before signing, it also saves an agreed
+finalized produced-block slot, height, and hash as the starting point for a
+future bounded archive scan. A timeout preserves that signature for an
+exact-byte retry on restart. A legacy pending award without this pre-signing
+floor cannot restart into a new send.
 
 ## Recovery boundaries
 
@@ -45,7 +48,8 @@ Only matching finalized receipts from both providers resolve a pending
 signature automatically. A finalized execution error or conflicting receipts
 halts the journal. If both finalized block heights pass the transaction's last
 valid height without a receipt, the journal halts for checked archival absence.
-That absence recovery is **not yet implemented for award transactions**. Do
+That absence recovery is **not yet implemented for award transactions**. The
+new floor is a necessary input, not an absence proof on its own. Do
 not delete the journal, clear its halt, reuse the payer with another award
 sender, or sign a replacement manually. Preserve the journal and ask for an
 independent archival review of the exact signature and full relevant blocks.

@@ -675,7 +675,9 @@ four prepared action types against real program accounts. A source-only
 use a separate fee payer and owner-only SQLite journal. The sender saves one
 signed transaction before broadcast, retries the same bytes after an ambiguous
 send, and halts on finalized failure, conflicting receipts, or expiry without
-an archival absence proof. Six focused sender tests passed. The keeper is not
+an archival absence proof. It now saves a two-provider finalized block floor
+before signing; missing or conflicting floor evidence prevents a new send.
+Eight focused sender tests passed. The keeper is not
 part of live V2 or the default engine scripts. Checked archival absence
 recovery for award signatures, encrypted journal backup/restore, a supervised
 schedule, independent review, and a deployed V4 drill remain open before

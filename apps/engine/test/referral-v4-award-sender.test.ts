@@ -48,6 +48,7 @@ function fixture() {
   let auditReceipt: Receipt | undefined;
   let sends = 0;
   let throwSend = true;
+  let floorMismatch = false;
   const bytes: Buffer[] = [];
   const planner = { program, escrow,
     async prepare(index: bigint, minSlot: number) {
@@ -63,6 +64,12 @@ function fixture() {
       value: { blockhash, lastValidBlockHeight: 500 } }),
     getBalance: async () => 2_000_000,
     getBlockHeight: async () => height,
+    getSlot: async () => 300,
+    getBlocks: async () => [300],
+    getBlock: async () => ({ blockhash: audit && floorMismatch
+      ? Keypair.generate().publicKey.toBase58() : blockhash,
+      previousBlockhash: blockhash,
+      parentSlot: 299, blockHeight: 399 }),
     getSignatureStatuses: async () => ({ context: { slot: 530 },
       value: [audit ? auditReceipt ?? receipt : receipt] }),
   }) as unknown as Connection;
@@ -85,6 +92,7 @@ function fixture() {
     setReceipt: (value: typeof receipt) => { receipt = value; },
     setAuditReceipt: (value: typeof receipt) => { auditReceipt = value; },
     setHeight: (value: number) => { height = value; },
+    setFloorMismatch: () => { floorMismatch = true; },
     allowSend: () => { throwSend = false; },
     counts: () => ({ prepareCalls, deploymentCalls, sends }),
   };
@@ -98,6 +106,14 @@ test("award sender saves one signature before an ambiguous send and retries exac
       const unknown = await first.runOnce(0n);
       assert.equal(unknown.kind, "submission_unknown");
       assert.equal(f.counts().prepareCalls, 1);
+      const db = new DatabaseSync(f.journalPath, { readOnly: true });
+      try {
+        assert.deepEqual({ ...db.prepare(`SELECT finalized_floor_slot,
+          finalized_floor_height,finalized_floor_hash FROM award_attempts`)
+          .get() }, { finalized_floor_slot: 300,
+          finalized_floor_height: 399,
+          finalized_floor_hash: Transaction.from(f.bytes[0]).recentBlockhash });
+      } finally { db.close(); }
       await first.close();
       f.allowSend();
       const restarted = f.open();
@@ -191,5 +207,37 @@ test("disagreeing finalized award receipts halt without another broadcast", asyn
     await assert.rejects(sender.runOnce(0n), /receipts disagree/);
     assert.equal(f.counts().sends, 1);
     await sender.close();
+  } finally { f.cleanup(); }
+});
+
+test("disagreeing finalized pre-signing floor cannot create a signed award", async () => {
+  const f = fixture();
+  try {
+    f.setFloorMismatch();
+    const sender = f.open();
+    await assert.rejects(sender.runOnce(0n), /finalized block header/);
+    assert.equal(f.counts().sends, 0);
+    const db = new DatabaseSync(f.journalPath, { readOnly: true });
+    try {
+      assert.equal((db.prepare("SELECT COUNT(*) AS n FROM award_attempts")
+        .get() as { n: number }).n, 0);
+    } finally { db.close(); }
+    await sender.close();
+  } finally { f.cleanup(); }
+});
+
+test("legacy pending award without a pre-signing floor cannot restart", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    assert.equal((await sender.runOnce(0n)).kind, "submission_unknown");
+    await sender.close();
+    const db = new DatabaseSync(f.journalPath);
+    try {
+      db.prepare("UPDATE award_attempts SET finalized_floor_slot=NULL")
+        .run();
+    } finally { db.close(); }
+    assert.throws(() => f.open(), /persisted signed award/);
+    assert.equal(f.counts().sends, 1);
   } finally { f.cleanup(); }
 });
