@@ -79,9 +79,20 @@ function verifyPublished(path, expectedManifestSha256) {
   }
   const data = readFileSync(join(path, 'programdata.bin'));
   const elf = readFileSync(join(path, 'crash_bankroll.so'));
-  assert.ok(data.subarray(45, 45 + elf.length).equals(elf) &&
+  const savedAdmin = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(
+    readFileSync(join(path, 'admin.json'), 'utf8')))).publicKey;
+  const savedProgram = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(
+    readFileSync(join(path, 'program.json'), 'utf8')))).publicKey;
+  assert.ok(savedProgram.equals(program) && data.length >= 45 &&
+    data.readUInt32LE(0) === 3 && data[12] === 1 &&
+    data.subarray(13, 45).equals(savedAdmin.toBuffer()) &&
+    sha256(elf) === V2_ELF_SHA &&
+    sha256(readFileSync(join(path, 'crash_bankroll.json'))) === V2_IDL_SHA &&
+    /^ENGINE_PROGRAMDATA_SHA256=ebefa5f8bb2f808e482008de0e934dae74155bc0feb9b48ed87e820b42ea3f03$/m
+      .test(readFileSync(join(path, 'engine.env'), 'utf8')) &&
+    data.subarray(45, 45 + elf.length).equals(elf) &&
     data.subarray(45 + elf.length).every((byte) => byte === 0),
-  'rollback ELF differs from saved ProgramData');
+  'rollback keys, config, IDL, or ELF differ from saved ProgramData');
   const temp = mkdtempSync(join(tmpdir(), 'v2-rollback-verify-'));
   try {
     const candidate = join(temp, 'engine.sqlite');
