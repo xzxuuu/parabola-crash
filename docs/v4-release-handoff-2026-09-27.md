@@ -175,21 +175,23 @@ output passes the engine's exact candidate-ABI inspector in a cross-boundary
 test. The live V2 startup does not inject the gateway; its V4 capability is
 disabled. A source-only browser controller now refreshes tickets in the
 background and treats an ambiguous click as terminal locally. UI wiring and
-a coordinated route rollout remain. The V2 relay remains the active path.
+the V4 panel are now mounted behind a disabled release switch. A coordinated
+route rollout remains. The V2 relay remains the active path.
 The source-only browser now also reads a V4 PlayBetV4 and its Round from one
 RPC account bank, checks the canonical PDAs and payout rule, and classifies
 open, recorded-cashout, awaiting-settlement, paid, lost, and cancelled-round
 refund states. The placement client compares that read with its prepared
 wager. A missing account stays ambiguous because settled PlayBetV4 rent can
 later be reclaimed; journal and archive evidence remain necessary. This
-reader is not yet wired into the live V2 game UI or tested on a deployed V4
-Devnet account.
+reader is mounted only behind the disabled V4 game release switch and has not
+been tested on a deployed V4 Devnet account.
 A source-only V4 browser flow now connects one placement attempt, journal and
 on-chain observation, and prepared cashout tickets. It checks the same escrow
 on recovery, requires a finalized placement and an open processed-bank bet
 before offering a ticket, and treats each placement and cashout click as
 single-use locally. Its fake-RPC cross-boundary test does not establish live
-Devnet latency or settle any SOL; UI wiring and deployment review remain.
+Devnet latency or settle any SOL; release configuration and deployment review
+remain.
 The browser flow now keeps a checked on-chain position visible if its sponsor
 journal request fails or returns invalid data. It labels that journal state
 unverified and still refuses ticket creation without finalized journal proof.
@@ -202,19 +204,37 @@ V4 candidate IDL is copied to a separate public asset by the web build; the
 live V2 IDL and game controls are unchanged. The browser adapter binds a
 reviewed in-memory session and one prepared placement to the existing V4 play
 flow only when the sponsor, program, network, IDL, and ProgramData agree.
-It has no live game-page mount or release pins configured. Tests cover a
-matching fixture and failures for changed code, IDL, network, sponsor, or
-disabled gateway. The next browser step is the complete V4 Play Balance
-component, including account funding, session authorization, one-use wager,
-ticketed cashout, on-chain position recovery, and owner wallet fallback.
+The game page now mounts a V4 Play Balance panel only when
+`NEXT_PUBLIC_V4_GAME_ENABLED=true`; the current deployment leaves it false.
+The panel funds and authorizes a scoped in-memory session, prepares one V4
+placement against the reviewed referral route, watches the sponsor journal
+and on-chain PlayBetV4, prepares cashout tickets, and retains owner wallet
+cashout and withdrawal when the sponsor is offline. An uncertain placement
+or cashout is never resent from the browser. A separate reviewed-wallet sender
+preserves the exact owner cashout blockhash and message. The local RPC proxy
+now permits bounded, owner-filtered V4 PlayBet scans for older open positions.
+Source tests cover the gate and sender; the component has passed typecheck
+and a production build, but has not yet been exercised with a V4 deployment
+or a wallet end to end. The V4 route has no release pins configured.
+The V4 candidate engine now carries the existing invite handle and on-chain
+binding service through cutover so `?ref=` links and wallet binding remain
+available. Its legacy activity dashboard does not measure V4 referral awards;
+the invite page needs a verified on-chain V4 campaign and award view before
+it can advertise earned referral SOL.
+The V4 Play wager currently requires an immutable on-chain referral binding.
+The panel does not yet provide a V4 wager path for a player without an invite;
+release needs a reviewed non-referral route or an explicit onboarding policy
+with a valid referrer. Do not open the V4 game switch for general play until
+that path and its disclosure are settled.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet
 transaction. This lets the owner request cashout if a delegate is lost or the
 session is revoked. The caller must supply trusted review hashes. The chain
 inclusion slot still determines whether the request beats the cap or crash;
-the prepared quote and wallet approval cannot guarantee a win. No V4 UI flow
-or live Devnet transaction has exercised this fallback yet.
+the prepared quote and wallet approval cannot guarantee a win. The V4 panel
+has wired this fallback behind its disabled release switch; no live Devnet
+transaction has exercised it yet.
 The first-round localnet rehearsal exposed a cross-layer V4 validation bug:
 Round `0` is valid on-chain, but browser and sponsor routes rejected it. The
 browser, HTTP ingress, server witness, ticket pool, and owner fallback now

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   Activity,
   ArrowDownLeft,
@@ -40,6 +41,10 @@ import { reportConfirmedBetForReferral } from "@/lib/referral-report";
 import { assertWagerModeAvailable } from "@/lib/referral-wager-mode";
 import { UnknownSignedTransactionError } from "@/lib/http-transaction";
 import { capturePendingReferralFromUrl, clearPendingReferral, readPendingReferral, REFERRAL_CHANGE_EVENT, type PendingReferral } from "@/lib/referral-invite";
+
+const V4PlayBalancePanel = dynamic(() =>
+  import("./v4-play-balance-panel").then((module) => module.V4PlayBalancePanel),
+{ ssr: false });
 
 function atomicInput(value: bigint): string {
   const whole = value / 1_000_000_000n;
@@ -110,6 +115,7 @@ function StatCard({ label, value, detail, icon: Icon, accent }: {
 }
 
 export function Dashboard({ mode }: { mode: "game" | "vault" }) {
+  const v4GameEnabled = process.env.NEXT_PUBLIC_V4_GAME_ENABLED === "true";
   const { connection } = useConnection();
   const wallet = useWallet();
   const { connectionStatus, feedFresh, state, rounds, vault, ticks, refresh: refreshVault } = useEngine();
@@ -119,7 +125,8 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
   });
   const [betAmount, setBetAmount] = useState("0.01");
   const [target, setTarget] = useState("");
-  const [playMode, setPlayMode] = useState<"wallet" | "balance">("wallet");
+  const [playMode, setPlayMode] = useState<"wallet" | "balance">(
+    v4GameEnabled ? "balance" : "wallet");
   const betPrepRef = useRef<HTMLDetailsElement>(null);
   const initialCapSet = useRef(false);
   const [vaultMode, setVaultMode] = useState<"deposit" | "withdraw">("deposit");
@@ -232,7 +239,7 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
     vaultQuoteView.immediateRedeemable !== null && vaultQuoteView.immediateRedeemable * 100n < vaultAtomic * 99n;
   const projected = betLamports !== null && selectedWindow && validCap ? betLamports * BigInt(selectedWindow.lastQuoteBps) / 10_000n : null;
   const hasPendingBet = Boolean(round && chain.pendingBetRoundIds.includes(round.id));
-  const canBet = Boolean(live && round?.phase === "betting" && !betCutoffReached && round.startSlot && round.endSlot && /^[0-9a-f]{64}$/.test(round.commitment) && wallet.connected && chain.ready && validStake && validCap && hasBetFunds && !chain.pending && !chain.betQueryError && !pendingInvite && !hasPendingBet);
+  const canBet = Boolean(!v4GameEnabled && live && round?.phase === "betting" && !betCutoffReached && round.startSlot && round.endSlot && /^[0-9a-f]{64}$/.test(round.commitment) && wallet.connected && chain.ready && validStake && validCap && hasBetFunds && !chain.pending && !chain.betQueryError && !pendingInvite && !hasPendingBet);
   const canVault = Boolean(wallet.connected && chain.ready && chain.vaultAbiReady && validVaultAmount &&
     vaultQuoteView.minimum !== null && !entryLossTooHigh && !chain.pending && chain.vaultUnsettledStakes === "0" &&
     (vaultMode === "deposit" ? hasDepositFunds : chain.positionShares !== null && vaultAtomic <= BigInt(chain.positionShares)));
@@ -246,7 +253,8 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
     || (vaultMode === "withdraw" && vaultAtomic !== null && chain.positionShares !== null && vaultAtomic > BigInt(chain.positionShares) ? "Not enough shares." : null);
   const network = process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet";
   const explorerSuffix = network === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(network)}`;
-  const actionHint = !chain.ready
+  const actionHint = v4GameEnabled ? "Wallet bets are paused in V4. Use Play Balance."
+    : !chain.ready
     ? chain.error || "Set a deployed program ID and connect a wallet to enable transactions."
     : !wallet.connected
       ? "Connect a wallet to place a bet."
@@ -438,7 +446,7 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
             <div className="bet-panel panel">
               <div className="panel-header bet-panel-header"><h2>{playMode === "balance" ? "Play Balance" : round?.phase === "betting" ? "Place bet" : "Next bet"}</h2></div>
               <div className={playStyles.modeTabs} role="group" aria-label="Bet payment method">
-                <button type="button" aria-pressed={playMode === "wallet"} className={playMode === "wallet" ? playStyles.modeActive : ""} onClick={() => setPlayMode("wallet")}>Wallet</button>
+                <button type="button" aria-pressed={playMode === "wallet"} className={playMode === "wallet" ? playStyles.modeActive : ""} onClick={() => setPlayMode("wallet")}>{v4GameEnabled ? "Wallet · legacy" : "Wallet"}</button>
                 <button type="button" aria-pressed={playMode === "balance"} className={playMode === "balance" ? playStyles.modeActive : ""} onClick={() => setPlayMode("balance")}>Play Balance</button>
               </div>
               <div className={playStyles.walletPane} hidden={playMode !== "wallet"}>
@@ -463,7 +471,8 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
               </details>
               </div>
               <div className={playStyles.playPane} hidden={playMode !== "balance"}>
-                <PlayBalancePanel key={wallet.publicKey?.toBase58() || "disconnected"} round={round} live={live} observedSlot={observedSlot} betAmount={betAmount} setBetAmount={setBetAmount} target={target} setTarget={setTarget} maxReachableBps={maxReachableBps} pendingInvite={Boolean(pendingInvite)} />
+                {v4GameEnabled ? <V4PlayBalancePanel key={wallet.publicKey?.toBase58() || "disconnected"} round={round} live={live} observedSlot={observedSlot} betAmount={betAmount} setBetAmount={setBetAmount} target={target} setTarget={setTarget} maxReachableBps={maxReachableBps} pendingInvite={Boolean(pendingInvite)} />
+                  : <PlayBalancePanel key={wallet.publicKey?.toBase58() || "disconnected"} round={round} live={live} observedSlot={observedSlot} betAmount={betAmount} setBetAmount={setBetAmount} target={target} setTarget={setTarget} maxReachableBps={maxReachableBps} pendingInvite={Boolean(pendingInvite)} />}
               </div>
             </div>
           </section>

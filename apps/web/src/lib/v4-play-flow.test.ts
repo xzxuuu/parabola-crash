@@ -154,8 +154,10 @@ async function fixture() {
 test("V4 flow prepares one ticket only after finalized placement and an open chain bet", async () => {
   const f = await fixture();
   try {
+    assert.equal(f.flow.placementState, "idle");
     const placed = await f.flow.place() as { kind: string };
     assert.equal(placed.kind, "submitted");
+    assert.equal(f.flow.placementState, "attempted");
     await assert.rejects(f.flow.place(), /already attempted/);
     const observed = await f.flow.observe("processed");
     assert.equal(observed.position.kind, "present");
@@ -176,6 +178,7 @@ test("V4 flow prepares one ticket only after finalized placement and an open cha
     assert.deepEqual(await f.flow.cashoutStatus(), { kind: "processing" });
   } finally { f.flow.dispose(); f.session.dispose(); }
   assert.equal(f.flow.cashoutState, "closed");
+  assert.equal(f.flow.placementState, "closed");
   await assert.rejects(f.flow.observe(), /flow is closed/);
 });
 

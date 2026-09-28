@@ -2,7 +2,8 @@ import { PublicKey, type Connection } from "@solana/web3.js";
 import { engineUrl } from "./engine-origin.ts";
 import { InMemoryPlaySession, type V4PreparedSponsoredPlacement }
   from "./play-session.ts";
-import { loadV4GameActivation, type V4ActivationPins,
+import { loadV4DeploymentReview, verifyV4SponsorCapabilities,
+  type V4ActivationPins, type V4DeploymentReview,
   type V4GameActivation } from "./v4-game-activation.ts";
 import { SourceOnlyV4PlayFlow } from "./v4-play-flow.ts";
 import { createV4PlacementHttpApi } from "./v4-placement-client.ts";
@@ -27,12 +28,11 @@ export function configuredV4GamePins(): V4ActivationPins {
 /** Browser entry for the source-only V4 candidate. The route switch must be
  * reviewed, configured, and deployed with the web bundle. The current V2 game
  * does not call this function. */
-export async function loadConfiguredV4GameActivation(connection: Pick<Connection,
+export async function loadConfiguredV4DeploymentReview(connection: Pick<Connection,
   "getGenesisHash" | "getMultipleAccountsInfoAndContext">,
-  fetcher: typeof fetch = fetch): Promise<V4GameActivation> {
+  fetcher: typeof fetch = fetch): Promise<V4DeploymentReview> {
   const pins = configuredV4GamePins();
   if (!pins.enabled) throw new Error("V4 game route has not been released.");
-  if (!engineUrl) throw new Error("V4 game engine origin is not configured.");
   const response = await fetcher("/idl/crash_bankroll.v4.candidate.json", {
     cache: "no-store", credentials: "same-origin",
   });
@@ -44,8 +44,15 @@ export async function loadConfiguredV4GameActivation(connection: Pick<Connection
   if (idlBytes.length === 0 || idlBytes.length > 2_000_000) {
     throw new Error("V4 candidate IDL is unavailable or oversized.");
   }
-  return loadV4GameActivation({ connection, engineUrl, idlBytes,
-    pins, fetcher });
+  return loadV4DeploymentReview({ connection, idlBytes, pins });
+}
+
+export async function loadConfiguredV4GameActivation(connection: Pick<Connection,
+  "getGenesisHash" | "getMultipleAccountsInfoAndContext">,
+  fetcher: typeof fetch = fetch): Promise<V4GameActivation> {
+  const deployment = await loadConfiguredV4DeploymentReview(connection, fetcher);
+  if (!engineUrl) throw new Error("V4 game engine origin is not configured.");
+  return verifyV4SponsorCapabilities(deployment, engineUrl, fetcher);
 }
 
 /** Bind an already reviewed, delegate-signed wager to both V4 HTTP clients.

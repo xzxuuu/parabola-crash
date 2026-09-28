@@ -24,9 +24,12 @@ export type V4GameActivation = Readonly<{
   sponsor: PublicKey;
   finalizedSlot: number;
 }>;
+export type V4DeploymentReview = Readonly<Omit<V4GameActivation, "sponsor">>;
 
 const loader = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const sha = /^[0-9a-f]{64}$/;
+const LIVE_V2_DEVNET_PROGRAMDATA_SHA256 =
+  "ebefa5f8bb2f808e482008de0e934dae74155bc0feb9b48ed87e820b42ea3f03";
 const text = new TextDecoder();
 function digest(bytes: Uint8Array): Promise<string> {
   return crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)).then((hash) =>
@@ -54,21 +57,20 @@ function sameCapability(value: Capability, expected: {
     value.idlSha256 === expected.idlSha256;
 }
 
-/** Review gate for a future V4 game component. It cannot activate from an
- * engine claim alone: exact IDL bytes and finalized full ProgramData must
- * agree with independent release pins. No wager is prepared or submitted. */
-export async function loadV4GameActivation(input: {
+/** This chain-only review remains available when the sponsor is down. Owner
+ * withdrawal, session revocation, position reads, and wallet cashout recovery
+ * must not depend on a sponsor capability response. */
+export async function loadV4DeploymentReview(input: {
   connection: DeploymentRpc;
-  engineUrl: string;
   idlBytes: Uint8Array;
   pins: V4ActivationPins;
-  fetcher?: typeof fetch;
-}): Promise<V4GameActivation> {
+}): Promise<V4DeploymentReview> {
   const { connection, pins } = input;
   if (!pins.enabled) throw new Error("V4 game route has not been released.");
   if (!sha.test(pins.programDataSha256) ||
       !sha.test(pins.idlSha256) ||
-      pins.programDataSha256 === pins.idlSha256) {
+      pins.programDataSha256 === pins.idlSha256 ||
+      pins.programDataSha256 === LIVE_V2_DEVNET_PROGRAMDATA_SHA256) {
     throw new Error("V4 deployment release hashes are invalid.");
   }
   const programId = new PublicKey(pins.programId);
@@ -113,37 +115,58 @@ export async function loadV4GameActivation(input: {
       await digest(programData.data) !== pins.programDataSha256) {
     throw new Error("Finalized V4 ProgramData differs from its release pin.");
   }
-  const fetcher = input.fetcher ?? fetch;
-  const placement = createV4PlacementHttpApi(input.engineUrl, fetcher);
-  const cashout = createV4CashoutTicketHttpApi(input.engineUrl, fetcher);
+  return Object.freeze({
+    review: Object.freeze({ programId, genesisHash,
+      reviewedProgramDataSha256: pins.programDataSha256,
+      reviewedIdlSha256: pins.idlSha256, idlBytes,
+      campaignIdHash, policyHash }),
+    finalizedSlot: accounts.context.slot,
+  });
+}
+
+/** Paid V4 admission requires the chain-only review plus matching placement
+ * and cashout gateways. No wager is prepared or submitted here. */
+export async function loadV4GameActivation(input: {
+  connection: DeploymentRpc;
+  engineUrl: string;
+  idlBytes: Uint8Array;
+  pins: V4ActivationPins;
+  fetcher?: typeof fetch;
+}): Promise<V4GameActivation> {
+  const deployment = await loadV4DeploymentReview(input);
+  return verifyV4SponsorCapabilities(deployment, input.engineUrl,
+    input.fetcher);
+}
+
+export async function verifyV4SponsorCapabilities(
+  deployment: V4DeploymentReview,
+  engineUrl: string,
+  fetcher: typeof fetch = fetch,
+): Promise<V4GameActivation> {
+  const { review } = deployment;
+  const placement = createV4PlacementHttpApi(engineUrl, fetcher);
+  const cashout = createV4CashoutTicketHttpApi(engineUrl, fetcher);
   const [placementCapability, cashoutCapability] = await Promise.all([
     placement.capabilities(), cashout.capabilities(),
   ]);
   const sponsor = placementCapability.sponsor;
   if (typeof sponsor !== "string" ||
       !sameCapability(placementCapability, {
-        programId: pins.programId, genesisHash, sponsor,
-        programDataSha256: pins.programDataSha256,
-        idlSha256: pins.idlSha256,
+        programId: review.programId.toBase58(), genesisHash: review.genesisHash, sponsor,
+        programDataSha256: review.reviewedProgramDataSha256,
+        idlSha256: review.reviewedIdlSha256,
       }) || !sameCapability(cashoutCapability, {
-        programId: pins.programId, genesisHash, sponsor,
-        programDataSha256: pins.programDataSha256,
-        idlSha256: pins.idlSha256,
+        programId: review.programId.toBase58(), genesisHash: review.genesisHash, sponsor,
+        programDataSha256: review.reviewedProgramDataSha256,
+        idlSha256: review.reviewedIdlSha256,
       })) {
     throw new Error("V4 placement and cashout engine identities disagree with release pins.");
   }
   let sponsorKey: PublicKey;
   try { sponsorKey = new PublicKey(sponsor); }
   catch { throw new Error("V4 sponsor address is invalid."); }
-  if (sponsorKey.equals(PublicKey.default) || sponsorKey.equals(programId)) {
+  if (sponsorKey.equals(PublicKey.default) || sponsorKey.equals(review.programId)) {
     throw new Error("V4 sponsor address is invalid.");
   }
-  return Object.freeze({
-    review: Object.freeze({ programId, genesisHash,
-      reviewedProgramDataSha256: pins.programDataSha256,
-      reviewedIdlSha256: pins.idlSha256, idlBytes,
-      campaignIdHash, policyHash }),
-    sponsor: sponsorKey,
-    finalizedSlot: accounts.context.slot,
-  });
+  return Object.freeze({ ...deployment, sponsor: sponsorKey });
 }

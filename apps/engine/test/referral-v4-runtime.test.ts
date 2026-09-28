@@ -14,7 +14,9 @@ import { initializeSourceOnlyV4SponsorJournal }
 import { V4SponsorLedger }
   from "../src/referral-v4-sponsor-ledger.ts";
 import { EngineStore } from "../src/store.ts";
-import { attachSourceOnlyV4ControllerApi, createSourceOnlyV4CutoverRuntime }
+import { ReferralService } from "../src/referrals.ts";
+import { assertV4BindingAbi, attachSourceOnlyV4ControllerApi,
+  createSourceOnlyV4CutoverRuntime }
   from "../src/v4-cutover-runtime.ts";
 
 const bundle = new URL("../../../review-candidates/v4-devnet-2026-09-27/",
@@ -29,6 +31,17 @@ const [vaultAddress, vaultBump] = PublicKey.findProgramAddressSync([
 const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 const headerHash = Keypair.generate().publicKey.toBase58();
 const previousHeaderHash = Keypair.generate().publicKey.toBase58();
+
+test("V4 invite binding ABI matches the wallet instruction builder", () => {
+  assert.doesNotThrow(() => assertV4BindingAbi(idlBytes, programId));
+  const altered = JSON.parse(idlBytes.toString("utf8")) as {
+    instructions: Array<{ name: string; accounts: Array<{ signer?: boolean }> }> };
+  const binding = altered.instructions.find((item) => item.name === "bind_referrer");
+  assert.ok(binding);
+  binding.accounts[1]!.signer = false;
+  assert.throws(() => assertV4BindingAbi(Buffer.from(JSON.stringify(altered)),
+    programId), /binding instruction differs/);
+});
 
 function rpc(endpoint: string, program: AccountInfo<Buffer>,
   data: AccountInfo<Buffer>, vault: AccountInfo<Buffer>): Connection {
@@ -382,7 +395,9 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
         allowedOrigins: ["http://localhost:3000"] }),
       /gateway differs/);
       attached = attachSourceOnlyV4ControllerApi({ runtime, store,
-        gateway, allowedOrigins: ["http://localhost:3000"] });
+        gateway, allowedOrigins: ["http://localhost:3000"],
+        referrals: new ReferralService(store, f.input.providers[0],
+          programId, vaultAddress, "devnet") });
       assert.equal(attached.api.address(), null);
       await attached.api.listen("127.0.0.1", 0);
       try {
@@ -392,6 +407,12 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
           { headers: { Origin: "http://localhost:3000" } });
         assert.equal(response.status, 200);
         assert.equal((await response.json()).programId, DEVNET_PROGRAM_ID);
+        const binding = await fetch(`http://127.0.0.1:${address.port}/api/referrals/binding-capabilities`,
+          { headers: { Origin: "http://localhost:3000" } });
+        assert.equal(binding.status, 200);
+        assert.deepEqual(await binding.json(), { version: 1, enabled: true,
+          reason: "Pinned on-chain referral binding is available.",
+          programId: DEVNET_PROGRAM_ID, genesisHash: DEVNET_GENESIS_HASH });
         const archival = f.input.archivalProviders[1] as unknown as {
           getFirstAvailableBlock: () => Promise<number>;
         };

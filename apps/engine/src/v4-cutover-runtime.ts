@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { Keypair, PublicKey, type Connection } from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, type Connection }
+  from "@solana/web3.js";
 import { EngineApi, type BankrollMetricsSource } from "./api.ts";
 import type { ChainGateway } from "./chain.ts";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "./cluster.ts";
@@ -15,6 +16,7 @@ import type { V4CashoutReview } from "./referral-v4-cashout-quote.ts";
 import type { V4SponsorLedgerLimits }
   from "./referral-v4-sponsor-ledger.ts";
 import type { EngineStore } from "./store.ts";
+import type { ReferralService } from "./referrals.ts";
 
 async function assertV4OperatorVaultPair(providers: readonly [Connection, Connection],
   programId: PublicKey, operator: PublicKey): Promise<void> {
@@ -31,6 +33,38 @@ async function assertV4OperatorVaultPair(providers: readonly [Connection, Connec
       account.data[197] !== bump) ||
       !accounts[0]!.data.equals(accounts[1]!.data)) {
     throw new Error("V4 cutover finalized Vault or operator differs between providers");
+  }
+}
+
+export function assertV4BindingAbi(idlBytes: Uint8Array,
+  programId: PublicKey): void {
+  let idl: { address?: string; instructions?: Array<{
+    name: string; discriminator: number[];
+    accounts: Array<{ name: string; writable?: boolean;
+      signer?: boolean; address?: string }>;
+    args: Array<{ name: string; type: unknown }> }> };
+  try { idl = JSON.parse(Buffer.from(idlBytes).toString("utf8")); }
+  catch { throw new Error("V4 binding IDL is invalid JSON"); }
+  const instruction = idl.instructions?.find((item) =>
+    item.name === "bind_referrer");
+  const discriminator = [...createHash("sha256").update("global:bind_referrer")
+    .digest().subarray(0, 8)];
+  if (idl.address !== programId.toBase58() || !instruction ||
+      JSON.stringify(instruction.discriminator) !==
+        JSON.stringify(discriminator) ||
+      JSON.stringify(instruction.accounts?.map((account) => [
+        account.name, Boolean(account.writable), Boolean(account.signer),
+        account.address ?? null,
+      ])) !== JSON.stringify([
+        ["binding", true, false, null],
+        ["owner", true, true, null],
+        ["system_program", false, false,
+          SystemProgram.programId.toBase58()],
+      ]) ||
+      JSON.stringify(instruction.args) !== JSON.stringify([
+        { name: "referrer", type: "pubkey" },
+      ])) {
+    throw new Error("V4 binding instruction differs from the served invite ABI");
   }
 }
 
@@ -77,6 +111,7 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
     throw new Error("V4 cutover requires a held operator lease and distinct verified signers");
   }
   const programId = new PublicKey(DEVNET_PROGRAM_ID);
+  assertV4BindingAbi(idlBytes, programId);
   const settlement = await SourceOnlyMixedV4SettlementGateway.create(
     providers[0], programId, {
       network: "devnet", programDataSha256, idlSha256,
@@ -139,6 +174,7 @@ export function attachSourceOnlyV4ControllerApi(input: {
     programId: PublicKey; operatorAddress: string };
   allowedOrigins: string[];
   bankroll?: BankrollMetricsSource | null;
+  referrals?: ReferralService | null;
   settings?: EngineSettings;
 }): Readonly<{ controller: EngineController; api: EngineApi;
   shutdown(): Promise<void> }> {
@@ -154,9 +190,9 @@ export function attachSourceOnlyV4ControllerApi(input: {
     input.settings ?? DEFAULT_SETTINGS, runtime.settlement);
   controller.setLeaseGuard(runtime.assertLease);
   const api = new EngineApi(store, controller, input.allowedOrigins,
-    input.bankroll ?? null, null, null,
+    input.bankroll ?? null, input.referrals ?? null, null,
     { programId: runtime.programId, genesisHash: runtime.genesisHash },
-    null, false, runtime.cashout, runtime.placement);
+    null, Boolean(input.referrals), runtime.cashout, runtime.placement);
   controller.setViewerCountProvider(() => api.viewerCount());
   api.setFirstViewerHandler(() => { void controller.poll(); });
   controller.setBroadcaster((type, data) => api.broadcast(type, data));

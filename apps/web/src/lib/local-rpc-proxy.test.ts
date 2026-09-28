@@ -22,6 +22,10 @@ test("program scans require this program, known account size, and owner filter",
   const filters = [{ dataSize: 122 }, { memcmp: { offset: 40, bytes: owner } }];
   const request = { jsonrpc: "2.0", id: 1, method: "getProgramAccounts", params: [programId, { filters }] };
   assert.equal(validateRpcRequest(request, programId).method, "getProgramAccounts");
+  assert.equal(validateRpcRequest({ ...request, params: [programId,
+    { filters: [{ dataSize: 298 }, filters[1],
+      { memcmp: { offset: 296, bytes: "1" } }] }] }, programId).method,
+  "getProgramAccounts");
   invalid(() => validateRpcRequest({ ...request, params: [owner, { filters }] }, programId), 400);
   invalid(() => validateRpcRequest({ ...request, params: [programId, { filters: [{ dataSize: 122 }] }] }, programId), 400);
   invalid(() => validateRpcRequest({ ...request, params: [programId, { filters: [{ dataSize: 5000 }, filters[1]] }] }, programId), 400);

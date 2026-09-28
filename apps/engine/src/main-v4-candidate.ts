@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS } from "./controller.ts";
 import { boundedRpcFetchMiddleware, loadOperator,
   SolanaGateway } from "./solana.ts";
 import { EngineStore, parseEncryptionKey } from "./store.ts";
+import { ReferralService, verifiedReferralNetwork } from "./referrals.ts";
 import { attachSourceOnlyV4ControllerApi,
   createSourceOnlyV4CutoverRuntime } from "./v4-cutover-runtime.ts";
 import { assertExistingV4SponsorJournal, loadV4EngineConfig }
@@ -111,6 +112,9 @@ async function main() {
         pauseMs, 3_600_000);
     attached = attachSourceOnlyV4ControllerApi({
       runtime, store, gateway, allowedOrigins: origins,
+      referrals: new ReferralService(store, gateway.connection,
+        gateway.programId, gateway.vaultAddress,
+        verifiedReferralNetwork(rpcUrl, runtime.genesisHash)),
       bankroll: new OnchainBankrollMetrics(gateway.connection,
         gateway.programId, gateway.vaultAddress, store),
       settings: {

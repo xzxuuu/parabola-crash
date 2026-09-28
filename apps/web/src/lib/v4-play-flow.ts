@@ -54,6 +54,10 @@ export class SourceOnlyV4PlayFlow {
     return this.disposed ? "closed" : this.ticket?.state ?? "idle";
   }
 
+  get placementState() {
+    return this.disposed ? "closed" : this.placement.state;
+  }
+
   /** Exactly one delegate-signed submission. An ambiguous response never
    * triggers a second transaction; observe() must resolve it. */
   async place(): Promise<unknown> {

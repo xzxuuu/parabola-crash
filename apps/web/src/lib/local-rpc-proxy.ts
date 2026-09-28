@@ -58,7 +58,8 @@ export function validateRpcRequest(value: unknown, configuredProgramId: string |
     const filters = config?.filters;
     const hasBoundedSize = Array.isArray(filters) && filters.some((entry: unknown) => {
       const filter = record(entry);
-      return filter?.dataSize === 122 || filter?.dataSize === 186;
+      return filter?.dataSize === 122 || filter?.dataSize === 186 ||
+        filter?.dataSize === 298;
     });
     const hasOwnerFilter = Array.isArray(filters) && filters.some((entry: unknown) => {
       const memcmp = record(record(entry)?.memcmp);

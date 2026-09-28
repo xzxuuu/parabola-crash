@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PublicKey, type AccountInfo, type Connection } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH } from "./cluster.ts";
-import { loadV4GameActivation, type V4ActivationPins }
+import { loadV4DeploymentReview, loadV4GameActivation,
+  type V4ActivationPins }
   from "./v4-game-activation.ts";
 
 const programId = new PublicKey("9gVRGtjJ6kcP7d86Xy9ZdfCNqnKyz79PEANBmbqZogcB");
@@ -97,6 +98,8 @@ test("a finalized ProgramData deployed at slot zero remains valid", async () => 
 test("missing release switch or malformed pins fail before contacting gateways", async () => {
   for (const partial of [
     { enabled: false }, { programDataSha256: "" },
+    { programDataSha256:
+      "ebefa5f8bb2f808e482008de0e934dae74155bc0feb9b48ed87e820b42ea3f03" },
     { idlSha256: "ff".repeat(32) }, { policyHash: "00".repeat(32) },
   ]) {
     const { input, calls } = fixture({ pins: partial });
@@ -127,6 +130,16 @@ test("one disabled or mismatched sponsor route fails closed", async () => {
   ]) {
     await assert.rejects(loadV4GameActivation(fixture(changes).input));
   }
+});
+
+test("sponsor outage does not block the reviewed owner recovery identity", async () => {
+  const { input } = fixture({ placement: { enabled: false },
+    cashout: { enabled: false } });
+  await assert.rejects(loadV4GameActivation(input));
+  const recovery = await loadV4DeploymentReview(input);
+  assert.equal(recovery.review.programId.toBase58(), programId.toBase58());
+  assert.equal(recovery.review.reviewedProgramDataSha256,
+    pins.programDataSha256);
 });
 
 test("engine origin is restricted before any capability request", async () => {

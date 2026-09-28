@@ -123,3 +123,55 @@ export async function sendWalletTransactionHttp(
   await confirmSignatureHttp(connection, signature, lastValidBlockHeight);
   return signature;
 }
+
+/** Preserve the exact blockhash and message reviewed by a short-window
+ * recovery builder. The wallet may sign it, but may not rewrite the quote. */
+export async function sendPreparedWalletTransactionHttp(
+  connection: Connection,
+  wallet: AnchorWallet,
+  owner: PublicKey,
+  transaction: Transaction,
+  lastValidBlockHeight: number,
+): Promise<string> {
+  if (!transaction.feePayer?.equals(owner) ||
+      !transaction.recentBlockhash ||
+      !Number.isSafeInteger(lastValidBlockHeight) ||
+      lastValidBlockHeight <= 0) {
+    throw new Error("Prepared wallet transaction identity or lifetime is invalid.");
+  }
+  const message = transaction.serializeMessage();
+  const signed = await wallet.signTransaction(transaction);
+  if (!signed.feePayer?.equals(owner) ||
+      !signed.recentBlockhash ||
+      !Buffer.from(signed.serializeMessage()).equals(Buffer.from(message)) ||
+      !signed.signature || !signed.verifySignatures()) {
+    throw new Error("Wallet changed or did not sign the reviewed transaction.");
+  }
+  const signature = utils.bytes.bs58.encode(signed.signature);
+  const raw = signed.serialize();
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const returned = await connection.sendRawTransaction(raw, {
+        skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 2,
+      });
+      if (returned !== signature) {
+        throw new Error("RPC returned a different transaction signature.");
+      }
+      await confirmSignatureHttp(connection, signature, lastValidBlockHeight);
+      return signature;
+    } catch (error) {
+      const status = await connection.getSignatureStatuses([signature]).catch(() => null);
+      if (status?.value[0]) {
+        statusResult(status.value[0], signature);
+        await confirmSignatureHttp(connection, signature, lastValidBlockHeight);
+        return signature;
+      }
+      if (!isRateLimitError(error) || attempt === 1) {
+        throw new UnknownSignedTransactionError(signature,
+          lastValidBlockHeight, String(error));
+      }
+    }
+  }
+  throw new UnknownSignedTransactionError(signature,
+    lastValidBlockHeight, "RPC did not acknowledge it");
+}

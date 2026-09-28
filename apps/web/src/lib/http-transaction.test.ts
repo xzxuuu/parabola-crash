@@ -3,7 +3,7 @@ import test from "node:test";
 import { utils } from "@coral-xyz/anchor";
 import type { AnchorWallet } from "@solana/wallet-adapter-react";
 import { Keypair, SystemProgram, Transaction, type Connection } from "@solana/web3.js";
-import { broadcastWalletTransactionHttp, confirmSignatureHttp, sendWalletTransactionHttp, UnknownSignedTransactionError } from "./http-transaction.ts";
+import { broadcastWalletTransactionHttp, confirmSignatureHttp, sendPreparedWalletTransactionHttp, sendWalletTransactionHttp, UnknownSignedTransactionError } from "./http-transaction.ts";
 
 function signedTransfer() {
   const payer = Keypair.generate();
@@ -116,4 +116,46 @@ test("unconfirmed expiry reports an indeterminate signature instead of claiming 
     timeoutMs: 30_000, pollMs: 1, now: () => time, sleep: async (ms) => { time += ms; },
   }), /confirmation is unknown after blockhash expiry/);
   assert.equal(statusReads, 4); // three live polls, then one archival status lookup
+});
+
+test("owner recovery signs and broadcasts the exact reviewed message once", async () => {
+  const { payer, transaction, wallet, signCount } = signedTransfer();
+  const blockhash = Keypair.generate().publicKey.toBase58();
+  transaction.feePayer = payer.publicKey;
+  transaction.recentBlockhash = blockhash;
+  const before = Buffer.from(transaction.serializeMessage());
+  let sends = 0;
+  const connection = {
+    sendRawTransaction: async (raw: Uint8Array) => {
+      sends++;
+      const submitted = Transaction.from(raw);
+      assert.equal(submitted.recentBlockhash, blockhash);
+      assert.deepEqual(submitted.serializeMessage(), before);
+      return utils.bytes.bs58.encode(submitted.signature!);
+    },
+    getSignatureStatuses: async () => ({ value: [{ slot: 100,
+      confirmations: 1, err: null, confirmationStatus: "confirmed" }] }),
+  } as unknown as Connection;
+  const signature = await sendPreparedWalletTransactionHttp(connection, wallet,
+    payer.publicKey, transaction, 200);
+  assert.equal(signature, utils.bytes.bs58.encode(transaction.signature!));
+  assert.equal(signCount(), 1);
+  assert.equal(sends, 1);
+});
+
+test("owner recovery refuses a wallet rewrite before broadcast", async () => {
+  const { payer, transaction } = signedTransfer();
+  transaction.feePayer = payer.publicKey;
+  transaction.recentBlockhash = Keypair.generate().publicKey.toBase58();
+  const wallet = { publicKey: payer.publicKey,
+    signTransaction: async (value: Transaction) => {
+      value.recentBlockhash = Keypair.generate().publicKey.toBase58();
+      value.partialSign(payer);
+      return value;
+    } } as unknown as AnchorWallet;
+  let sent = false;
+  const connection = { sendRawTransaction: async () => { sent = true; return ""; } } as unknown as Connection;
+  await assert.rejects(sendPreparedWalletTransactionHttp(connection, wallet,
+    payer.publicKey, transaction, 200), /Wallet changed/);
+  assert.equal(sent, false);
 });
