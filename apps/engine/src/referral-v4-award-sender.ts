@@ -13,6 +13,7 @@ import { pairedFinalizedFloor } from "./referral-v4-dual-rpc-quote.ts";
 import { base58 } from "./referral-v4-sponsor-absence.ts";
 import { V4SponsorWorkerLock } from "./referral-v4-sponsor-worker-lock.ts";
 import { advanceV4AwardWitness, assertV4AwardWitness,
+  checkedV4AwardWitnessGap,
   bootstrapV4AwardWitness }
   from "./referral-v4-award-witness.ts";
 import type { SourceOnlyV4AwardKeeper, V4AwardAction }
@@ -278,6 +279,7 @@ export class SourceOnlyV4AwardSender {
   private readonly transport: Sender;
   private readonly assertDeployment: () => Promise<void>;
   private readonly network: "devnet" | "localnet";
+  private readonly witnessRecovery: boolean;
   private closed = false;
 
   private constructor(input: {
@@ -287,7 +289,8 @@ export class SourceOnlyV4AwardSender {
     providers: readonly [AwardRpc, AwardRpc]; transport: Sender;
     assertDeployment: () => Promise<void>;
     network: "devnet" | "localnet";
-  }, opened: { db: DatabaseSync; lock: V4SponsorWorkerLock }) {
+  }, opened: { db: DatabaseSync; lock: V4SponsorWorkerLock },
+  witnessRecovery: boolean) {
     this.db = opened.db;
     this.lock = opened.lock;
     this.journalPath = input.journalPath;
@@ -304,11 +307,29 @@ export class SourceOnlyV4AwardSender {
     });
     this.assertDeployment = input.assertDeployment;
     this.network = input.network;
+    this.witnessRecovery = witnessRecovery;
     // Decode persisted bytes before this process can sign or send anything.
     this.pending();
     this.auditRecovered();
     try { assertV4AwardWitness(this.journalPath, this.identity, this.db); }
-    catch { this.halt("award signature witness differs from journal"); }
+    catch {
+      if (witnessRecovery) {
+        const gap = checkedV4AwardWitnessGap(this.journalPath,
+          this.identity, this.db);
+        assertV4AwardSignedRow(gap, this.identity);
+        const meta = this.db.prepare("SELECT halt_reason FROM award_meta WHERE id=1")
+          .get() as { halt_reason: string | null };
+        if (meta.halt_reason && ![
+          "award witness advanced without journal commit",
+          "award signature witness differs from journal",
+          "award witness gap awaiting import",
+        ].includes(meta.halt_reason)) {
+          throw new Error("V4 award witness recovery has an unrelated halt");
+        }
+        this.db.prepare("UPDATE award_meta SET halt_reason=? WHERE id=1")
+          .run("award witness gap awaiting import");
+      } else this.halt("award signature witness differs from journal");
+    }
   }
 
   static open(input: {
@@ -319,6 +340,17 @@ export class SourceOnlyV4AwardSender {
     assertDeployment: () => Promise<void>;
     network: "devnet" | "localnet";
   }): SourceOnlyV4AwardSender {
+    return SourceOnlyV4AwardSender.openInternal(input, false);
+  }
+
+  static openForWitnessRecovery(input: Parameters<
+    typeof SourceOnlyV4AwardSender.open>[0]): SourceOnlyV4AwardSender {
+    return SourceOnlyV4AwardSender.openInternal(input, true);
+  }
+
+  private static openInternal(input: Parameters<
+    typeof SourceOnlyV4AwardSender.open>[0], witnessRecovery: boolean):
+    SourceOnlyV4AwardSender {
     if (!input.payer.publicKey.equals(canonicalKey(input.identity.payer)) ||
         !input.planner.program.equals(canonicalKey(input.identity.programId)) ||
         !input.planner.escrow.equals(canonicalKey(input.identity.escrow)) ||
@@ -332,7 +364,7 @@ export class SourceOnlyV4AwardSender {
       throw new Error("V4 award sender Devnet RPCs require HTTPS");
     }
     const opened = openJournal(input.journalPath, input.identity);
-    try { return new SourceOnlyV4AwardSender(input, opened); }
+    try { return new SourceOnlyV4AwardSender(input, opened, witnessRecovery); }
     catch (error) { opened.db.close(); opened.lock.close(); throw error; }
   }
 
@@ -343,9 +375,60 @@ export class SourceOnlyV4AwardSender {
   private ready(): void {
     this.lock.assertExclusive(this.journalPath);
     if (this.closed) throw new Error("V4 award sender is closed");
+    if (this.witnessRecovery) {
+      throw new Error("V4 award witness recovery cannot run normal awards");
+    }
     const row = this.db.prepare("SELECT halt_reason FROM award_meta WHERE id=1")
       .get() as { halt_reason: string | null };
     if (row.halt_reason) throw new Error("V4 award sender journal requires review");
+  }
+
+  /** Import only the complete, witnessed signature left by an interrupted
+   * SQLite commit. This path never sends bytes or authorizes another award. */
+  importWitnessGap(): Promise<{ signature: string; epochIndex: string }> {
+    if (this.closed) throw new Error("V4 award sender is closed");
+    return this.lock.runExclusive(this.journalPath, async () => {
+      this.lock.assertExclusive(this.journalPath);
+      const meta = this.db.prepare("SELECT halt_reason FROM award_meta WHERE id=1")
+        .get() as { halt_reason: string | null };
+      if (meta.halt_reason !== "award witness gap awaiting import" ||
+          this.pending()) {
+        throw new Error("V4 award witness gap is not eligible for import");
+      }
+      const row = checkedV4AwardWitnessGap(this.journalPath,
+        this.identity, this.db);
+      assertV4AwardSignedRow(row, this.identity);
+      await this.assertDeployment();
+      this.lock.assertExclusive(this.journalPath);
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const current = checkedV4AwardWitnessGap(this.journalPath,
+          this.identity, this.db);
+        if (current.signature !== row.signature ||
+            !Buffer.from(current.signed_transaction).equals(
+              Buffer.from(row.signed_transaction))) {
+          throw new Error("V4 award witness gap changed during import");
+        }
+        this.db.prepare(`INSERT INTO award_attempts(signature,epoch_index,
+          action_kind,owner,referrer,expected_pool,status,signed_transaction,
+          signed_sha256,last_valid_block_height,observed_slot,
+          finalized_floor_slot,finalized_floor_height,finalized_floor_hash,
+          created_at) VALUES(?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?)`).run(
+          row.signature, row.epoch_index, row.action_kind, row.owner,
+          row.referrer, row.expected_pool, row.signed_transaction,
+          row.signed_sha256, row.last_valid_block_height, row.observed_slot,
+          row.finalized_floor_slot, row.finalized_floor_height,
+          row.finalized_floor_hash, row.created_at);
+        this.db.prepare("UPDATE award_meta SET halt_reason=? WHERE id=1")
+          .run("award witness gap imported; inclusion unknown");
+        this.db.exec("COMMIT");
+      } catch (error) {
+        if (this.db.isTransaction) this.db.exec("ROLLBACK");
+        throw error;
+      }
+      assertV4AwardWitness(this.journalPath, this.identity, this.db);
+      return { signature: row.signature, epochIndex: row.epoch_index };
+    });
   }
 
   private pending(): Pending | null {
@@ -391,7 +474,8 @@ export class SourceOnlyV4AwardSender {
         .get() as { halt_reason: string | null };
       if (meta.halt_reason !==
             "expired award signature needs checked archival absence" &&
-          meta.halt_reason !== "award archival absence scan in progress") {
+          meta.halt_reason !== "award archival absence scan in progress" &&
+          meta.halt_reason !== "award witness gap imported; inclusion unknown") {
         throw new Error("V4 award sender is not halted for expiry recovery");
       }
       const pending = this.pending();
@@ -441,7 +525,8 @@ export class SourceOnlyV4AwardSender {
         .get() as { halt_reason: string | null };
       if (meta.halt_reason !==
             "expired award signature needs checked archival absence" &&
-          meta.halt_reason !== "award archival absence scan in progress") {
+          meta.halt_reason !== "award archival absence scan in progress" &&
+          meta.halt_reason !== "award witness gap imported; inclusion unknown") {
         throw new Error("V4 award sender is not halted for expiry recovery");
       }
       const pending = this.pending();

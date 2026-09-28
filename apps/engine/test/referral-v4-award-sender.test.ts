@@ -142,8 +142,12 @@ function fixture() {
     identity: id, payer, planner, providers, transport,
     assertDeployment: async () => { deploymentCalls++; },
     network: "localnet" });
+  const openRecovery = () => SourceOnlyV4AwardSender.openForWitnessRecovery({
+    journalPath, identity: id, payer, planner, providers, transport,
+    assertDeployment: async () => { deploymentCalls++; },
+    network: "localnet" });
   const cleanup = () => rmSync(directory, { recursive: true, force: true });
-  return { journalPath, open, cleanup, bytes, action,
+  return { journalPath, open, openRecovery, cleanup, bytes, action,
     setReceipt: (value: typeof receipt) => { receipt = value; },
     setAuditReceipt: (value: typeof receipt) => { auditReceipt = value; },
     setHeight: (value: number) => { height = value; },
@@ -508,6 +512,79 @@ test("witness ahead after a failed SQLite commit halts without broadcast", async
     assert.throws(() => f.open(), /witness differs/);
     await assert.rejects(backupV4AwardJournal(f.journalPath,
       join(dirname(f.journalPath), "ahead-copy.sqlite")));
+  } finally { f.cleanup(); }
+});
+
+test("witness crash gap imports exact bytes without broadcast and reconciles receipt", async () => {
+  const f = fixture();
+  try {
+    const db = new DatabaseSync(f.journalPath);
+    db.exec(`CREATE TRIGGER reject_award BEFORE INSERT ON award_attempts
+      BEGIN SELECT RAISE(ABORT, 'injected commit failure'); END`);
+    db.close();
+    const sender = f.open();
+    await assert.rejects(sender.runOnce(0n), /witness advanced/);
+    await sender.close();
+    const repair = new DatabaseSync(f.journalPath);
+    repair.exec("DROP TRIGGER reject_award");
+    repair.close();
+    const recovery = f.openRecovery();
+    await assert.rejects(recovery.runOnce(0n), /cannot run normal awards/);
+    const imported = await recovery.importWitnessGap();
+    assert.equal(f.counts().sends, 0);
+    await assert.rejects(recovery.runOnce(0n), /cannot run normal awards/);
+    f.setReceipt({ confirmationStatus: "finalized", slot: 301, err: null });
+    const resolved = await recovery.reconcileHaltedReceipt(imported.signature);
+    assert.equal(resolved.kind, "finalized_success");
+    await recovery.close();
+    const reopened = f.open();
+    f.setNoAction();
+    assert.equal((await reopened.runOnce(0n)).kind, "idle");
+    assert.equal(f.counts().sends, 0);
+    await reopened.close();
+  } finally { f.cleanup(); }
+});
+
+test("witness crash gap requires checked archival absence before another award", async () => {
+  const f = fixture();
+  try {
+    const db = new DatabaseSync(f.journalPath);
+    db.exec(`CREATE TRIGGER reject_award BEFORE INSERT ON award_attempts
+      BEGIN SELECT RAISE(ABORT, 'injected commit failure'); END`);
+    db.close();
+    const sender = f.open();
+    await assert.rejects(sender.runOnce(0n), /witness advanced/);
+    await sender.close();
+    const repair = new DatabaseSync(f.journalPath);
+    repair.exec("DROP TRIGGER reject_award");
+    repair.close();
+    const recovery = f.openRecovery();
+    const imported = await recovery.importWitnessGap();
+    await assert.rejects(recovery.recoverExpired(imported.signature),
+      /terminal|expiry|archive/i);
+    f.setHeight(600);
+    f.advanceArchive();
+    const proof = await recovery.recoverExpired(imported.signature);
+    assert.equal(proof.signature, imported.signature);
+    assert.equal(f.counts().sends, 0);
+    await recovery.close();
+    const reopened = f.open();
+    f.setNoAction();
+    assert.equal((await reopened.runOnce(0n)).kind, "idle");
+    await reopened.close();
+  } finally { f.cleanup(); }
+});
+
+test("witness recovery refuses a missing witness or a journal with no gap", async () => {
+  const f = fixture();
+  try {
+    const noGap = f.openRecovery();
+    await assert.rejects(noGap.importWitnessGap(), /not eligible/);
+    await assert.rejects(noGap.runOnce(0n), /cannot run normal awards/);
+    await noGap.close();
+    rmSync(v4AwardWitnessPath(f.journalPath));
+    assert.throws(() => f.openRecovery(), /witness/);
+    assert.equal(f.counts().sends, 0);
   } finally { f.cleanup(); }
 });
 

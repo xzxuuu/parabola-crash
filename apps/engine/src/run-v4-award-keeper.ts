@@ -88,10 +88,10 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const mode = args[0];
   if (!["--bootstrap", "--loop", "--once", "--recover",
-      "--reconcile"].includes(mode) ||
+      "--reconcile", "--recover-witness"].includes(mode) ||
       (["--once", "--recover", "--reconcile"].includes(mode) ? args.length !== 2 :
         args.length !== 1)) {
-    throw new Error("use --bootstrap, --once <epoch-index>, --recover <signature>, --reconcile <signature>, or --loop");
+    throw new Error("use --bootstrap, --once <epoch-index>, --recover <signature>, --reconcile <signature>, --recover-witness, or --loop");
   }
   const config = loadV4EngineConfig(resolve(required("ENGINE_V4_CONFIG_PATH")));
   const journalPath = resolve(required("ENGINE_V4_AWARD_JOURNAL_PATH"));
@@ -128,12 +128,21 @@ async function main(): Promise<void> {
   const planner = new SourceOnlyV4AwardKeeper({ providers, program,
     idlBytes: config.idlBytes, campaignIdHash: config.campaignIdHash,
     policyHash: config.policyHash });
-  const sender = SourceOnlyV4AwardSender.open({ journalPath, identity,
+  const openSender = mode === "--recover-witness"
+    ? SourceOnlyV4AwardSender.openForWitnessRecovery
+    : SourceOnlyV4AwardSender.open;
+  const sender = openSender({ journalPath, identity,
     payer, planner, providers,
     transport: { sendRawTransaction: (bytes, options) =>
       providers[0].sendRawTransaction(Buffer.from(bytes), options) },
     assertDeployment, network: "devnet" });
   try {
+    if (mode === "--recover-witness") {
+      const result = await sender.importWitnessGap();
+      process.stdout.write(JSON.stringify({ event: "v4_award_witness_imported",
+        ...result, broadcast: false }) + "\n");
+      return;
+    }
     if (mode === "--reconcile") {
       const result = await sender.reconcileHaltedReceipt(args[1]);
       process.stdout.write(JSON.stringify({ event: "v4_award_receipt_reconciled",

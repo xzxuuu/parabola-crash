@@ -77,6 +77,29 @@ function canonicalRecord(row: V4AwardWitnessRecord): string {
 function nextHead(previous: string, record: V4AwardWitnessRecord): string {
   return sha(`${previous}\n${canonicalRecord(record)}`);
 }
+function journalRows(db: DatabaseSync): Array<V4AwardSignedRow & {
+  created_at: number }> {
+  return db.prepare(`SELECT signature,epoch_index,action_kind,owner,
+    referrer,expected_pool,signed_transaction,signed_sha256,
+    last_valid_block_height,observed_slot,finalized_floor_slot,
+    finalized_floor_height,finalized_floor_hash,created_at
+    FROM award_attempts ORDER BY rowid`).all() as Array<
+      V4AwardSignedRow & { created_at: number }>;
+}
+function journalHead(rows: Array<V4AwardSignedRow & { created_at: number }>,
+  identity: V4AwardSenderIdentity): { head: string;
+    latest: V4AwardWitnessRecord | null } {
+  let head = seed(identity);
+  let latest: V4AwardWitnessRecord | null = null;
+  for (const row of rows) {
+    if (!Number.isSafeInteger(row.created_at) || row.created_at < 0) {
+      throw new Error("V4 award witness journal timestamp is invalid");
+    }
+    latest = recordFromRow(row);
+    head = nextHead(head, latest);
+  }
+  return { head, latest };
+}
 function durableWrite(path: string, value: Witness,
   replace: boolean): void {
   const parent = dirname(path);
@@ -120,24 +143,11 @@ export function bootstrapV4AwardWitness(journalPath: string,
 export function assertV4AwardWitness(journalPath: string,
   identity: V4AwardSenderIdentity, db: DatabaseSync): Witness {
   const witness = readWitness(v4AwardWitnessPath(journalPath), identity);
-  const rows = db.prepare(`SELECT signature,epoch_index,action_kind,owner,
-    referrer,expected_pool,signed_transaction,signed_sha256,
-    last_valid_block_height,observed_slot,finalized_floor_slot,
-    finalized_floor_height,finalized_floor_hash,created_at
-    FROM award_attempts ORDER BY rowid`).all() as Array<
-      V4AwardSignedRow & { created_at: number }>;
+  const rows = journalRows(db);
   if (rows.length !== witness.sequence) {
     throw new Error("V4 award witness sequence differs from journal");
   }
-  let head = seed(identity);
-  let latest: V4AwardWitnessRecord | null = null;
-  for (const row of rows) {
-    if (!Number.isSafeInteger(row.created_at) || row.created_at < 0) {
-      throw new Error("V4 award witness journal timestamp is invalid");
-    }
-    latest = recordFromRow(row);
-    head = nextHead(head, latest);
-  }
+  const { head, latest } = journalHead(rows, identity);
   if (head !== witness.head_sha256 ||
       (latest === null ? witness.latest !== null :
         witness.latest === null ||
@@ -145,6 +155,47 @@ export function assertV4AwardWitness(journalPath: string,
     throw new Error("V4 award witness head differs from journal");
   }
   return witness;
+}
+
+/** Verify the sole crash gap the writer can create: a complete witness one
+ * entry ahead of SQLite. Never infer a missing entry from an absent status. */
+export function checkedV4AwardWitnessGap(journalPath: string,
+  identity: V4AwardSenderIdentity, db: DatabaseSync):
+  V4AwardSignedRow & { created_at: number } {
+  const witness = readWitness(v4AwardWitnessPath(journalPath), identity);
+  const rows = journalRows(db);
+  if (witness.sequence !== rows.length + 1 || !witness.latest) {
+    throw new Error("V4 award witness is not exactly one attempt ahead");
+  }
+  const prefix = journalHead(rows, identity);
+  const latest = witness.latest;
+  if (nextHead(prefix.head, latest) !== witness.head_sha256 ||
+      rows.some((row) => row.signature === latest.signature) ||
+      typeof latest.signed_transaction_base64 !== "string" ||
+      latest.signed_transaction_base64.length > 4_096 ||
+      !Number.isSafeInteger(latest.created_at) || latest.created_at < 0) {
+    throw new Error("V4 award witness crash gap is malformed");
+  }
+  const bytes = Buffer.from(latest.signed_transaction_base64, "base64");
+  if (bytes.length === 0 || bytes.length > 1_232 ||
+      bytes.toString("base64") !== latest.signed_transaction_base64) {
+    throw new Error("V4 award witness signed bytes are malformed");
+  }
+  const recovered = { signature: latest.signature,
+    epoch_index: latest.epoch_index, action_kind: latest.action_kind,
+    owner: latest.owner, referrer: latest.referrer,
+    expected_pool: latest.expected_pool,
+    signed_transaction: bytes, signed_sha256: latest.signed_sha256,
+    last_valid_block_height: latest.last_valid_block_height,
+    observed_slot: latest.observed_slot,
+    finalized_floor_slot: latest.finalized_floor_slot,
+    finalized_floor_height: latest.finalized_floor_height,
+    finalized_floor_hash: latest.finalized_floor_hash,
+    created_at: latest.created_at };
+  if (canonicalRecord(recordFromRow(recovered)) !== canonicalRecord(latest)) {
+    throw new Error("V4 award witness crash gap has noncanonical fields");
+  }
+  return recovered;
 }
 
 /** Durable witness advances before the signed attempt enters SQLite. An

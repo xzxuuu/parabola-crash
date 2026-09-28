@@ -46,11 +46,21 @@ floor cannot restart into a new send.
 Before inserting each signed attempt into SQLite, the sender durably advances
 the separate witness with a chained digest and the full latest signed bytes.
 It broadcasts only after SQLite commits and the two records agree. A crash
-between those writes leaves the witness ahead and halts on restart. Importing
-or proving absent that witness-only signature is not automated yet; preserve
+between those writes leaves the witness ahead and halts on restart. Preserve
 the witness and its full signed bytes for independent review.
 
 ## Recovery boundaries
+
+For the exact one-entry witness-ahead crash gap, first keep the worker stopped
+and preserve copies of the journal and witness. Run `--recover-witness` with
+the original payer, deployment pin, journal, witness, and independent RPCs.
+This imports the witnessed signed transaction into SQLite as pending after
+checking its chain prefix, signature, and instruction ABI. It does not
+broadcast. The journal remains halted. Resolve its signature using
+`--reconcile <signature>` if two finalized receipts agree, or
+`--recover <signature>` after both archives cover blockhash expiry. Missing,
+malformed, more-than-one-ahead, or unrelated halted state cannot be imported.
+Do not treat a missing RPC status as proof of absence.
 
 Only matching finalized receipts from both providers resolve a pending
 signature automatically. A finalized execution error or conflicting receipts
