@@ -6,13 +6,24 @@ import { Connection } from '@solana/web3.js';
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from '../apps/engine/src/cluster.ts';
 import { sampleV4ArchivalHeaderAgreement }
   from '../apps/engine/src/referral-v4-archival-header.ts';
-import { evaluateV4SponsorRetention, readV4SponsorRetentionJournal }
+import { evaluateV4SponsorRetention, readV4AwardRetentionJournal,
+  readV4SponsorRetentionJournal }
   from '../apps/engine/src/referral-v4-sponsor-retention.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
-if (args.length !== 0 && (args.length !== 2 || args[0] !== '--journal')) {
-  process.stderr.write('usage: node --experimental-strip-types scripts/monitor-v4-sponsor-retention.mjs [--journal /absolute/path/to/v4-sponsor.sqlite]\n');
+const paths = new Map();
+for (let index = 0; index < args.length; index += 2) {
+  if (index + 1 >= args.length ||
+      !['--journal', '--award-journal'].includes(args[index]) ||
+      paths.has(args[index]) || !args[index + 1]?.startsWith('/')) {
+    process.stderr.write('usage: node --experimental-strip-types scripts/monitor-v4-sponsor-retention.mjs [--journal /absolute/sponsor.sqlite] [--award-journal /absolute/award.sqlite]\n');
+    process.exit(3);
+  }
+  paths.set(args[index], args[index + 1]);
+}
+if (args.length > 4) {
+  process.stderr.write('usage: monitor-v4-sponsor-retention.mjs [--journal ABSOLUTE] [--award-journal ABSOLUTE]\n');
   process.exit(3);
 }
 function checkedPrivateFile(path) {
@@ -47,6 +58,14 @@ function pendingFloors(path) {
     return readV4SponsorRetentionJournal(db, DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID);
   } finally { db.close(); }
 }
+function pendingAwardFloors(path) {
+  checkedPrivateFile(path);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return readV4AwardRetentionJournal(db, path,
+      DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID);
+  } finally { db.close(); }
+}
 
 async function main() {
   const primary = rpc('private-rpc-url.txt');
@@ -61,34 +80,49 @@ async function main() {
   if (genesis.some((value) => value !== DEVNET_GENESIS_HASH)) {
     throw Error('provider is not canonical Devnet');
   }
-  const journal = args.length === 2 ? pendingFloors(resolve(args[1])) : null;
+  const journal = paths.has('--journal')
+    ? pendingFloors(resolve(paths.get('--journal'))) : null;
+  const award = paths.has('--award-journal')
+    ? pendingAwardFloors(resolve(paths.get('--award-journal'))) : null;
   const result = evaluateV4SponsorRetention({ finalizedHeads: heads,
     firstAvailableBlocks: firstAvailable,
     pendingFloors: journal?.pendingFloors ?? [],
     pendingCloseFloors: journal?.pendingCloseFloors ?? [],
     pendingCashoutFloors: journal?.pendingCashoutFloors ?? [],
+    pendingAwardFloors: award?.pendingAwardFloors ?? [],
+    awardWitnessGapCount: award?.awardWitnessGapCount ?? 0,
+    awardJournalHalted: award?.awardJournalHalted ?? false,
     warningMarginSlots: 50_000 });
   // A current header sample catches provider disagreement between deeper
   // capability preflights; it does not prove continuous block coverage.
   const header = result.status === 'healthy'
     ? await sampleV4ArchivalHeaderAgreement(clients, heads) : null;
-  const journalChecked = args.length === 2;
-  const status = !journalChecked && result.status === 'healthy'
+  const awardJournalChecked = award !== null;
+  const sponsorJournalChecked = journal !== null;
+  const status = !sponsorJournalChecked && result.status === 'healthy'
     ? 'warning' : result.status;
-  const reasons = journalChecked ? result.reasons
+  const reasons = sponsorJournalChecked ? result.reasons
     : [...result.reasons, 'journal_not_checked'];
-  process.stdout.write(`${JSON.stringify({ readOnly: true, journalChecked,
+  process.stdout.write(`${JSON.stringify({ readOnly: true,
+    journalChecked: sponsorJournalChecked, awardJournalChecked,
     ...result, status, reasons, sampledFinalizedHeader: header,
-    pendingIntentCount: journalChecked ? result.pendingIntentCount : null,
-    pendingCloseCount: journalChecked ? result.pendingCloseCount : null,
-    pendingCashoutCount: journalChecked ? result.pendingCashoutCount : null,
-    oldestPendingCashoutFloor: journalChecked ? result.oldestPendingCashoutFloor : null,
-    legacyPendingCashoutCount: journalChecked ? result.legacyPendingCashoutCount : null,
-    legacyPendingCloseCount: journalChecked ? result.legacyPendingCloseCount : null,
-    oldestPendingCloseFloor: journalChecked ? result.oldestPendingCloseFloor : null,
-    legacyPendingIntentCount: journalChecked ? result.legacyPendingIntentCount : null,
-    oldestPendingFloor: journalChecked ? result.oldestPendingFloor : null,
-    minimumPendingMarginSlots: journalChecked ? result.minimumPendingMarginSlots : null,
+    pendingIntentCount: sponsorJournalChecked ? result.pendingIntentCount : null,
+    pendingCloseCount: sponsorJournalChecked ? result.pendingCloseCount : null,
+    pendingCashoutCount: sponsorJournalChecked ? result.pendingCashoutCount : null,
+    oldestPendingCashoutFloor: sponsorJournalChecked ? result.oldestPendingCashoutFloor : null,
+    legacyPendingCashoutCount: sponsorJournalChecked ? result.legacyPendingCashoutCount : null,
+    legacyPendingCloseCount: sponsorJournalChecked ? result.legacyPendingCloseCount : null,
+    oldestPendingCloseFloor: sponsorJournalChecked ? result.oldestPendingCloseFloor : null,
+    legacyPendingIntentCount: sponsorJournalChecked ? result.legacyPendingIntentCount : null,
+    pendingAwardCount: awardJournalChecked ? result.pendingAwardCount : null,
+    oldestPendingAwardFloor: awardJournalChecked ? result.oldestPendingAwardFloor : null,
+    legacyPendingAwardCount: awardJournalChecked ? result.legacyPendingAwardCount : null,
+    awardWitnessGapCount: awardJournalChecked ? result.awardWitnessGapCount : null,
+    awardJournalHalted: awardJournalChecked ? result.awardJournalHalted : null,
+    oldestPendingFloor: sponsorJournalChecked || awardJournalChecked
+      ? result.oldestPendingFloor : null,
+    minimumPendingMarginSlots: sponsorJournalChecked || awardJournalChecked
+      ? result.minimumPendingMarginSlots : null,
   })}\n`);
   process.exitCode = status === 'healthy' ? 0 : status === 'warning' ? 2 : 1;
 }

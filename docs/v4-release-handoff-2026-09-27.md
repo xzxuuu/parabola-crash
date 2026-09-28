@@ -704,6 +704,16 @@ Off-host continuity,
 a supervised schedule, independent review of the new recovery and backup
 paths, provider retention, and a deployed V4 drill remain open before
 referral awards can be delivered automatically.
+The read-only retention monitor now accepts the separate award journal and
+includes pending award floors and a valid witness-only crash gap. A missing
+award witness makes the check unavailable; a valid unimported gap blocks it.
+A provider-only Devnet sample at common finalized slot 505188944 found one-slot
+head skew and 1,031,972 slots of lookback on the shallower provider; it
+correctly returned warning because no liability journals were supplied. A
+disposable Devnet-identity award journal exercised the new CLI path against
+those configured providers: `awardJournalChecked: true`, zero pending awards,
+and warning because the sponsor journal was intentionally omitted. This is a
+read-only parser and RPC rehearsal, not an active award or retention promise.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet

@@ -75,13 +75,13 @@ header match.
 | `apps/engine/src/initialize-v4-sponsor-journal.ts` | `ee0b1f7d5a368bced038baf7d620dc483d671e3168a2e381b27fc9cb43e8263e` |
 | `apps/engine/src/referral-v4-sponsor-backup.ts` | `4d684b5cc1ec40db041d5728c90daebf455e04744dea22f70f31d2f73e21c73b` |
 | `apps/engine/src/referral-v4-sponsor-encrypted-backup.ts` | `f775060e6a26f9629f76c19c6cc360ede5260b32c9ad90a8711a14f5fd477f78` |
-| `apps/engine/src/referral-v4-sponsor-retention.ts` | `5bb559c5a868ba1f9f87e7317aec9a2fdd21e27d89340aced5bf1c180663718e` |
+| `apps/engine/src/referral-v4-sponsor-retention.ts` | `3aeb8fe4966ef50794d2019c5ce62d15b3f8c003a70edb6bb4d40727f42914d0` |
 | `apps/engine/src/referral-v4-sponsor-cashout-absence.ts` | `32d4334c20105e295a2bc765bfc0f5cc97e0ba6213abea819fdd4f08551fccb6` |
 | `apps/engine/test/referral-v4-sponsor-cashout-absence.test.ts` | `a54c05d259f473d0e38dca9615c2f1cac40ddcbd205655f56846f6fabd2c9f49` |
 | `apps/engine/test/referral-v4-sponsor-absence.test.ts` | `3bcdf972ca18083e1087a58ad441b83d1422e3dfbed34cc1e539eb85faf4e748` |
 | `apps/engine/test/referral-v4-sponsor-close-absence.test.ts` | `1346375f5586c945fa823f330c5f1202a6b00f7f4627e9ff664b970a4c85fddd` |
 | `apps/engine/test/referral-v4-sponsor-ledger.test.ts` | `d807d8d60b66873e92577e9b93e18bf18cd944437b98a23fd0e46f5737c7773f` |
-| `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `fa4512f7d6b21a0ecd780c9985a0742ec19c55417a995bea0be1638c2052a5e7` |
+| `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `6556779cd01a9b7a448e0d64d131c9c8f074c70ae90f23e45beb830da48361f8` |
 | `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
 | `apps/engine/src/api.ts` | `7d376623cd279e93751908eedb7959136c3d6f40a35d5cbb17e5842c2fa05e9f` |
@@ -174,7 +174,7 @@ header match.
 | `scripts/devnet-upgrade-snapshot.mjs` | `01dc1aeb6d914ce46062481194bff908304ce9b41fdd73f721781b3e37fe9ef0` |
 | `scripts/devnet-upgrade-snapshot.test.mjs` | `e75c2e8e5bb83221f855edd1c037152520870de868f05cf578059a4adca0c1bd` |
 | `scripts/snapshot-devnet-v2.mjs` | `24a99e9e3882286cba6024ee0169a385d324e5310108c065ade795ecb035581e` |
-| `scripts/monitor-v4-sponsor-retention.mjs` | `a2324e0706ff9e7269761558bad65bf2d961f17a5d1b2eddadc075270d7f231b` |
+| `scripts/monitor-v4-sponsor-retention.mjs` | `4a710cc13cfe9e08b038994dea710fbf283b45388dc97e9e27f86ce06cfadedd` |
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
 | `scripts/run-v4-sponsor-local-cycle.mjs` | `4ec298337968890f9922f294e583f0c4271b345b6134e4a00bcbd1e9cb28d2b5` |
 | `scripts/run-v4-sponsor-backup-cycle.mjs` | `1d7bcc3ddb790bd0699d02042f6a88c678fd95277a5c20d1c3a9b61ba6569813` |
@@ -287,9 +287,11 @@ header match.
    that witness-gap import enforces the signed instruction's canonical
    publish/finalize/claim/release metadata and never broadcasts its bytes;
    only a dual finalized receipt or checked archival absence may clear its
-   halt. Check
-   the operational plan for independently preserving the latest witness;
+   halt. Check the operational plan for independently preserving the latest witness;
    copying an old journal and old witness together is not safe recovery.
+   Check that the read-only retention monitor includes every pending award
+   floor, including a valid witness-only crash gap, and reports a missing
+   witness or halted award journal as unhealthy.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet

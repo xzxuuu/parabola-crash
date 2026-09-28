@@ -17,6 +17,9 @@ Use the existing owner-only Devnet files
 node --experimental-strip-types scripts/monitor-v4-sponsor-retention.mjs
 node --experimental-strip-types scripts/monitor-v4-sponsor-retention.mjs \
   --journal /absolute/path/to/v4-sponsor.sqlite
+node --experimental-strip-types scripts/monitor-v4-sponsor-retention.mjs \
+  --journal /absolute/path/to/v4-sponsor.sqlite \
+  --award-journal /absolute/path/to/v4-award.sqlite
 ```
 
 The second form opens an existing owner-only V4 sponsor journal read-only. It
@@ -28,6 +31,15 @@ cannot reconcile a transaction or establish its absence; use the checked
 The [cashout recovery](referral-v4-cashout-recovery.md) path has the same
 checked expiry requirement. A healthy retention reading does not release a
 pending reservation; its exact archived blocks still need a successful proof.
+The third form also checks the separate referral-award journal and its
+owner-only signature witness. It includes any pending award's pre-signing
+floor, including a valid one-entry witness-ahead crash gap. That gap blocks the
+monitor until the [award recovery](referral-v4-award-keeper-operations.md)
+imports and resolves the exact signature. Missing or mismatched witness data
+makes the read-only check unavailable. Use both journal flags whenever award
+delivery is enabled; `awardJournalChecked: false` means award exposure was not
+measured. An award journal with a recorded halt also blocks the combined
+check, even when its pending floor is still retained.
 The first form checks only provider retention and reports `journalChecked: false`; its null pending
 fields mean **unknown**, not zero pending intents. The provider-only form
 reports `journal_not_checked` and exits with a warning even if both RPCs look
@@ -48,6 +60,10 @@ either provider, a provider window shorter than the 1,024-slot proof scan, or
 substantially divergent finalized heads blocks the check. `pendingCloseCount`,
 `pendingCashoutCount`, and their oldest floor fields are null without a journal; pending counts
 include unsigned as well as signed intents.
+`pendingAwardCount` and `oldestPendingAwardFloor` are null without the award
+journal. A missing award pre-signing floor or witness gap blocks the combined
+check. Both journals are opened read-only; the monitor never imports or
+broadcasts a signature.
 
 `getFirstAvailableBlock` is a retention hint, not a guarantee that every
 intermediate block exists. A matching recent header is likewise a sample, not

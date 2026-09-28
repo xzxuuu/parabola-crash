@@ -77,6 +77,11 @@ each restart. This is an internal commitment check; archival truth still
 depends on independent providers and their retention.
 Do not upgrade the program while an award signature is unresolved: recovery
 requires the journal's exact deployed ProgramData pin to remain current.
+During award delivery, run the [retention monitor](referral-v4-sponsor-retention.md)
+with both `--journal` and `--award-journal`. It includes pending awards and
+the witness-only crash gap when measuring the shallower provider's archive
+margin. An unchecked or unhealthy reading is not permission to sign a new
+award.
 
 Never delete the journal, clear its halt, reuse the payer with another award
 sender, or sign a replacement manually. Preserve a failed scan for review.
