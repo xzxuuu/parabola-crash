@@ -314,6 +314,17 @@ V2 engine supplies no V4 gateway, and no browser unbound placement flow is
 enabled. An independent review, deployed candidate, and Devnet drill remain
 required before enabling paid sponsorship. All 418 engine tests and engine
 typecheck pass for this source snapshot.
+The source-only browser can now prepare an unbound legacy `place_play_bet`
+transaction from a fresh, program-owned account snapshot. Its delegate-signed
+bytes pass the engine's exact unbound placement inspector in a cross-boundary
+test. The browser transport checks a separate unbound capability, submits once,
+and binds status to the route-specific journal key. A read-only legacy PlayBet
+reader verifies open requests and automatic settlement against Round and Bet
+accounts; absence remains ambiguous after rent close. The interactive game
+panel still uses only the referral V4 flow. Unbound ticket preparation,
+cashout, owner fallback, and panel route selection must be integrated before
+an unbound player can use V4. All 157 web tests, web typecheck, and the
+production web build pass for this source snapshot.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet

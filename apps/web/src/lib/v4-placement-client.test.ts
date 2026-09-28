@@ -5,6 +5,7 @@ import { Keypair, PublicKey, type AccountInfo, type Connection } from "@solana/w
 import { InMemoryPlaySession,
   type V4PreparedSponsoredPlacement } from "./play-session.ts";
 import { SourceOnlyV4PlacementClient, createV4PlacementHttpApi,
+  createV4UnboundPlacementHttpApi,
   type V4PlacementApi } from "./v4-placement-client.ts";
 
 function fixture() {
@@ -206,4 +207,61 @@ test("V4 placement HTTP transport is scoped to the three bounded routes", async 
     assert.equal(call.init.cache, "no-store");
     assert.equal(call.init.credentials, "omit");
   }
+});
+
+test("unbound placement transport uses only the separately enabled route", async () => {
+  const calls: string[] = [];
+  const fetcher = async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return new Response(JSON.stringify({ kind: "none" }), {
+      status: String(input).endsWith("/unbound-placement") ? 202 : 200,
+    });
+  };
+  const api = createV4UnboundPlacementHttpApi("http://localhost:8787",
+    fetcher as typeof fetch);
+  await api.capabilities();
+  await api.submit({ owner: "owner", roundId: "0", stake: "10000000",
+    maxCashoutBps: 20_000, transactionBase64: "AQID" });
+  await api.status("owner", "0");
+  assert.deepEqual(calls, [
+    "http://localhost:8787/api/play-v4/unbound-placement-capabilities",
+    "http://localhost:8787/api/play-v4/unbound-placement",
+    "http://localhost:8787/api/play-v4/unbound-placement-status?owner=owner&roundId=0",
+  ]);
+});
+
+test("unbound placement client pins the route and independent journal key", async () => {
+  const f = fixture();
+  const prepared = { kind: "source-only-v4-unbound-placement-candidate" as const,
+    serializedTransaction: f.prepared.serializedTransaction,
+    transactionBase64: f.prepared.transactionBase64,
+    owner: f.prepared.owner, delegate: f.prepared.delegate,
+    sponsor: f.prepared.sponsor, round: f.prepared.round,
+    roundId: f.prepared.roundId,
+    playBet: PublicKey.findProgramAddressSync([
+      Buffer.from("play_bet"), f.prepared.round.toBuffer(),
+      f.session.owner.toBuffer()], f.session.programId)[0],
+    stake: f.prepared.stake, maxCashoutBps: f.prepared.maxCashoutBps,
+    programDataSha256: f.prepared.programDataSha256,
+    idlSha256: f.prepared.idlSha256,
+    lastValidBlockHeight: f.prepared.lastValidBlockHeight };
+  const key = JSON.stringify(["unbound-play-v4", f.prepared.round.toBase58(),
+    f.session.owner.toBase58(), "place_play_bet"]);
+  const api: V4PlacementApi = { route: "unbound",
+    capabilities: async () => f.capability(),
+    submit: async () => ({ kind: "submitted", intentKey: key,
+      signature: "2".repeat(87) }),
+    status: async () => ({ kind: "signed", intentKey: key,
+      signature: "2".repeat(87) }),
+  };
+  try {
+    assert.throws(() => new SourceOnlyV4PlacementClient(f.session,
+      prepared, { ...api, route: "referral" }), /candidate is invalid/);
+    const client = new SourceOnlyV4PlacementClient(f.session, prepared, api);
+    await client.start();
+    assert.equal((await client.submit() as { intentKey: string }).intentKey,
+      key);
+    assert.equal((await client.status() as { intentKey: string }).intentKey,
+      key);
+  } finally { f.session.dispose(); }
 });

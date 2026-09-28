@@ -5,6 +5,7 @@ import test from "node:test";
 import { PublicKey, type AccountInfo, type Connection } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH } from "./cluster.ts";
 import { loadV4DeploymentReview, loadV4GameActivation,
+  verifyV4UnboundSponsorCapabilities,
   type V4ActivationPins }
   from "./v4-game-activation.ts";
 
@@ -40,6 +41,7 @@ function fixture(overrides: {
   programData?: Uint8Array;
   placement?: Record<string, unknown>;
   cashout?: Record<string, unknown>;
+  unbound?: Record<string, unknown>;
 } = {}) {
   const capability = { version: 4, enabled: true,
     programId: pins.programId, genesisHash: DEVNET_GENESIS_HASH,
@@ -48,7 +50,9 @@ function fixture(overrides: {
   const calls: string[] = [];
   const fetcher: typeof fetch = async (url) => {
     calls.push(String(url));
-    const body = String(url).endsWith("/placement-capabilities")
+    const body = String(url).endsWith("/unbound-placement-capabilities")
+      ? { ...capability, ...overrides.unbound }
+      : String(url).endsWith("/placement-capabilities")
       ? { ...capability, ...overrides.placement }
       : { ...capability, ...overrides.cashout };
     return new Response(JSON.stringify(body), { status: 200 });
@@ -147,4 +151,22 @@ test("engine origin is restricted before any capability request", async () => {
   await assert.rejects(loadV4GameActivation({ ...input,
     engineUrl: "https://example.com/relay?token=secret" }));
   assert.equal(calls.length, 0);
+});
+
+test("unbound activation requires its own sponsor capability", async () => {
+  const ready = fixture();
+  const deployment = await loadV4DeploymentReview(ready.input);
+  const activation = await verifyV4UnboundSponsorCapabilities(deployment,
+    ready.input.engineUrl, ready.input.fetcher);
+  assert.equal(activation.sponsor.toBase58(), sponsor.toBase58());
+  assert.equal(ready.calls.length, 3);
+  assert.ok(ready.calls[2]?.endsWith("/unbound-placement-capabilities"));
+  for (const unbound of [{ enabled: false },
+    { sponsor: programId.toBase58() },
+    { idlSha256: "00".repeat(32) }]) {
+    const f = fixture({ unbound });
+    await assert.rejects(verifyV4UnboundSponsorCapabilities(
+      await loadV4DeploymentReview(f.input),
+      f.input.engineUrl, f.input.fetcher), /disabled or differs/);
+  }
 });

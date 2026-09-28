@@ -1,7 +1,8 @@
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { assertTransactionCluster } from "./cluster.ts";
 import { createV4CashoutTicketHttpApi } from "./v4-cashout-ticket-client.ts";
-import { createV4PlacementHttpApi } from "./v4-placement-client.ts";
+import { createV4PlacementHttpApi, createV4UnboundPlacementHttpApi }
+  from "./v4-placement-client.ts";
 import type { V4RouteReview } from "./referral-v4-route-preflight.ts";
 
 type DeploymentRpc = Pick<Connection, "getGenesisHash" |
@@ -169,4 +170,27 @@ export async function verifyV4SponsorCapabilities(
     throw new Error("V4 sponsor address is invalid.");
   }
   return Object.freeze({ ...deployment, sponsor: sponsorKey });
+}
+
+/** The unbound route has a separate private campaign cap and HTTP gateway.
+ * A referral capability alone does not activate it. */
+export async function verifyV4UnboundSponsorCapabilities(
+  deployment: V4DeploymentReview,
+  engineUrl: string,
+  fetcher: typeof fetch = fetch,
+): Promise<V4GameActivation> {
+  const activation = await verifyV4SponsorCapabilities(deployment,
+    engineUrl, fetcher);
+  const capability = await createV4UnboundPlacementHttpApi(engineUrl,
+    fetcher).capabilities();
+  if (!sameCapability(capability, {
+    programId: deployment.review.programId.toBase58(),
+    genesisHash: deployment.review.genesisHash,
+    sponsor: activation.sponsor.toBase58(),
+    programDataSha256: deployment.review.reviewedProgramDataSha256,
+    idlSha256: deployment.review.reviewedIdlSha256,
+  })) {
+    throw new Error("V4 unbound placement is disabled or differs from release pins.");
+  }
+  return activation;
 }

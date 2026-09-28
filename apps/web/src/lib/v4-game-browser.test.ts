@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { Keypair, type Connection } from "@solana/web3.js";
+import { Keypair, PublicKey, type Connection } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH } from "./cluster.ts";
 import { InMemoryPlaySession, type V4PreparedSponsoredPlacement }
   from "./play-session.ts";
-import { createActivatedV4PlayFlow } from "./v4-game-browser.ts";
+import { createActivatedV4PlayFlow,
+  createActivatedV4UnboundPlacementClient }
+  from "./v4-game-browser.ts";
 import type { V4GameActivation } from "./v4-game-activation.ts";
 
 const programId = Keypair.generate().publicKey;
@@ -28,11 +30,16 @@ const activation: V4GameActivation = {
   sponsor, finalizedSlot: 100,
 };
 const signed = Uint8Array.from([1, 2, 3]);
+const round = PublicKey.findProgramAddressSync([
+  Buffer.from("round"), Buffer.alloc(8)], programId)[0];
+const playBet = PublicKey.findProgramAddressSync([
+  Buffer.from("play_bet_v4"), round.toBuffer(), owner.toBuffer()],
+  programId)[0];
 const prepared: V4PreparedSponsoredPlacement = {
   kind: "source-only-v4-placement-candidate",
   owner, delegate: session.delegate, sponsor,
-  round: Keypair.generate().publicKey, roundId: 0n,
-  playBet: Keypair.generate().publicKey,
+  round, roundId: 0n,
+  playBet,
   escrow: Keypair.generate().publicKey,
   stake: 10_000_000n, maxCashoutBps: 20_000,
   programDataSha256: activation.review.reviewedProgramDataSha256,
@@ -65,4 +72,19 @@ test("browser binding rejects mismatched release, sponsor, and delegate", () => 
 test("browser binding refuses an engine URL with path or credentials", () => {
   assert.throws(() => createActivatedV4PlayFlow({ activation, session,
     prepared, connection, engineOrigin: "https://user:pass@example.com/relay" }));
+});
+
+test("unbound browser assembly uses the separate placement route", () => {
+  const unbound = { ...prepared,
+    kind: "source-only-v4-unbound-placement-candidate" as const,
+    playBet: PublicKey.findProgramAddressSync([
+      Buffer.from("play_bet"), round.toBuffer(), owner.toBuffer()],
+      programId)[0] };
+  const client = createActivatedV4UnboundPlacementClient({ activation,
+    session, prepared: unbound, engineOrigin: "http://localhost:8788" });
+  assert.equal(client.state, "idle");
+  assert.throws(() => createActivatedV4UnboundPlacementClient({ activation,
+    session, prepared: { ...unbound,
+      sponsor: Keypair.generate().publicKey },
+    engineOrigin: "http://localhost:8788" }), /differ/);
 });

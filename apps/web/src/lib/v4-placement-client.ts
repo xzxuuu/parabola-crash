@@ -1,9 +1,14 @@
 import { PublicKey } from "@solana/web3.js";
 import { InMemoryPlaySession,
   type V4PreparedSponsoredPlacement } from "./play-session.ts";
+import type { V4PreparedUnboundPlacement }
+  from "./v4-unbound-placement.ts";
 import { readV4PlayPosition } from "./v4-play-position.ts";
+import { readV4UnboundPosition }
+  from "./v4-unbound-position.ts";
 
 export type V4PlacementApi = Readonly<{
+  route?: "referral" | "unbound";
   capabilities(): Promise<{ version: number; enabled: boolean;
     programId?: string; genesisHash?: string; sponsor?: string;
     programDataSha256?: string; idlSha256?: string }>;
@@ -13,8 +18,8 @@ export type V4PlacementApi = Readonly<{
 }>;
 
 /** Source-only transport. No browser wallet or RPC credential is attached. */
-export function createV4PlacementHttpApi(engineUrl: string,
-  fetcher: typeof fetch = fetch): V4PlacementApi {
+function placementHttpApi(engineUrl: string, route: "placement" |
+  "unbound-placement", fetcher: typeof fetch): V4PlacementApi {
   let base: URL;
   try { base = new URL(engineUrl); }
   catch { throw new Error("V4 placement engine URL is invalid."); }
@@ -41,16 +46,27 @@ export function createV4PlacementHttpApi(engineUrl: string,
     catch { throw new Error("V4 placement response is invalid."); }
   }
   return Object.freeze({
-    capabilities: () => request("/api/play-v4/placement-capabilities",
+    route: route === "placement" ? "referral" as const : "unbound" as const,
+    capabilities: () => request(`/api/play-v4/${route}-capabilities`,
       { method: "GET" }, 200) as ReturnType<V4PlacementApi["capabilities"]>,
-    submit: (body) => request("/api/play-v4/placement", {
+    submit: (body) => request(`/api/play-v4/${route}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }, 202),
-    status: (owner, roundId) => request("/api/play-v4/placement-status?owner=" +
+    status: (owner, roundId) => request(`/api/play-v4/${route}-status?owner=` +
       encodeURIComponent(owner) + "&roundId=" + encodeURIComponent(roundId),
       { method: "GET" }, 200),
   });
+}
+
+export function createV4PlacementHttpApi(engineUrl: string,
+  fetcher: typeof fetch = fetch): V4PlacementApi {
+  return placementHttpApi(engineUrl, "placement", fetcher);
+}
+
+export function createV4UnboundPlacementHttpApi(engineUrl: string,
+  fetcher: typeof fetch = fetch): V4PlacementApi {
+  return placementHttpApi(engineUrl, "unbound-placement", fetcher);
 }
 
 const statusKinds = new Set(["reserved_unsigned", "signed",
@@ -60,21 +76,41 @@ const statusKinds = new Set(["reserved_unsigned", "signed",
  * caller must inspect the on-chain PlayBet and its settlement. */
 export class SourceOnlyV4PlacementClient {
   private readonly session: InMemoryPlaySession;
-  private readonly prepared: V4PreparedSponsoredPlacement;
+  private readonly prepared: V4PreparedSponsoredPlacement |
+    V4PreparedUnboundPlacement;
   private readonly api: V4PlacementApi;
   private readonly intentKey: string;
   private enabled = false;
   private attempted = false;
 
   constructor(session: InMemoryPlaySession,
-    prepared: V4PreparedSponsoredPlacement, api: V4PlacementApi) {
-    if (prepared.kind !== "source-only-v4-placement-candidate" ||
+    prepared: V4PreparedSponsoredPlacement | V4PreparedUnboundPlacement,
+    api: V4PlacementApi) {
+    const unbound = prepared.kind ===
+      "source-only-v4-unbound-placement-candidate";
+    const roundSeed = Buffer.alloc(8);
+    if (typeof prepared.roundId !== "bigint" ||
+        prepared.roundId < 0n ||
+        prepared.roundId > 0xffff_ffff_ffff_ffffn) {
+      throw new Error("V4 placement candidate is invalid.");
+    }
+    roundSeed.writeBigUInt64LE(prepared.roundId);
+    const expectedRound = PublicKey.findProgramAddressSync([
+      Buffer.from("round"), roundSeed], session.programId)[0];
+    const expectedBet = PublicKey.findProgramAddressSync([
+      Buffer.from(unbound ? "play_bet" : "play_bet_v4"),
+        expectedRound.toBuffer(), session.owner.toBuffer()],
+      session.programId)[0];
+    if (!unbound && prepared.kind !== "source-only-v4-placement-candidate" ||
+        unbound && api.route !== "unbound" ||
+        !unbound && api.route === "unbound" ||
+        !prepared.round.equals(expectedRound) ||
+        !prepared.playBet.equals(expectedBet) ||
         !prepared.owner.equals(session.owner) ||
         !prepared.delegate.equals(session.delegate) ||
         !prepared.sponsor || prepared.sponsor.equals(PublicKey.default) ||
         !/^[a-f0-9]{64}$/.test(prepared.programDataSha256) ||
         !/^[a-f0-9]{64}$/.test(prepared.idlSha256) ||
-        prepared.roundId < 0n || prepared.roundId > 0xffff_ffff_ffff_ffffn ||
         prepared.stake < 10_000_000n || prepared.stake > 10_000_000_000n ||
         prepared.maxCashoutBps < 10_103 ||
         prepared.maxCashoutBps > 1_000_000 ||
@@ -91,12 +127,14 @@ export class SourceOnlyV4PlacementClient {
       sponsor: new PublicKey(prepared.sponsor),
       round: new PublicKey(prepared.round),
       playBet: new PublicKey(prepared.playBet),
-      escrow: new PublicKey(prepared.escrow),
+      ...(prepared.kind === "source-only-v4-placement-candidate"
+        ? { escrow: new PublicKey(prepared.escrow) } : {}),
     });
     this.api = api;
-    this.intentKey = JSON.stringify([prepared.escrow.toBase58(),
+    this.intentKey = JSON.stringify([unbound ? "unbound-play-v4" :
+      (prepared as V4PreparedSponsoredPlacement).escrow.toBase58(),
       prepared.round.toBase58(), session.owner.toBase58(),
-      "place_referral_play_bet_v4"]);
+      unbound ? "place_play_bet" : "place_referral_play_bet_v4"]);
   }
 
   get state(): "idle" | "ready" | "attempted" {
@@ -166,6 +204,9 @@ export class SourceOnlyV4PlacementClient {
    * An absent account remains ambiguous after rent reclamation. */
   async readPosition(connection: Parameters<typeof readV4PlayPosition>[0]["connection"],
     commitment: "processed" | "finalized" = "finalized") {
+    if (this.prepared.kind !== "source-only-v4-placement-candidate") {
+      throw new Error("Use readUnboundPosition for a legacy PlayBet.");
+    }
     const result = await readV4PlayPosition({ connection,
       programId: this.session.programId, owner: this.session.owner,
       roundId: this.prepared.roundId,
@@ -179,6 +220,29 @@ export class SourceOnlyV4PlacementClient {
           !result.sponsor.equals(this.prepared.sponsor) ||
           !result.escrow.equals(this.prepared.escrow)))) {
       throw new Error("On-chain V4 Play position differs from the reviewed placement.");
+    }
+    return result;
+  }
+
+  async readUnboundPosition(connection: Parameters<
+    typeof readV4UnboundPosition>[0]["connection"],
+    commitment: "processed" | "finalized" = "finalized") {
+    if (this.prepared.kind !==
+        "source-only-v4-unbound-placement-candidate") {
+      throw new Error("V4 placement is a referral wager.");
+    }
+    const result = await readV4UnboundPosition({ connection,
+      programId: this.session.programId, owner: this.session.owner,
+      roundId: this.prepared.roundId,
+      expectedGenesisHash: this.session.genesisHash, commitment });
+    if (!result.round.equals(this.prepared.round) ||
+        !result.address.equals(this.prepared.playBet) ||
+        result.kind === "present" && (
+          result.stake !== this.prepared.stake ||
+          result.maxCashoutBps !== this.prepared.maxCashoutBps ||
+          !result.delegate.equals(this.prepared.delegate) ||
+          !result.sponsor.equals(this.prepared.sponsor))) {
+      throw new Error("On-chain V4 unbound position differs from the reviewed placement.");
     }
     return result;
   }

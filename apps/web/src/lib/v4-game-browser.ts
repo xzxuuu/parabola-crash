@@ -3,11 +3,15 @@ import { engineUrl } from "./engine-origin.ts";
 import { InMemoryPlaySession, type V4PreparedSponsoredPlacement }
   from "./play-session.ts";
 import { loadV4DeploymentReview, verifyV4SponsorCapabilities,
+  verifyV4UnboundSponsorCapabilities,
   type V4ActivationPins, type V4DeploymentReview,
   type V4GameActivation } from "./v4-game-activation.ts";
 import { SourceOnlyV4PlayFlow } from "./v4-play-flow.ts";
-import { createV4PlacementHttpApi } from "./v4-placement-client.ts";
+import { SourceOnlyV4PlacementClient, createV4PlacementHttpApi,
+  createV4UnboundPlacementHttpApi } from "./v4-placement-client.ts";
 import { createV4CashoutTicketHttpApi } from "./v4-cashout-ticket-client.ts";
+import type { V4PreparedUnboundPlacement }
+  from "./v4-unbound-placement.ts";
 
 /** Build-time release pins. A missing value keeps the candidate route off.
  * The Devnet ELF digest is not a substitute for the full deployed ProgramData
@@ -53,6 +57,39 @@ export async function loadConfiguredV4GameActivation(connection: Pick<Connection
   const deployment = await loadConfiguredV4DeploymentReview(connection, fetcher);
   if (!engineUrl) throw new Error("V4 game engine origin is not configured.");
   return verifyV4SponsorCapabilities(deployment, engineUrl, fetcher);
+}
+
+export async function loadConfiguredV4UnboundActivation(connection: Pick<Connection,
+  "getGenesisHash" | "getMultipleAccountsInfoAndContext">,
+  fetcher: typeof fetch = fetch): Promise<V4GameActivation> {
+  const deployment = await loadConfiguredV4DeploymentReview(connection, fetcher);
+  if (!engineUrl) throw new Error("V4 game engine origin is not configured.");
+  return verifyV4UnboundSponsorCapabilities(deployment, engineUrl, fetcher);
+}
+
+/** Placement-only assembly. Cashout ticket and owner recovery must be
+ * attached before the interactive game panel can select this route. */
+export function createActivatedV4UnboundPlacementClient(input: {
+  activation: V4GameActivation;
+  session: InMemoryPlaySession;
+  prepared: V4PreparedUnboundPlacement;
+  engineOrigin: string;
+  fetcher?: typeof fetch;
+}): SourceOnlyV4PlacementClient {
+  const { activation, session, prepared } = input;
+  const review = activation.review;
+  if (!session.owner.equals(prepared.owner) ||
+      !session.delegate.equals(prepared.delegate) ||
+      !session.programId.equals(review.programId) ||
+      session.genesisHash !== review.genesisHash ||
+      !prepared.sponsor.equals(activation.sponsor) ||
+      prepared.programDataSha256 !== review.reviewedProgramDataSha256 ||
+      prepared.idlSha256 !== review.reviewedIdlSha256) {
+    throw new Error("V4 unbound wager, session, and activated deployment differ.");
+  }
+  return new SourceOnlyV4PlacementClient(session, prepared,
+    createV4UnboundPlacementHttpApi(input.engineOrigin,
+      input.fetcher ?? fetch));
 }
 
 /** Bind an already reviewed, delegate-signed wager to both V4 HTTP clients.
