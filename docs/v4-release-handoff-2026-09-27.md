@@ -548,6 +548,11 @@ and LiteSVM contract evidence and exact candidate hashes are in
    preflight subsequently compared finalized program, ProgramData, vault,
    admin, and rent quotes on both configured providers at slot 505062269;
    both agreed. This sample does not establish archival retention.
+   A fresh owner-only V2 recovery snapshot of exact live code, served IDL,
+   engine database, and local keys/configuration passed an offline hash and
+   SQLite restore check at finalized slot 505065327. It must be refreshed
+   after pause/drain for cutover and does not cover V4 sponsor journals or
+   off-host archival history.
 5. **Devnet smoke before paid routing:** with the exact deployed ProgramData
    pin, run the release-mode archival preflight, first-owner and repeat-owner
    sponsor placement, finalized receipt reconciliation, failed placement fee,

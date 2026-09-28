@@ -114,6 +114,7 @@ header match.
 | `scripts/preflight-devnet-upgrade.mjs` | `25562e7d82bd5a57c29c4f8543d8ec3c098df00a0a19c95c8a7d51fa3919cf52` |
 | `scripts/devnet-upgrade-snapshot.mjs` | `01dc1aeb6d914ce46062481194bff908304ce9b41fdd73f721781b3e37fe9ef0` |
 | `scripts/devnet-upgrade-snapshot.test.mjs` | `e75c2e8e5bb83221f855edd1c037152520870de868f05cf578059a4adca0c1bd` |
+| `scripts/snapshot-devnet-v2.mjs` | `ad67c216590f1434d20f188e29b3f7fa8d95413a0c675601d9f410696ebbed15` |
 | `scripts/monitor-v4-sponsor-retention.mjs` | `a2324e0706ff9e7269761558bad65bf2d961f17a5d1b2eddadc075270d7f231b` |
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
 | `scripts/run-v4-sponsor-local-cycle.mjs` | `4ec298337968890f9922f294e583f0c4271b345b6134e4a00bcbd1e9cb28d2b5` |

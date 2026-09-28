@@ -26,6 +26,7 @@ jobs:
       - run: npm run test:dependency-audit
       - run: node --test scripts/run-v4-sponsor-backup-cycle.test.mjs
       - run: node --test scripts/devnet-upgrade-snapshot.test.mjs
+      - run: node --check scripts/snapshot-devnet-v2.mjs
       - run: node scripts/check-v4-review-pins.mjs
       - run: node scripts/verify-v4-review-bundle.mjs
       - run: npm run test:fairness

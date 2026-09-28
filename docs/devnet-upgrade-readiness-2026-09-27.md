@@ -538,3 +538,12 @@ verify finalized zero exposure; stop the engine; upload the fresh buffer and
 verify every byte; extend ProgramData; upgrade; verify final bytes and
 authority; update engine pins and matching IDL; restart and run Devnet smoke
 checks for that exact version. A paid campaign has its own later activation gate.
+
+A [checked local V2 snapshot](devnet-v2-rollback-snapshot.md) was created on
+28 September 2026 at finalized slot 505065327. Its owner-only manifest digest
+is `d531ed178338e9500d11755969798fa967e971b98e50164903fa8a688a81a1af`.
+An offline restore verification checked every file hash and the copied SQLite
+database; the snapshot contained 581 rounds through round 580, matching the
+live database at that check. Take a **new** snapshot after pause/drain at the
+actual cutover. This local copy is not an off-host backup or an automatic
+rollback authorization.
