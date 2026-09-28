@@ -123,6 +123,7 @@ export async function createSourceOnlyV4CutoverRuntime(input: {
     providers, archivalProviders, programDataSha256, idlBytes,
     journalPath, sponsorKeyPath, sponsor: sponsorAddress, limits,
     campaignIdHash, policyHash, cashoutReview,
+    admissionGuard: assertLease,
   });
   try {
     if (!assertLease()) throw new Error("V4 cutover operator lease was lost");

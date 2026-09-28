@@ -385,13 +385,15 @@ test("source-only V4 runtime pauses and resumes new admission as retention chang
 
 test("V4 cutover assembles matched settlement and sponsor under one operator lease", async () => {
   const f = fixture();
+  f.input.limits.campaigns[V4_UNBOUND_CAMPAIGN] = { permanentLamports: 100_000n };
   const store = new EngineStore(":memory:", randomBytes(32));
   const operator = f.operator;
+  let leaseHeld = true;
   try {
     const runtime = await createSourceOnlyV4CutoverRuntime({
       ...f.input, store, operator,
       expectedOperatorAddress: operator.publicKey.toBase58(),
-      assertLease: () => true,
+      assertLease: () => leaseHeld,
     });
     let attached: ReturnType<typeof attachSourceOnlyV4ControllerApi> | null = null;
     try {
@@ -441,6 +443,17 @@ test("V4 cutover assembles matched settlement and sponsor under one operator lea
             { headers: { Origin: "http://localhost:3000" } });
           assert.equal((await paused.json()).enabled, false);
         } finally { archival.getFirstAvailableBlock = originalFirstAvailableBlock; }
+        assert.equal((await runtime.refreshRetention()).status, "healthy");
+        assert.equal(runtime.placement.capabilities().enabled, true);
+        leaseHeld = false;
+        assert.equal(runtime.admissionOpen(), false);
+        const leasePaused = await fetch(`http://127.0.0.1:${address.port}/api/play-v4/placement-capabilities`,
+          { headers: { Origin: "http://localhost:3000" } });
+        assert.equal((await leasePaused.json()).enabled, false);
+        assert.equal(runtime.unboundPlacement?.capabilities().enabled, false);
+        // Existing paid bets still need their cashout route while accepted
+        // HTTP work drains; only new placement admission closes immediately.
+        assert.equal(runtime.cashout.capabilities().enabled, true);
       } finally {
         await attached.shutdown();
         await attached.shutdown(); // Shutdown is idempotent after the HTTP server closes.

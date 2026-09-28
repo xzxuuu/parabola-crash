@@ -650,6 +650,12 @@ and LiteSVM contract evidence and exact candidate hashes are in
    lease loss. A second source-only function constructs an inert controller
    and HTTP API only when the round gateway uses that same primary connection,
    program ID, and operator; its fixture checks the exposed V4 capability.
+   The cutover now passes its live operator-lease guard into both sponsor
+   placement routes. If the lease is lost during service or shutdown, new
+   referral and unbound placement admission and their capabilities turn off
+   immediately, even while the HTTP API drains. The existing cashout route
+   stays available to accepted work until shutdown completes. A focused HTTP
+   fixture exercises this distinction after recovery from a retention pause.
    The same HTTP fixture observes placement capability turn off after an
    archival retention refresh blocks new admission.
    Its idempotent shutdown stops the controller, closes HTTP while accepted

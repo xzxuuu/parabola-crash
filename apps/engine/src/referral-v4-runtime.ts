@@ -49,6 +49,8 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
   policyHash: Uint8Array;
   cashoutReview: V4CashoutReview;
   recoveryMode?: boolean;
+  /** Candidate engine ownership gate; omitted for standalone maintenance. */
+  admissionGuard?: () => boolean;
 }): Promise<Readonly<{
   placement: SourceOnlyV4PlacementIngress;
   unboundPlacement: SourceOnlyV4UnboundPlacementIngress | null;
@@ -74,6 +76,10 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
       .map(([name, value]) => [name, { ...value }])) };
   const cashoutReview = { ...input.cashoutReview };
   const recoveryMode = input.recoveryMode === true;
+  const admissionGuard = input.admissionGuard ?? (() => true);
+  if (typeof admissionGuard !== "function") {
+    throw new Error("V4 runtime admission guard is invalid");
+  }
   const { programDataSha256, sponsorKeyPath, journalPath } = input;
   const sponsorAddress = input.sponsor;
   const deployment = await verifySourceOnlyV4DeploymentPair({
@@ -178,6 +184,7 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
     let closed = false;
     let pendingRefresh: Promise<V4SponsorRetentionResult> | null = null;
     const admissionOpen = () => !recoveryMode && !closed &&
+      admissionGuard() &&
       ledger.haltReason() === null &&
       retentionHealthy &&
       performance.now() - lastRetentionCheckMs <= 60_000;
