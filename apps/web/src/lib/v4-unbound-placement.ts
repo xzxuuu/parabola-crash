@@ -165,6 +165,9 @@ export async function prepareV4UnboundPlacement(input: {
   const grant = decodePlaySessionGrant(
     idl as Parameters<typeof decodePlaySessionGrant>[0],
     program, session.owner, sessionAddress, sessionInfo);
+  if (BigInt(tip) + 3n >= round.startSlot) {
+    throw new Error("Betting closed during verification. No bet was sent; try the next round.");
+  }
   if (vault[194] !== 1 || vault[195] !== 0 ||
       u64(vault, 144) !== round.id ||
       !key(roundData, 8).equals(vaultAddress) ||
@@ -180,8 +183,7 @@ export async function prepareV4UnboundPlacement(input: {
       !grant.active || !grant.delegate.equals(session.delegate) ||
       grant.expiresAtSlot < round.endSlot ||
       stake > grant.maxStake ||
-      stake > grant.maxCumulativeStake - grant.usedStake ||
-      BigInt(tip) + 3n >= round.startSlot) {
+      stake > grant.maxCumulativeStake - grant.usedStake) {
     throw new Error("V4 unbound round, balance, or session changed before signing.");
   }
   session.activate(grant, BigInt(tip));

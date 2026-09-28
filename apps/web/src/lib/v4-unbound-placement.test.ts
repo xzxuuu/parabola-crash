@@ -87,10 +87,11 @@ async function fixture() {
     [sessionAddress.toBase58(), account(sessionData)],
   ]);
   let tip = 101;
+  let bank = 100;
   const connection = {
     getGenesisHash: async () => session.genesisHash,
     getMultipleAccountsInfoAndContext: async (keys: PublicKey[]) => ({
-      context: { slot: 100 },
+      context: { slot: bank },
       value: keys.map((key) => accounts.get(key.toBase58()) ?? null),
     }),
     getSlot: async () => tip,
@@ -109,7 +110,8 @@ async function fixture() {
       seedCommitmentHex: commitment.toString("hex") },
     stake: 10_000_000n, maxCashoutBps: 20_000 };
   return { input, accounts, roundData, binding, session,
-    setTip: (value: number) => { tip = value; } };
+    setTip: (value: number) => { tip = value; },
+    setBank: (value: number) => { bank = value; } };
 }
 
 test("browser unbound placement signs exact legacy PlayBet bytes accepted by the engine", async () => {
@@ -146,9 +148,10 @@ test("browser unbound placement rejects a binding, changed round, and expired wi
     f.roundData[189] = 1;
     await assert.rejects(prepareV4UnboundPlacement(f.input), /changed before signing/);
     f.roundData[189] = 0;
+    f.setBank(127);
     f.setTip(128);
     await assert.rejects(prepareV4UnboundPlacement(f.input),
-      /changed before signing|stale/);
+      /Betting closed during verification/);
   } finally { f.session.dispose(); }
 });
 

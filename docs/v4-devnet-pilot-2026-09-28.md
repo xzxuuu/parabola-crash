@@ -214,6 +214,27 @@ round start-slot cutoff. A 9-slot lag still fails closed in the focused test.
 The web build was made with the production server stopped, then restarted.
 Another wallet smoke is required to verify the widened guard in Brave.
 
+After the next reload, the user accidentally selected `Fund & enable` again,
+adding 0.01 SOL, then a round-652 bet check reached the round cutoff before
+signing. The journal confirms no round-652 placement. A later 0.01 SOL wager
+in round 653 finalized at slot `505285120`, before start slot `505285147`.
+Cashout ticket preparation did not complete: the engine logged two redacted
+independent-provider or candidate errors and then a cutoff error. Both RPCs
+show round 653 settled with `requestedBps = 0` and zero payout. The Play
+Balance is 0.02 SOL after that loss.
+
+The browser now makes `Reauthorize` the first action when a Play Balance
+exists and shows `Fund & enable` only for first funding. It closes the bet
+button 30 observed slots before the on-chain start slot, with a specific
+no-submission error if verification itself overruns the cutoff. The bet click
+uses the release identity already pinned by the background watcher; live
+candidate account checks and the sponsor's independent binary and transaction
+checks remain in force. An open processed PlayBet can now trigger cashout
+ticket preparation before finalization, while terminal outcomes still require
+a finalized read. The engine logs only the stage and error class for unexpected
+cashout provider failures, without private RPC URLs. These changes pass web
+and engine suites, but a new supervised browser cashout test remains required.
+
 ## Remaining gates
 
 - Repeat early ticket preflight and owner fallback under normal browser use,

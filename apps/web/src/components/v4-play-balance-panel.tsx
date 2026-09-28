@@ -44,6 +44,9 @@ type MethodBuilder = { accountsStrict: (accounts: Record<string, PublicKey>) =>
   { transaction: () => Promise<Transaction> } };
 const MAX_U64 = (1n << 64n) - 1n;
 const HINT_PREFIX = "parabola-v4-position:";
+// Keep enough time for the browser preflight, sponsor checks, and inclusion.
+// The on-chain start slot remains the authoritative acceptance boundary.
+const BET_CLICK_LEAD_SLOTS = 30n;
 
 function method(program: Program, name: string, ...args: unknown[]): MethodBuilder {
   const builder = (program.methods as unknown as Record<string,
@@ -179,7 +182,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     round?.phase === "betting" && round.startSlot && round.endSlot &&
     capBps !== null && capBps >= 10_103 && capBps <= 1_000_000 &&
     maxReachableBps !== null && capBps <= maxReachableBps &&
-    observed !== null && observed + 3n < BigInt(round.startSlot) &&
+    observed !== null && observed + BET_CLICK_LEAD_SLOTS < BigInt(round.startSlot) &&
     grant.expiresAtSlot >= BigInt(round.endSlot));
 
   useEffect(() => {
@@ -240,14 +243,19 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       setAccountError(null); setPositionError(null);
       return;
     }
-    // Cashout is time-sensitive. Do not make its finalized journal and bet
-    // observation wait for the Play Balance read or the broad recovery scan.
+    // A processed open bet lets ticket preparation start before finalization.
+    // Terminal outcomes are reread at finality before releasing the flow.
+    // Do not make this path wait for balance reads or the broad recovery scan.
     const activeFlow = flowRef.current;
     const activeRound = flowRoundRef.current;
     let activePositionError: string | null = null;
     if (activeFlow && activeRound !== null) {
       try {
-        const observed = await activeFlow.observe("finalized");
+        let observed = await activeFlow.observe("processed");
+        if (observed.position.kind === "present" &&
+            observed.position.outcome !== "open") {
+          observed = await activeFlow.observe("finalized");
+        }
         if (epoch !== refreshEpoch.current || flowRef.current !== activeFlow) return;
         const route = activeFlow instanceof SourceOnlyV4UnboundPlayFlow
           ? "unbound" as const : "referral" as const;
@@ -547,20 +555,18 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     try {
       const signer = sessionRef.current;
       if (!signer) throw new Error("Authorize this tab again.");
-      const currentDeployment = await loadConfiguredV4DeploymentReview(connection);
-      const route = await readV4PlayRoute({ connection,
-        deployment: currentDeployment, owner });
-      if (!playRoute || route !== playRoute) {
-        throw new Error("Your V4 invite binding changed. Refresh before playing.");
-      }
-      const current = route === "referral"
-        ? await loadConfiguredV4GameActivation(connection)
-        : await loadConfiguredV4UnboundActivation(connection);
-      if (!activation || !current.review.programId.equals(activation.review.programId) ||
-          !current.sponsor.equals(activation.sponsor) ||
+      // The background watcher already pins the reviewed release and route.
+      // The candidate checks live wager accounts; the sponsor independently
+      // checks the signed bytes and deployed binary against two RPCs before
+      // adding its signature. Re-reading the full ProgramData on the click
+      // path can consume the entire betting window.
+      const current = activation;
+      const route = playRoute;
+      if (!current || !route || !deployment ||
+          !current.review.programId.equals(deployment.review.programId) ||
           current.review.reviewedProgramDataSha256 !==
-            activation.review.reviewedProgramDataSha256) {
-        throw new Error("V4 release identity changed. Refresh before playing.");
+            deployment.review.reviewedProgramDataSha256) {
+        throw new Error("V4 release identity is unavailable. Refresh before playing.");
       }
       const roundId = BigInt(round.id);
       const startSlot = BigInt(round.startSlot!);
@@ -696,7 +702,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         <label htmlFor="v4-fund">Add SOL from wallet</label><div className={styles.inputRow}><input id="v4-fund" type="number" min="0.001" step="0.001" value={fundAmount} onChange={(event) => setFundAmount(event.target.value)} /><span>SOL</span></div>
         <div className={styles.limitGrid}><label>Per bet limit<input type="number" min="0.01" max="10" step="0.01" value={maxStakeInput} onChange={(event) => setMaxStakeInput(event.target.value)} /></label><label>Total spend limit<input type="number" min="0.01" step="0.01" value={budgetInput} onChange={(event) => setBudgetInput(event.target.value)} /></label><label>Session length · slots<input type="number" min="240" max="20000" step="100" value={expiryInput} onChange={(event) => setExpiryInput(event.target.value)} /></label></div>
         <p className={styles.note}>The temporary key stays in this tab. It can bet and request cashout within your limits; it cannot withdraw. Reloading requires a new approval.</p>
-        <div className={styles.actionRow}><button type="button" disabled={!activation || !owner || !accountLoaded || !!busy || anyOpenPosition || !!accountError} onClick={() => void ownerAction("fund-authorize")}>Fund & enable</button>{balance && <button type="button" disabled={!activation || !owner || !!busy || !!accountError} onClick={() => void ownerAction("fund")}>Add only</button>}{balance && <button type="button" disabled={!activation || !owner || !!busy || anyOpenPosition || !!accountError} onClick={() => void ownerAction("authorize")}>Reauthorize</button>}</div>
+        <div className={styles.actionRow}>{!balance && <button type="button" disabled={!activation || !owner || !accountLoaded || !!busy || anyOpenPosition || !!accountError} onClick={() => void ownerAction("fund-authorize")}>Fund & enable</button>}{balance && <button type="button" disabled={!activation || !owner || !!busy || anyOpenPosition || !!accountError} onClick={() => void ownerAction("authorize")}>Reauthorize</button>}{balance && <button type="button" disabled={!activation || !owner || !!busy || !!accountError} onClick={() => void ownerAction("fund")}>Add SOL</button>}</div>
         {grant?.active && <button type="button" className={styles.textButton} disabled={!!busy} onClick={() => void ownerAction("revoke")}>Revoke session</button>}
         {balance && <div className={styles.withdraw}><label htmlFor="v4-withdraw">Return SOL to wallet</label><div className={styles.inputRow}><input id="v4-withdraw" type="number" min="0.000000001" step="any" value={withdrawAmount} onChange={(event) => setWithdrawAmount(event.target.value)} /><button type="button" onClick={() => setWithdrawAmount(atomicInput(balance.balance))}>MAX</button></div><button type="button" disabled={!owner || !!busy || !withdrawAmount || !!accountError} onClick={() => void ownerAction("withdraw")}>Withdraw to wallet</button></div>}
       </details>
@@ -704,7 +710,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         <p className={styles.note}>{!owner ? "Connect a wallet to begin" : playRoute === "referral" ? "Invite bound · referral route" : playRoute === "unbound" ? "No invite bound · standard route" : "Checking invite binding"}. The cap ends the cashout window; it does not request cashout.</p>
         {round?.phase === "betting" && <div className={styles.cutoff}>Bet must land before slot <strong>{round.startSlot}</strong>.</div>}
         <button type="button" className={styles.primary} disabled={!canPlace} onClick={() => void place()}>{busy === "place" ? "Checking bet…" : "Place bet · no wallet popup"}<ArrowUpRight size={16} /></button>
-        {!canPlace && <p className={styles.note}>{!owner ? "Connect a wallet to play." : pendingInvite ? "Review or dismiss the invite before betting." : !activation ? "V4 sponsor unavailable." : !sessionReady ? "Fund and enable a session." : flowRef.current ? "Resolve the previous placement first." : anyOpenPosition ? "Resolve the open position first." : positionError ? "Refresh position recovery before betting." : round?.phase !== "betting" ? "Betting opens next round." : "Check balance, cap, and start-slot cutoff."}</p>}
+        {!canPlace && <p className={styles.note}>{!owner ? "Connect a wallet to play." : pendingInvite ? "Review or dismiss the invite before betting." : !activation ? "V4 sponsor unavailable." : !sessionReady ? balance ? "Reauthorize this tab." : "Fund and enable a session." : flowRef.current ? "Resolve the previous placement first." : anyOpenPosition ? "Resolve the open position first." : positionError ? "Refresh position recovery before betting." : round?.phase !== "betting" ? "Betting opens next round." : observed !== null && round.startSlot && observed + BET_CLICK_LEAD_SLOTS >= BigInt(round.startSlot) ? "Too close to the start slot. Wait for the next round." : "Check balance, cap, and start-slot cutoff."}</p>}
       </div>
       {owner && <div className={styles.position}><div className={styles.positionHead}><strong>V4 position</strong>{position?.kind === "present" && <span>Round #{position.roundId.toString()}</span>}</div><p role="status">{positionText(position)}</p>
         {(presentPositions.length > 1 ||

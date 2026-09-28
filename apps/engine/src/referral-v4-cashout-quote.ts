@@ -81,7 +81,8 @@ function curve(elapsed: bigint): bigint {
 
 async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   requested: V4CashoutExpected, review: V4CashoutReview,
-  rpcs: readonly [CashoutRpc, CashoutRpc]): Promise<V4CashoutQuote> {
+  rpcs: readonly [CashoutRpc, CashoutRpc],
+  progress: { stage: string }): Promise<V4CashoutQuote> {
   if (!Array.isArray(rpcs) || rpcs.length !== 2 || !rpcs[0] || !rpcs[1] ||
       rpcs[0] === rpcs[1]) fail("two distinct RPC providers are required");
   assertIndependentReferralRpc(rpcs[0].rpcEndpoint, rpcs[1].rpcEndpoint, "devnet");
@@ -110,6 +111,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const sessionAddress = new PublicKey(inspected.session);
   const expectedRoundId = requested.roundId;
   const [dataAddress] = PublicKey.findProgramAddressSync([program.toBuffer()], LOADER);
+  progress.stage = "reviewed deployment";
   const [genesis, finalized] = await Promise.all([
     Promise.all(rpcs.map((rpc) => rpc.getGenesisHash())),
     Promise.all(rpcs.map((rpc) =>
@@ -131,6 +133,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const minContextSlot = Number(finalizedSlots[0]! > finalizedSlots[1]!
     ? finalizedSlots[0] : finalizedSlots[1]);
   const keys = [program, dataAddress, roundAddress, betAddress, sessionAddress, sponsor];
+  progress.stage = "processed accounts";
   const snapshots = await Promise.all(rpcs.map((rpc) =>
     rpc.getMultipleAccountsInfoAndContext(keys, {
       commitment: "processed", minContextSlot,
@@ -185,6 +188,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       !sponsorInfo.owner.equals(SystemProgram.programId) ||
       sponsorInfo.data.length !== 0) fail("sponsor is not a System wallet");
   const sponsorBalance = safe(sponsorInfo!.lamports, "sponsor balance");
+  progress.stage = "fee, blockhash, and tip";
   const [fees, latest, validity, tipsAndHeights] = await Promise.all([
     Promise.all(rpcs.map((rpc) =>
       rpc.getFeeForMessage(Message.from(inspected.message), "processed"))),
@@ -246,11 +250,13 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       observedBlockHeight + heightLead >= lastValidBlockHeight) {
     fail("cashout or blockhash is too near its cutoff");
   }
+  progress.stage = "finalized floor";
   const floor = await pairedFinalizedFloor(rpcs,
     observedSlot, observedBlockHeight,
     finalizedSlots[0]! > finalizedSlots[1]! ? finalizedSlots[0]! : finalizedSlots[1]!);
   // The archive-floor read can consume the final flight slots. Check again
   // before the quote can be used to reserve sponsor fees or sign.
+  progress.stage = "post-floor tip";
   const [finalSlotA, finalSlotB, finalHeightA, finalHeightB] = await Promise.all([
     rpcs[0].getSlot("processed"), rpcs[1].getSlot("processed"),
     rpcs[0].getBlockHeight("processed"), rpcs[1].getBlockHeight("processed"),
@@ -278,6 +284,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       finalHeight + heightLead >= lastValidBlockHeight) {
     fail("cashout cutoff advanced while proving the finalized floor");
   }
+  progress.stage = "post-floor blockhash validity";
   const finalValidity = await Promise.all(rpcs.map((rpc) =>
     rpc.isBlockhashValid(inspected.recentBlockhash, {
       commitment: "processed", minContextSlot: Number(finalSlot),
@@ -305,9 +312,15 @@ export async function quoteV4PlayCashout(raw: Uint8Array,
   pins: V4SponsorPlacementPins, expected: V4CashoutExpected,
   review: V4CashoutReview,
   rpcs: readonly [CashoutRpc, CashoutRpc]): Promise<V4CashoutQuote> {
-  try { return await produce(raw, pins, expected, review, rpcs); }
+  const progress = { stage: "input" };
+  try { return await produce(raw, pins, expected, review, rpcs, progress); }
   catch (error) {
     if (error instanceof V4CashoutQuoteError) throw error;
+    // Provider errors can embed private RPC URLs. Keep the public failure
+    // generic and log only a controlled stage and error class for operators.
+    process.stderr.write(JSON.stringify({ event: "v4_cashout_quote_provider_error",
+      stage: progress.stage,
+      type: error instanceof Error ? error.name : "unknown" }) + "\n");
     return fail("independent provider or candidate inspection is unavailable");
   }
 }
