@@ -95,13 +95,14 @@ header match.
 | `apps/engine/test/mixed-v4-settlement.test.ts` | `03f192f091cdb75872f0630c4003ea34bce74ab1f0e723f0a5bae84f8f52b860` |
 | `apps/engine/src/referral-v4-award-keeper.ts` | `68f3909467423e1053bf340c06d80965fd051bfd8b2fb8752b741349f84facec` |
 | `apps/engine/src/referral-v4-award-absence.ts` | `48fb1e13f95f4962e5f3a11e4e0a9b902303e77cd3719ac2f0961878bd813793` |
-| `apps/engine/src/referral-v4-award-sender.ts` | `910527257f478812e1a6e54f71290180a70fa3af61cbe9067dc4a6dc60835102` |
-| `apps/engine/src/referral-v4-award-backup.ts` | `6506d3c1ecfd624e77ef0f32283154252e401682a711a4c865cac081b3f20912` |
-| `apps/engine/src/referral-v4-award-encrypted-backup.ts` | `018a86b021915e8b9911218fdc5fdd341b7e408de3843c9bb40277156a4dd83a` |
+| `apps/engine/src/referral-v4-award-sender.ts` | `b68eb49ef6fe9c7ecd7f6a16512a9d6a33a1bf320b7837486a070cefad5c3fdc` |
+| `apps/engine/src/referral-v4-award-witness.ts` | `1d37b8a2831c856c36b59d5eff994f7b657f9cbb33023b2bc13e606848036014` |
+| `apps/engine/src/referral-v4-award-backup.ts` | `a87ce085c0b3ee70be987ec6171b5604b7b599119b219de0ac920c768b15a7db` |
+| `apps/engine/src/referral-v4-award-encrypted-backup.ts` | `ffbbcc02bf472e150f968be106db138140d580c02bc650ddf825aadde77d496d` |
 | `apps/engine/src/run-v4-award-keeper.ts` | `b1c224d4a70e2a1e957eb0e89324bfc29a60cc4f684c8b759e19a4ad8ac5796f` |
 | `apps/engine/test/referral-v4-award-keeper.test.ts` | `0ce9837c3d1980c3a50ff3a1412882be2450b9d207abbaf1fa0aa71ef5380b42` |
-| `apps/engine/test/referral-v4-award-sender.test.ts` | `273d322138a74409e19b123a979e7974af74ef236762c04621a22e896813bfc1` |
-| `apps/engine/test/referral-v4-award-backup.test.ts` | `4e6e9b27fe0af441184f42c680fdb1c5650e1cd9e5453eb78226e879cff95ebd` |
+| `apps/engine/test/referral-v4-award-sender.test.ts` | `8446302519dfcfc3ac52ad67ec3cca7938d8152a4598462391dafceed25b797d` |
+| `apps/engine/test/referral-v4-award-backup.test.ts` | `eb96e49ef49f6e21f096ff648301743ce2068b6ec6912a57544bb3de88d72076` |
 | `scripts/backup-v4-award-journal.mjs` | `e780593572eb3baa1c4c68d7255e6d53ace4df442949c4086335a9b4c2f151e6` |
 | `tests/contract-referral-v4.localnet.test.mjs` | `6e06771568fe388ae13139433f16e596958882e90f92f6c2a1546197863c4d0d` |
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `7305fd7bf21f55f846e955ea59f52f55995496f83ad09be71c9b2d9da3fbebf0` |
@@ -279,7 +280,12 @@ header match.
    commits, validate each signed row and absence transcript, authenticate
    ciphertext, and never overwrite an earlier archive. A restored older
    snapshot can omit later signatures; independent off-host continuity and a
-   deployed V4 drill remain open.
+   deployed V4 drill remain open. Review the separate award signature witness:
+   its fsynced replacement must precede SQLite signed-attempt persistence,
+   and its full-chain comparison must halt on a missing file, stale restored
+   journal, witness-ahead crash gap, or changed historical signature. Check
+   the operational plan for independently preserving the latest witness;
+   copying an old journal and old witness together is not safe recovery.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet

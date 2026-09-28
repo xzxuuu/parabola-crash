@@ -9,6 +9,7 @@ import { auditV4AwardAbsence, type V4AwardAbsenceRow }
   from "./referral-v4-award-absence.ts";
 import { assertV4AwardSignedRow, type V4AwardSenderIdentity }
   from "./referral-v4-award-sender.ts";
+import { assertV4AwardWitness } from "./referral-v4-award-witness.ts";
 
 export type V4AwardBackupResult = Readonly<{
   sha256: string; bytes: number; pendingAttempts: number;
@@ -110,8 +111,9 @@ function inspect(db: DatabaseSync): Counts {
 
 /** Consistent SQLite online snapshot. Both staged copy and throwaway restore
  * are inspected before publication. The destination is never overwritten. */
-export async function backupV4AwardJournal(sourcePath: string,
-  destinationPath: string): Promise<V4AwardBackupResult> {
+async function snapshotAwardJournal(sourcePath: string,
+  destinationPath: string, requireWitness: boolean):
+  Promise<V4AwardBackupResult> {
   const sourceInput = resolve(sourcePath);
   privateRegular(sourceInput);
   const source = realpathSync(sourceInput);
@@ -130,17 +132,26 @@ export async function backupV4AwardJournal(sourcePath: string,
   let rehearsalDb: DatabaseSync | undefined;
   try {
     sourceDb = new DatabaseSync(source, { readOnly: true });
+    if (requireWitness) {
+      assertV4AwardWitness(source, identity(sourceDb), sourceDb);
+    }
     await backup(sourceDb, snapshot, { rate: 1_000 });
     sourceDb.close(); sourceDb = undefined;
     chmodSync(snapshot, 0o600);
     privateRegular(snapshot);
     snapshotDb = new DatabaseSync(snapshot, { readOnly: true });
     const summary = inspect(snapshotDb);
+    if (requireWitness) {
+      assertV4AwardWitness(source, identity(snapshotDb), snapshotDb);
+    }
     snapshotDb.close(); snapshotDb = undefined;
     copyFileSync(snapshot, rehearsal);
     chmodSync(rehearsal, 0o600);
     rehearsalDb = new DatabaseSync(rehearsal, { readOnly: true });
     const restored = inspect(rehearsalDb);
+    if (requireWitness) {
+      assertV4AwardWitness(source, identity(rehearsalDb), rehearsalDb);
+    }
     rehearsalDb.close(); rehearsalDb = undefined;
     if (JSON.stringify(summary) !== JSON.stringify(restored)) {
       throw new Error("V4 award backup restore rehearsal differs");
@@ -159,4 +170,17 @@ export async function backupV4AwardJournal(sourcePath: string,
     rehearsalDb?.close(); snapshotDb?.close(); sourceDb?.close();
     rmSync(staging, { recursive: true, force: true });
   }
+}
+
+export function backupV4AwardJournal(sourcePath: string,
+  destinationPath: string): Promise<V4AwardBackupResult> {
+  return snapshotAwardJournal(sourcePath, destinationPath, true);
+}
+
+/** Only for a plaintext image already authenticated by the encrypted
+ * wrapper. The restored journal remains unable to sign until a separately
+ * preserved current witness is supplied and matched on sender startup. */
+export function restoreAuthenticatedV4AwardJournalImage(sourcePath: string,
+  destinationPath: string): Promise<V4AwardBackupResult> {
+  return snapshotAwardJournal(sourcePath, destinationPath, false);
 }

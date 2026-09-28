@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +11,8 @@ import { SourceOnlyV4AwardSender, bootstrapV4AwardJournal }
   from "../src/referral-v4-award-sender.ts";
 import { backupV4AwardJournal }
   from "../src/referral-v4-award-backup.ts";
+import { v4AwardWitnessPath }
+  from "../src/referral-v4-award-witness.ts";
 import { base58 } from "../src/referral-v4-sponsor-absence.ts";
 import type { SourceOnlyV4AwardKeeper, V4AwardAction }
   from "../src/referral-v4-award-keeper.ts";
@@ -135,7 +137,8 @@ function fixture() {
     assert.ok(signature);
     return base58(signature);
   } };
-  const open = () => SourceOnlyV4AwardSender.open({ journalPath,
+  const open = (path = journalPath) => SourceOnlyV4AwardSender.open({
+    journalPath: path,
     identity: id, payer, planner, providers, transport,
     assertDeployment: async () => { deploymentCalls++; },
     network: "localnet" });
@@ -455,5 +458,72 @@ test("earlier award journal status constraint migrates without losing a pending 
     assert.equal(retry.signature, first.signature);
     assert.equal(f.counts().prepareCalls, 1);
     await migrated.close();
+  } finally { f.cleanup(); }
+});
+
+test("missing independent award witness halts before another signature", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    assert.equal((await sender.runOnce(0n)).kind, "submission_unknown");
+    await sender.close();
+    rmSync(v4AwardWitnessPath(f.journalPath));
+    assert.throws(() => f.open(), /witness differs/);
+    await assert.rejects(backupV4AwardJournal(f.journalPath,
+      join(dirname(f.journalPath), "unwitnessed.sqlite")));
+    assert.equal(f.counts().sends, 1);
+  } finally { f.cleanup(); }
+});
+
+test("an older restored award snapshot cannot sign against the current witness", async () => {
+  const f = fixture();
+  try {
+    const stale = join(dirname(f.journalPath), "older.sqlite");
+    await backupV4AwardJournal(f.journalPath, stale);
+    const sender = f.open();
+    assert.equal((await sender.runOnce(0n)).kind, "submission_unknown");
+    await sender.close();
+    copyFileSync(v4AwardWitnessPath(f.journalPath),
+      v4AwardWitnessPath(stale));
+    chmodSync(v4AwardWitnessPath(stale), 0o600);
+    assert.throws(() => f.open(stale), /witness differs/);
+    await assert.rejects(backupV4AwardJournal(stale,
+      join(dirname(stale), "stale-copy.sqlite")));
+    assert.equal(f.counts().sends, 1);
+  } finally { f.cleanup(); }
+});
+
+test("witness ahead after a failed SQLite commit halts without broadcast", async () => {
+  const f = fixture();
+  try {
+    const db = new DatabaseSync(f.journalPath);
+    try { db.exec(`CREATE TRIGGER reject_award BEFORE INSERT ON award_attempts
+      BEGIN SELECT RAISE(ABORT, 'injected commit failure'); END`); }
+    finally { db.close(); }
+    const sender = f.open();
+    await assert.rejects(sender.runOnce(0n),
+      /witness advanced without journal commit/);
+    assert.equal(f.counts().sends, 0);
+    await sender.close();
+    assert.throws(() => f.open(), /witness differs/);
+    await assert.rejects(backupV4AwardJournal(f.journalPath,
+      join(dirname(f.journalPath), "ahead-copy.sqlite")));
+  } finally { f.cleanup(); }
+});
+
+test("witness detects a changed historical finalized award row", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    assert.equal((await sender.runOnce(0n)).kind, "submission_unknown");
+    f.setReceipt({ confirmationStatus: "finalized", slot: 301, err: null });
+    assert.equal((await sender.runOnce(0n)).kind, "finalized_success");
+    await sender.close();
+    const db = new DatabaseSync(f.journalPath);
+    try { db.prepare(`UPDATE award_attempts SET created_at=created_at+1`)
+      .run(); }
+    finally { db.close(); }
+    assert.throws(() => f.open(), /witness differs/);
+    assert.equal(f.counts().sends, 1);
   } finally { f.cleanup(); }
 });

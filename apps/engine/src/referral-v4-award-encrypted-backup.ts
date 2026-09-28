@@ -5,7 +5,8 @@ import { appendFileSync, closeSync, createReadStream, createWriteStream,
   rmSync, statSync, writeFileSync, linkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { backupV4AwardJournal, type V4AwardBackupResult }
+import { backupV4AwardJournal, restoreAuthenticatedV4AwardJournalImage,
+  type V4AwardBackupResult }
   from "./referral-v4-award-backup.ts";
 
 const MAGIC = Buffer.from("PAV4ENC1");
@@ -120,7 +121,7 @@ export async function restoreV4AwardJournalBackup(encryptedPath: string,
     await pipeline(createReadStream(encrypted,
       { start: HEADER_BYTES, end: size - TAG_BYTES - 1 }),
       decipher, createWriteStream(plain, { flags: "wx", mode: 0o600 }));
-    return await backupV4AwardJournal(plain, restored);
+    return await restoreAuthenticatedV4AwardJournalImage(plain, restored);
   } finally {
     key.fill(0);
     rmSync(staging, { recursive: true, force: true });

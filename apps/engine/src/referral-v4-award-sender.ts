@@ -12,6 +12,9 @@ import { auditV4AwardAbsence, awardRowDigest, scanV4AwardAbsence,
 import { pairedFinalizedFloor } from "./referral-v4-dual-rpc-quote.ts";
 import { base58 } from "./referral-v4-sponsor-absence.ts";
 import { V4SponsorWorkerLock } from "./referral-v4-sponsor-worker-lock.ts";
+import { advanceV4AwardWitness, assertV4AwardWitness,
+  bootstrapV4AwardWitness }
+  from "./referral-v4-award-witness.ts";
 import type { SourceOnlyV4AwardKeeper, V4AwardAction }
   from "./referral-v4-award-keeper.ts";
 
@@ -188,6 +191,7 @@ export function bootstrapV4AwardJournal(path: string,
     db.prepare("INSERT INTO award_meta(id,identity) VALUES(1,?)")
       .run(JSON.stringify(identity));
   } finally { db.close(); }
+  bootstrapV4AwardWitness(path, identity);
 }
 
 function openJournal(path: string, identity: V4AwardSenderIdentity):
@@ -303,6 +307,8 @@ export class SourceOnlyV4AwardSender {
     // Decode persisted bytes before this process can sign or send anything.
     this.pending();
     this.auditRecovered();
+    try { assertV4AwardWitness(this.journalPath, this.identity, this.db); }
+    catch { this.halt("award signature witness differs from journal"); }
   }
 
   static open(input: {
@@ -648,6 +654,20 @@ export class SourceOnlyV4AwardSender {
     const bytes = tx.serialize();
     if (!tx.signature) throw new Error("V4 award transaction has no signature");
     const signature = base58(tx.signature);
+    const createdAt = Date.now();
+    advanceV4AwardWitness(this.journalPath, this.identity, this.db, {
+      signature, epoch_index: epochIndex.toString(), action_kind: action.kind,
+      owner: action.owner?.toBase58() ?? null,
+      referrer: action.referrer?.toBase58() ?? null,
+      expected_pool: action.expectedPool?.toString() ?? null,
+      signed_transaction: bytes, signed_sha256: hash(bytes),
+      last_valid_block_height: latest.value.lastValidBlockHeight,
+      observed_slot: latest.context.slot,
+      finalized_floor_slot: Number(floor.finalizedFloorSlot),
+      finalized_floor_height: Number(floor.finalizedFloorBlockHeight),
+      finalized_floor_hash: floor.finalizedFloorBlockhash,
+      created_at: createdAt,
+    });
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db.prepare(`INSERT INTO award_attempts(signature,epoch_index,
@@ -662,9 +682,14 @@ export class SourceOnlyV4AwardSender {
         latest.value.lastValidBlockHeight, latest.context.slot,
         Number(floor.finalizedFloorSlot),
         Number(floor.finalizedFloorBlockHeight),
-        floor.finalizedFloorBlockhash, Date.now());
+        floor.finalizedFloorBlockhash, createdAt);
       this.db.exec("COMMIT");
-    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    } catch {
+      if (this.db.isTransaction) this.db.exec("ROLLBACK");
+      this.halt("award witness advanced without journal commit");
+    }
+    try { assertV4AwardWitness(this.journalPath, this.identity, this.db); }
+    catch { this.halt("award witness differs after journal commit"); }
     const saved = this.pending();
     if (!saved || saved.signature !== signature) {
       this.halt("signed award was not durably recovered");

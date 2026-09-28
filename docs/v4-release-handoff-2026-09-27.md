@@ -688,7 +688,14 @@ now validates every signed row and replays all absence proofs on a throwaway
 copy before publishing a new archive. Four focused backup tests passed,
 including WAL inclusion, overwrite refusal, authentication failure, and
 tampering. A restored snapshot cannot safely resume signing without an
-independent record of signatures after the snapshot. Off-host continuity,
+independent record of signatures after the snapshot. A separate owner-only
+signature witness now advances before each SQLite signed-attempt commit and
+is checked on sender startup and backup. Missing witness, stale restore, or
+a witness-ahead crash gap, and a changed historical row halt before broadcast;
+four focused tests passed.
+The witness is not part of the encrypted journal archive, and copying a stale
+journal and witness together remains unsafe. A witness-ahead crash gap is
+held safely but has no automated repair path yet. Off-host continuity,
 a supervised schedule, independent review of the new recovery and backup
 paths, provider retention, and a deployed V4 drill remain open before
 referral awards can be delivered automatically.

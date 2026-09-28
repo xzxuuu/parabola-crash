@@ -21,6 +21,8 @@ const forbidden = paths.filter((path) => {
     file === 'engine.env' || file === 'admin.json' ||
     file === 'operator.json' || file === 'private-rpc-url.txt' ||
     file === 'private-audit-rpc-url.txt' ||
+    file.endsWith('.signature-witness.json') ||
+    file.endsWith('-backup-key.bin') || file.endsWith('.pbe') ||
     /-keypair\.json$|\.(?:sqlite|db|pem|p12|key|log)(?:-(?:wal|shm))?$/.test(file);
 });
 

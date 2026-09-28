@@ -24,6 +24,10 @@
 *.db
 *.db-shm
 *.db-wal
+*.sqlite.signature-witness.json
+*.db.signature-witness.json
+*.pbe
+*-backup-key.bin
 *.log
 *.tsbuildinfo
 .DS_Store

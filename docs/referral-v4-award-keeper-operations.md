@@ -26,8 +26,10 @@ archival recovery, backup, and rollout gates in the
   `node --experimental-strip-types apps/engine/src/run-v4-award-keeper.ts --bootstrap`.
   Bootstrap binds the journal to the program, Devnet genesis, full deployed
   ProgramData digest, candidate IDL digest, escrow, and payer. It does not
-  broadcast a transaction. A normal run refuses a missing or mismatched
-  journal.
+  broadcast a transaction. It also creates an owner-only
+  `.signature-witness.json` beside the journal. A normal run refuses a missing
+  or mismatched journal or witness. Earlier source-only journals without a
+  witness require manual review; the worker does not invent one on startup.
 
 After the release gates are met, run one epoch with `--once <epoch-index>` or
 start the supervised `--loop` mode. The loop checks at most eight epochs per
@@ -41,6 +43,12 @@ finalized produced-block slot, height, and hash as the starting point for a
 future bounded archive scan. A timeout preserves that signature for an
 exact-byte retry on restart. A legacy pending award without this pre-signing
 floor cannot restart into a new send.
+Before inserting each signed attempt into SQLite, the sender durably advances
+the separate witness with a chained digest and the full latest signed bytes.
+It broadcasts only after SQLite commits and the two records agree. A crash
+between those writes leaves the witness ahead and halts on restart. Importing
+or proving absent that witness-only signature is not automated yet; preserve
+the witness and its full signed bytes for independent review.
 
 ## Recovery boundaries
 
@@ -82,13 +90,19 @@ The source-only tool uses SQLite's online backup API, validates the snapshot
 and a throwaway restore, checks every signed award row, replays every durable
 absence proof, then encrypts with AES-256-GCM. It publishes only complete
 owner-only files and refuses to overwrite an archive or restore target.
+Backup checks that the independent signature witness matches the snapshot.
+Restore deliberately does not recreate or include that witness. The sender
+will not open the restored journal until a separately preserved current
+witness matches every signed attempt.
 Keep the key separate from encrypted archives. The restore command checks
 authentication and journal integrity; it does **not** establish that the
 archive contains the latest signature. A restored older snapshot could omit
-an award signed after that snapshot. Never let a restored journal authorize
-new signing until an independent continuity record and all later signatures
-have been reconciled. That off-host continuity procedure, scheduled backups,
-and alerting are still open release gates.
+an award signed after that snapshot. The local witness detects this when it
+survives, but copying a stale journal and stale witness together can still
+conceal later signatures. Never let a restored journal authorize new signing
+until an independently held, current continuity record and all later
+signatures have been reconciled. Off-host witness custody and replication,
+scheduled backups, and alerting remain open release gates.
 
 Review the exact source pins in the
 [independent review request](v4-sponsor-independent-review-request-2026-09-27.md).

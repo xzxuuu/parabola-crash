@@ -15,6 +15,10 @@ import { createV4AwardBackupKey, encryptV4AwardJournalBackup,
   from "../src/referral-v4-award-encrypted-backup.ts";
 import { bootstrapV4AwardJournal }
   from "../src/referral-v4-award-sender.ts";
+import { advanceV4AwardWitness }
+  from "../src/referral-v4-award-witness.ts";
+import { v4AwardWitnessPath }
+  from "../src/referral-v4-award-witness.ts";
 import { base58 } from "../src/referral-v4-sponsor-absence.ts";
 
 const hash = (bytes: Uint8Array) => createHash("sha256")
@@ -55,13 +59,23 @@ function fixture() {
     const db = new DatabaseSync(source);
     try {
       db.exec("PRAGMA journal_mode=WAL");
+      const floorHash = Keypair.generate().publicKey.toBase58();
+      const createdAt = Date.now();
+      advanceV4AwardWitness(source, identity, db, {
+        signature, epoch_index: "0", action_kind: "publish",
+        owner: null, referrer: null, expected_pool: "500",
+        signed_transaction: raw, signed_sha256: hash(raw),
+        last_valid_block_height: 600, observed_slot: 300,
+        finalized_floor_slot: 300, finalized_floor_height: 399,
+        finalized_floor_hash: floorHash, created_at: createdAt,
+      });
       db.prepare(`INSERT INTO award_attempts(signature,epoch_index,
         action_kind,expected_pool,status,signed_transaction,signed_sha256,
         last_valid_block_height,observed_slot,finalized_floor_slot,
         finalized_floor_height,finalized_floor_hash,created_at)
         VALUES(?,'0','publish','500','pending',?,?,?,?,?,?,?,?)`)
         .run(signature, raw, hash(raw), 600, 300, 300, 399,
-          Keypair.generate().publicKey.toBase58(), Date.now());
+          floorHash, createdAt);
     } finally { db.close(); }
     return signature;
   };
@@ -82,6 +96,7 @@ test("encrypted award snapshot includes pending WAL row and restores without ove
     const restored = await restoreV4AwardJournalBackup(f.archive,
       f.restored, f.key);
     assert.equal(restored.sha256, saved.sha256);
+    assert.throws(() => statSync(v4AwardWitnessPath(f.restored)), /ENOENT/);
     const db = new DatabaseSync(f.restored, { readOnly: true });
     try {
       assert.equal((db.prepare("SELECT signature FROM award_attempts")
