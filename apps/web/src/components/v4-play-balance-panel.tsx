@@ -218,37 +218,8 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       setAccountError(null); setPositionError(null);
       return;
     }
-    try {
-      const addresses = [playAccountPda(programId, owner),
-        playSessionPda(programId, owner)];
-      const accounts = await connection.getMultipleAccountsInfoAndContext(addresses,
-        "confirmed");
-      if (accounts.value.length !== 2) throw new Error("Play account snapshot is incomplete.");
-      const play = accounts.value[0];
-      if (play && (!play.owner.equals(programId) || play.executable)) {
-        throw new Error("Play Balance account is not owned by V4.");
-      }
-      const raw = play ? new BorshAccountsCoder(idl).decode("PlayAccount",
-        play.data) as Record<string, unknown> : null;
-      const checked = validatePlayAccountSnapshot(raw, accounts.value[1],
-        idl, programId, owner);
-      if (epoch !== refreshEpoch.current) return;
-      setBalance(checked.balance); setGrant(checked.grant);
-      setAccountLoaded(true); setAccountError(null);
-      if (checked.grant && sessionRef.current?.delegate.equals(checked.grant.delegate)) {
-        try { sessionRef.current.activate(checked.grant,
-          BigInt(await connection.getSlot("processed"))); }
-        catch { sessionRef.current.deactivate(); }
-      } else sessionRef.current?.deactivate();
-    } catch (error) {
-      if (epoch === refreshEpoch.current) {
-        setAccountError(error instanceof Error ? error.message : "Play account read unavailable.");
-        setAccountLoaded(false);
-      }
-      return;
-    }
-    // Read the active wager before the broad recovery scan. A slow archival
-    // getProgramAccounts call must not delay the already-finalized cashout path.
+    // Cashout is time-sensitive. Do not make its finalized journal and bet
+    // observation wait for the Play Balance read or the broad recovery scan.
     const activeFlow = flowRef.current;
     const activeRound = flowRoundRef.current;
     let activePositionError: string | null = null;
@@ -278,6 +249,34 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       }
     }
     try {
+      const addresses = [playAccountPda(programId, owner),
+        playSessionPda(programId, owner)];
+      const accounts = await connection.getMultipleAccountsInfoAndContext(addresses,
+        "confirmed");
+      if (accounts.value.length !== 2) throw new Error("Play account snapshot is incomplete.");
+      const play = accounts.value[0];
+      if (play && (!play.owner.equals(programId) || play.executable)) {
+        throw new Error("Play Balance account is not owned by V4.");
+      }
+      const raw = play ? new BorshAccountsCoder(idl).decode("PlayAccount",
+        play.data) as Record<string, unknown> : null;
+      const checked = validatePlayAccountSnapshot(raw, accounts.value[1],
+        idl, programId, owner);
+      if (epoch !== refreshEpoch.current) return;
+      setBalance(checked.balance); setGrant(checked.grant);
+      setAccountLoaded(true); setAccountError(null);
+      if (checked.grant && sessionRef.current?.delegate.equals(checked.grant.delegate)) {
+        try { sessionRef.current.activate(checked.grant,
+          BigInt(await connection.getSlot("processed"))); }
+        catch { sessionRef.current.deactivate(); }
+      } else sessionRef.current?.deactivate();
+    } catch (error) {
+      if (epoch === refreshEpoch.current) {
+        setAccountError(error instanceof Error ? error.message : "Play account read unavailable.");
+        setAccountLoaded(false);
+      }
+    }
+    try {
       const ids: bigint[] = [];
       const add = (id: bigint | null) => {
         if (id !== null && id >= 0n && id <= MAX_U64 &&
@@ -289,7 +288,9 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       if (round) { add(BigInt(round.id));
         if (BigInt(round.id) > 0n) add(BigInt(round.id) - 1n); }
       const now = Date.now();
-      if (forceScan || now - scanRef.current.at > 30_000) {
+      // The active flow already reads its canonical bet every poll. Defer the
+      // expensive all-position scan until that flow settles or a user asks.
+      if (forceScan || !flowRef.current && now - scanRef.current.at > 30_000) {
         const found = (await Promise.all([
           { size: 298, settledOffset: 296 },
           { size: 186, settledOffset: 184 },

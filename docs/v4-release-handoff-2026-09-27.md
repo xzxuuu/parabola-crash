@@ -348,6 +348,12 @@ finalized sponsor placement, an open processed-bank position, and the
 reviewed candidate identity. The 3-second account poll, finalization delay,
 ticket quote, and sponsor click path have not been measured against a V4
 Devnet deployment; this UI change alone does not establish cashout latency.
+The active wager is now observed before the separate Play Balance and session
+account read. A transient failure of that balance read blocks new bets but no
+longer skips the active position or owner recovery scan. While an active flow
+exists, routine polls defer the broad `getProgramAccounts` scan; a manual
+refresh still runs it, and automatic scans resume after the flow settles.
+This avoids letting a slow archival scan stretch the cashout poll interval.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and
 session accounts from one processed-bank snapshot before preparing one wallet
