@@ -16,6 +16,22 @@ import type { SourceOnlyV4AwardKeeper, V4AwardAction }
 const program = new PublicKey("9gVRGtjJ6kcP7d86Xy9ZdfCNqnKyz79PEANBmbqZogcB");
 const hash = (name: string) => createHash("sha256").update(name).digest();
 const u64 = (value: bigint) => { const bytes = Buffer.alloc(8); bytes.writeBigUInt64LE(value); return bytes; };
+function includedAward(raw: Buffer, payer: PublicKey, programId: PublicKey) {
+  const tx = Transaction.from(raw);
+  assert.ok(tx.signature);
+  return { version: "legacy", transaction: {
+    signatures: [base58(tx.signature)], message: {
+      recentBlockhash: tx.recentBlockhash,
+      accountKeys: [
+        { pubkey: payer, signer: true, writable: true },
+        { pubkey: programId, signer: false, writable: false },
+      ],
+      instructions: [{ programId, accounts: [payer], data: "1" }],
+    },
+  }, meta: { err: null, fee: 5_000,
+    preBalances: [2_000_000, 1_000_000],
+    postBalances: [1_995_000, 1_000_000] } };
+}
 
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "parabola-award-"));
@@ -49,27 +65,61 @@ function fixture() {
   let sends = 0;
   let throwSend = true;
   let floorMismatch = false;
+  let noAction = false;
+  let archiveHead = 300;
+  let firstAvailable = 0;
+  let missingSlot: number | null = null;
+  let parsedMismatch = false;
+  let includeSignature = false;
   const bytes: Buffer[] = [];
   const planner = { program, escrow,
     async prepare(index: bigint, minSlot: number) {
       prepareCalls++;
       assert.equal(index, 0n);
       assert.equal(minSlot, 300);
-      return action;
+      return noAction ? null : action;
     },
   } as unknown as Pick<SourceOnlyV4AwardKeeper, "program" | "escrow" | "prepare">;
   const blockhash = Keypair.generate().publicKey.toBase58();
+  const archive = new Map<number, { blockhash: string;
+    previousBlockhash: string; parentSlot: number;
+    blockHeight: number; transactions: unknown[] }>();
+  let previous = blockhash;
+  for (let slot = 300; slot <= 402; slot++) {
+    const current = slot === 300 ? blockhash :
+      new PublicKey(hash(`award-block-${slot}`)).toBase58();
+    archive.set(slot, { blockhash: current,
+      previousBlockhash: previous, parentSlot: slot - 1,
+      blockHeight: slot + 99, transactions: [] });
+    previous = current;
+  }
   const rpc = (endpoint: string, audit = false) => ({ rpcEndpoint: endpoint,
     getLatestBlockhashAndContext: async () => ({ context: { slot: 300 },
       value: { blockhash, lastValidBlockHeight: 500 } }),
     getBalance: async () => 2_000_000,
     getBlockHeight: async () => height,
-    getSlot: async () => 300,
-    getBlocks: async () => [300],
-    getBlock: async () => ({ blockhash: audit && floorMismatch
-      ? Keypair.generate().publicKey.toBase58() : blockhash,
-      previousBlockhash: blockhash,
-      parentSlot: 299, blockHeight: 399 }),
+    getSlot: async () => archiveHead,
+    getFirstAvailableBlock: async () => firstAvailable,
+    getGenesisHash: async () => id.genesisHash,
+    getBlocks: async (from: number, end: number) =>
+      [...archive.keys()].filter((slot) => slot >= from &&
+        slot <= end && slot <= archiveHead && slot !== missingSlot),
+    getBlock: async (slot: number) => {
+      const block = archive.get(slot);
+      if (!block || slot > archiveHead) return null;
+      return { ...block, blockhash: audit && floorMismatch
+        ? Keypair.generate().publicKey.toBase58() : block.blockhash };
+    },
+    getParsedBlock: async (slot: number) => {
+      const block = archive.get(slot);
+      if (!block || slot > archiveHead) return null;
+      return { ...block, blockhash: audit && parsedMismatch && slot === 301
+        ? Keypair.generate().publicKey.toBase58() : block.blockhash,
+        transactions: includeSignature && slot === 301 && bytes[0]
+          ? [includedAward(bytes[0], payer.publicKey, program)] : [] };
+    },
+    getAccountInfoAndContext: async () => ({ context: { slot: 500 },
+      value: null }),
     getSignatureStatuses: async () => ({ context: { slot: 530 },
       value: [audit ? auditReceipt ?? receipt : receipt] }),
   }) as unknown as Connection;
@@ -93,6 +143,13 @@ function fixture() {
     setAuditReceipt: (value: typeof receipt) => { auditReceipt = value; },
     setHeight: (value: number) => { height = value; },
     setFloorMismatch: () => { floorMismatch = true; },
+    setNoAction: () => { noAction = true; },
+    advanceArchive: () => { archiveHead = 402; },
+    holdBeforeExpiry: () => { archiveHead = 401; },
+    pruneFloor: () => { firstAvailable = 301; },
+    omitSlot: (slot: number | null) => { missingSlot = slot; },
+    disagreeParsed: () => { parsedMismatch = true; },
+    includeSavedSignature: () => { includeSignature = true; },
     allowSend: () => { throwSend = false; },
     counts: () => ({ prepareCalls, deploymentCalls, sends }),
   };
@@ -239,5 +296,156 @@ test("legacy pending award without a pre-signing floor cannot restart", async ()
     } finally { db.close(); }
     assert.throws(() => f.open(), /persisted signed award/);
     assert.equal(f.counts().sends, 1);
+  } finally { f.cleanup(); }
+});
+
+test("expired award recovers only after a complete dual archive and replays on restart", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    const first = await sender.runOnce(0n);
+    assert.equal(first.kind, "submission_unknown");
+    f.setHeight(501);
+    f.advanceArchive();
+    await assert.rejects(sender.runOnce(0n), /checked archival absence/);
+    const proof = await sender.recoverExpired(first.signature);
+    assert.equal(proof.signature, first.signature);
+    assert.equal(proof.floorSlot, 300);
+    assert.equal(proof.terminalSlot, 402);
+    assert.equal(f.counts().sends, 1);
+    await sender.close();
+    f.setNoAction();
+    const restarted = f.open();
+    assert.equal((await restarted.runOnce(0n)).kind, "idle");
+    await restarted.close();
+    const db = new DatabaseSync(f.journalPath);
+    try {
+      const saved = db.prepare(`SELECT status,absence_digest FROM award_attempts
+        WHERE signature=?`).get(first.signature) as { status: string;
+          absence_digest: string };
+      assert.equal(saved.status, "proven_absent");
+      assert.equal(saved.absence_digest, proof.blockDigest);
+      db.prepare(`UPDATE award_absence_blocks SET block_json='{}'
+        WHERE signature=? AND sequence=1`).run(first.signature);
+    } finally { db.close(); }
+    assert.throws(() => f.open(), /transcript failed replay/);
+  } finally { f.cleanup(); }
+});
+
+test("included award signature cannot be proven absent", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    const first = await sender.runOnce(0n);
+    assert.ok(first.kind !== "idle");
+    f.setHeight(501); f.advanceArchive(); f.includeSavedSignature();
+    await assert.rejects(sender.runOnce(0n), /checked archival absence/);
+    await assert.rejects(sender.recoverExpired(first.signature), /was included/);
+    assert.equal(f.counts().sends, 1);
+    await assert.rejects(sender.runOnce(0n), /requires review/);
+    await sender.close();
+  } finally { f.cleanup(); }
+});
+
+test("pruned or disagreeing award archives keep the journal halted", async () => {
+  for (const fault of ["pruned", "missing", "disagree"] as const) {
+    const f = fixture();
+    try {
+      const sender = f.open();
+      const first = await sender.runOnce(0n);
+      assert.ok(first.kind !== "idle");
+      f.setHeight(501); f.advanceArchive();
+      await assert.rejects(sender.runOnce(0n), /checked archival absence/);
+      if (fault === "pruned") f.pruneFloor();
+      if (fault === "missing") f.omitSlot(301);
+      if (fault === "disagree") f.disagreeParsed();
+      await assert.rejects(sender.recoverExpired(first.signature),
+        /V4 award absence/);
+      assert.equal(f.counts().sends, 1);
+      await assert.rejects(sender.runOnce(0n), /requires review/);
+      await sender.close();
+    } finally { f.cleanup(); }
+  }
+});
+
+test("a late dual finalized receipt resolves an expiry halt without an absence proof", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    const first = await sender.runOnce(0n);
+    assert.ok(first.kind !== "idle");
+    f.setHeight(501);
+    await assert.rejects(sender.runOnce(0n), /checked archival absence/);
+    await assert.rejects(sender.reconcileHaltedReceipt(first.signature),
+      /dual finalized receipt is unavailable/);
+    f.setReceipt({ confirmationStatus: "finalized", slot: 301, err: null });
+    const resolved = await sender.reconcileHaltedReceipt(first.signature);
+    assert.equal(resolved.kind, "finalized_success");
+    assert.equal(f.counts().sends, 1);
+    f.setNoAction();
+    assert.equal((await sender.runOnce(0n)).kind, "idle");
+    await sender.close();
+  } finally { f.cleanup(); }
+});
+
+test("archive that has not reached blockhash expiry cannot release an award", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    const first = await sender.runOnce(0n);
+    assert.ok(first.kind !== "idle");
+    f.setHeight(501); f.holdBeforeExpiry();
+    await assert.rejects(sender.runOnce(0n), /checked archival absence/);
+    await assert.rejects(sender.recoverExpired(first.signature),
+      /did not reach blockhash expiry/);
+    assert.equal(f.counts().sends, 1);
+    await sender.close();
+  } finally { f.cleanup(); }
+});
+
+test("a failed archival scan can resume without creating another award signature", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    const first = await sender.runOnce(0n);
+    assert.ok(first.kind !== "idle");
+    f.setHeight(501); f.advanceArchive(); f.omitSlot(301);
+    await assert.rejects(sender.runOnce(0n), /checked archival absence/);
+    await assert.rejects(sender.recoverExpired(first.signature),
+      /V4 award absence/);
+    f.omitSlot(null);
+    const proof = await sender.recoverExpired(first.signature);
+    assert.equal(proof.signature, first.signature);
+    assert.equal(f.counts().sends, 1);
+    await sender.close();
+  } finally { f.cleanup(); }
+});
+
+test("earlier award journal status constraint migrates without losing a pending signature", async () => {
+  const f = fixture();
+  try {
+    const sender = f.open();
+    const first = await sender.runOnce(0n);
+    assert.ok(first.kind !== "idle");
+    await sender.close();
+    const db = new DatabaseSync(f.journalPath);
+    try {
+      const sql = (db.prepare(`SELECT sql FROM sqlite_master WHERE
+        type='table' AND name='award_attempts'`).get() as { sql: string }).sql;
+      db.exec("BEGIN IMMEDIATE");
+      db.exec(sql.replace("CREATE TABLE award_attempts (",
+        "CREATE TABLE award_attempts_legacy (")
+        .replace(",'proven_absent'", ""));
+      db.exec(`INSERT INTO award_attempts_legacy SELECT * FROM award_attempts`);
+      db.exec("DROP TABLE award_attempts");
+      db.exec("ALTER TABLE award_attempts_legacy RENAME TO award_attempts");
+      db.exec("COMMIT");
+    } finally { db.close(); }
+    const migrated = f.open();
+    const retry = await migrated.runOnce(0n);
+    assert.ok(retry.kind !== "idle");
+    assert.equal(retry.signature, first.signature);
+    assert.equal(f.counts().prepareCalls, 1);
+    await migrated.close();
   } finally { f.cleanup(); }
 });

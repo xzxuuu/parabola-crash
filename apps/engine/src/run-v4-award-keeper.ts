@@ -87,10 +87,11 @@ async function maxCurrentEpoch(providers: readonly [Connection, Connection],
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const mode = args[0];
-  if (mode !== "--bootstrap" && mode !== "--loop" &&
-      (mode !== "--once" || args.length !== 2) ||
-      (mode !== "--once" && args.length !== 1)) {
-    throw new Error("use --bootstrap, --once <epoch-index>, or --loop");
+  if (!["--bootstrap", "--loop", "--once", "--recover",
+      "--reconcile"].includes(mode) ||
+      (["--once", "--recover", "--reconcile"].includes(mode) ? args.length !== 2 :
+        args.length !== 1)) {
+    throw new Error("use --bootstrap, --once <epoch-index>, --recover <signature>, --reconcile <signature>, or --loop");
   }
   const config = loadV4EngineConfig(resolve(required("ENGINE_V4_CONFIG_PATH")));
   const journalPath = resolve(required("ENGINE_V4_AWARD_JOURNAL_PATH"));
@@ -133,6 +134,19 @@ async function main(): Promise<void> {
       providers[0].sendRawTransaction(Buffer.from(bytes), options) },
     assertDeployment, network: "devnet" });
   try {
+    if (mode === "--reconcile") {
+      const result = await sender.reconcileHaltedReceipt(args[1]);
+      process.stdout.write(JSON.stringify({ event: "v4_award_receipt_reconciled",
+        ...result }) + "\n");
+      return;
+    }
+    if (mode === "--recover") {
+      const proof = await sender.recoverExpired(args[1]);
+      process.stdout.write(JSON.stringify({ event: "v4_award_absence_proven",
+        signature: proof.signature, digest: proof.blockDigest,
+        terminalSlot: proof.terminalSlot }) + "\n");
+      return;
+    }
     if (mode === "--once") {
       const result = await sender.runOnce(epoch(args[1]));
       process.stdout.write(JSON.stringify({ event: "v4_award_keeper", ...result }) + "\n");

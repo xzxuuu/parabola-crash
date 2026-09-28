@@ -5,6 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { Keypair, PublicKey, Transaction, type Connection }
   from "@solana/web3.js";
 import { assertIndependentReferralRpc } from "./referral-campaign-chain.ts";
+import { auditV4AwardAbsence, awardRowDigest, scanV4AwardAbsence,
+  type V4AwardAbsenceRow, type V4AwardAbsenceRpc,
+  type V4AwardAbsenceProof }
+  from "./referral-v4-award-absence.ts";
 import { pairedFinalizedFloor } from "./referral-v4-dual-rpc-quote.ts";
 import { base58 } from "./referral-v4-sponsor-absence.ts";
 import { V4SponsorWorkerLock } from "./referral-v4-sponsor-worker-lock.ts";
@@ -13,7 +17,7 @@ import type { SourceOnlyV4AwardKeeper, V4AwardAction }
 
 type AwardRpc = Pick<Connection, "getLatestBlockhashAndContext" | "getBlockHeight" |
   "getBalance" | "getSignatureStatuses" | "getSlot" | "getBlocks" |
-  "getBlock"> & { readonly rpcEndpoint: string };
+  "getBlock"> & V4AwardAbsenceRpc;
 type Sender = Readonly<{ sendRawTransaction(bytes: Uint8Array,
   options: { skipPreflight: false; maxRetries: 0 }): Promise<string> }>;
 type Pending = {
@@ -91,15 +95,28 @@ CREATE TABLE award_attempts (
   epoch_index TEXT NOT NULL, action_kind TEXT NOT NULL,
   owner TEXT, referrer TEXT, expected_pool TEXT,
   status TEXT NOT NULL CHECK(status IN
-    ('pending','finalized_success','finalized_failure')),
+    ('pending','finalized_success','finalized_failure','proven_absent')),
   signed_transaction BLOB NOT NULL, signed_sha256 TEXT NOT NULL,
   last_valid_block_height INTEGER NOT NULL, observed_slot INTEGER NOT NULL,
   finalized_floor_slot INTEGER, finalized_floor_height INTEGER,
   finalized_floor_hash TEXT,
+  absence_digest TEXT, absence_terminal_slot INTEGER,
+  absence_terminal_height INTEGER,
   finalized_slot INTEGER, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX award_one_pending ON award_attempts(status)
-  WHERE status='pending';`;
+  WHERE status='pending';
+CREATE TABLE award_absence_transcripts (
+  signature TEXT PRIMARY KEY, proof_json TEXT NOT NULL,
+  row_digest TEXT NOT NULL, transcript_sha256 TEXT NOT NULL,
+  block_count INTEGER NOT NULL
+);
+CREATE TABLE award_absence_blocks (
+  signature TEXT NOT NULL, sequence INTEGER NOT NULL,
+  slot INTEGER NOT NULL, block_json TEXT NOT NULL,
+  block_sha256 TEXT NOT NULL,
+  PRIMARY KEY(signature,sequence)
+);`;
 
 /** One-time explicit provisioning. A normal worker never creates a missing
  * journal, because losing it would lose an unresolved signed signature. */
@@ -140,11 +157,50 @@ function openJournal(path: string, identity: V4AwardSenderIdentity):
         ["finalized_floor_slot", "INTEGER"],
         ["finalized_floor_height", "INTEGER"],
         ["finalized_floor_hash", "TEXT"],
+        ["absence_digest", "TEXT"],
+        ["absence_terminal_slot", "INTEGER"],
+        ["absence_terminal_height", "INTEGER"],
       ]) {
         if (!columns.some((column) => column.name === name)) {
           db.exec(`ALTER TABLE award_attempts ADD COLUMN ${name} ${definition}`);
         }
       }
+      const table = db.prepare(`SELECT sql FROM sqlite_master
+        WHERE type='table' AND name='award_attempts'`)
+        .get() as { sql: string } | undefined;
+      if (!table?.sql.includes("'proven_absent'")) {
+        // Earlier source-only journals had a narrower status constraint.
+        // Rebuild under the exclusive process lock, retaining every row.
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const definition = SCHEMA.slice(
+            SCHEMA.indexOf("CREATE TABLE award_attempts ("),
+            SCHEMA.indexOf("CREATE UNIQUE INDEX award_one_pending"))
+            .replace("CREATE TABLE award_attempts (",
+              "CREATE TABLE award_attempts_new (");
+          db.exec(definition);
+          const columns = `signature,epoch_index,action_kind,owner,referrer,
+            expected_pool,status,signed_transaction,signed_sha256,
+            last_valid_block_height,observed_slot,finalized_floor_slot,
+            finalized_floor_height,finalized_floor_hash,absence_digest,
+            absence_terminal_slot,absence_terminal_height,finalized_slot,created_at`;
+          db.exec(`INSERT INTO award_attempts_new(${columns})
+            SELECT ${columns} FROM award_attempts`);
+          db.exec("DROP TABLE award_attempts");
+          db.exec("ALTER TABLE award_attempts_new RENAME TO award_attempts");
+          db.exec(`CREATE UNIQUE INDEX award_one_pending
+            ON award_attempts(status) WHERE status='pending'`);
+          db.exec("COMMIT");
+        } catch (error) { db.exec("ROLLBACK"); throw error; }
+      }
+      db.exec(`CREATE TABLE IF NOT EXISTS award_absence_transcripts (
+        signature TEXT PRIMARY KEY, proof_json TEXT NOT NULL,
+        row_digest TEXT NOT NULL, transcript_sha256 TEXT NOT NULL,
+        block_count INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS award_absence_blocks (
+        signature TEXT NOT NULL, sequence INTEGER NOT NULL,
+        slot INTEGER NOT NULL, block_json TEXT NOT NULL,
+        block_sha256 TEXT NOT NULL, PRIMARY KEY(signature,sequence));`);
       return { db, lock };
     } catch (error) { db.close(); throw error; }
   } catch (error) { lock.close(); throw error; }
@@ -163,6 +219,7 @@ export class SourceOnlyV4AwardSender {
   private readonly providers: readonly [AwardRpc, AwardRpc];
   private readonly transport: Sender;
   private readonly assertDeployment: () => Promise<void>;
+  private readonly network: "devnet" | "localnet";
   private closed = false;
 
   private constructor(input: {
@@ -171,6 +228,7 @@ export class SourceOnlyV4AwardSender {
     planner: Pick<SourceOnlyV4AwardKeeper, "program" | "escrow" | "prepare">;
     providers: readonly [AwardRpc, AwardRpc]; transport: Sender;
     assertDeployment: () => Promise<void>;
+    network: "devnet" | "localnet";
   }, opened: { db: DatabaseSync; lock: V4SponsorWorkerLock }) {
     this.db = opened.db;
     this.lock = opened.lock;
@@ -187,8 +245,10 @@ export class SourceOnlyV4AwardSender {
       sendRawTransaction: input.transport.sendRawTransaction.bind(input.transport),
     });
     this.assertDeployment = input.assertDeployment;
+    this.network = input.network;
     // Decode persisted bytes before this process can sign or send anything.
     this.pending();
+    this.auditRecovered();
   }
 
   static open(input: {
@@ -287,6 +347,147 @@ export class SourceOnlyV4AwardSender {
       }
     } catch { this.halt("persisted signed award is malformed"); }
     return row;
+  }
+
+  private auditRecovered(): void {
+    const rows = this.db.prepare(`SELECT signature FROM award_attempts
+      WHERE status='proven_absent'`).all() as Array<{ signature: string }>;
+    const headers = this.db.prepare(`SELECT signature FROM
+      award_absence_transcripts`).all() as Array<{ signature: string }>;
+    const blocks = this.db.prepare(`SELECT DISTINCT signature FROM
+      award_absence_blocks`).all() as Array<{ signature: string }>;
+    if (rows.length !== headers.length || rows.length !== blocks.length ||
+        headers.some((row, index) => !rows.some((item) =>
+          item.signature === row.signature) ||
+          !blocks.some((item) => item.signature === row.signature))) {
+      this.halt("award absence transcript cardinality differs");
+    }
+    for (const row of rows) {
+      try { auditV4AwardAbsence(this.db, row.signature, this.identity); }
+      catch { this.halt("saved award absence transcript failed replay"); }
+    }
+  }
+
+  /** A late matching finalized receipt can resolve an expiry halt without
+   * treating a missing status as proof of absence. */
+  reconcileHaltedReceipt(signature: string): Promise<V4AwardSendResult> {
+    if (this.closed) throw new Error("V4 award sender is closed");
+    return this.lock.runExclusive(this.journalPath, async () => {
+      this.lock.assertExclusive(this.journalPath);
+      const meta = this.db.prepare("SELECT halt_reason FROM award_meta WHERE id=1")
+        .get() as { halt_reason: string | null };
+      if (meta.halt_reason !==
+            "expired award signature needs checked archival absence" &&
+          meta.halt_reason !== "award archival absence scan in progress") {
+        throw new Error("V4 award sender is not halted for expiry recovery");
+      }
+      const pending = this.pending();
+      if (!pending || pending.signature !== signature) {
+        throw new Error("V4 award sender pending signature differs");
+      }
+      await this.assertDeployment();
+      const statuses = await Promise.all(this.providers.map((rpc) =>
+        rpc.getSignatureStatuses([signature], {
+          searchTransactionHistory: true })));
+      const [a, b] = statuses.map((result) => result.value[0] ?? null);
+      if (!a || !b || a.confirmationStatus !== "finalized" ||
+          b.confirmationStatus !== "finalized") {
+        throw new Error("V4 award sender dual finalized receipt is unavailable");
+      }
+      if (!Number.isSafeInteger(a.slot) || a.slot < 0 ||
+          a.slot !== b.slot || JSON.stringify(a.err) !== JSON.stringify(b.err)) {
+        this.halt("finalized award receipts disagree");
+      }
+      const kind = a.err === null ? "finalized_success" : "finalized_failure";
+      this.lock.assertExclusive(this.journalPath);
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const changed = this.db.prepare(`UPDATE award_attempts SET status=?,
+          finalized_slot=? WHERE signature=? AND status='pending'`)
+          .run(kind, a.slot, signature).changes;
+        if (changed !== 1) {
+          throw new Error("V4 award sender pending receipt changed");
+        }
+        const halt = kind === "finalized_success" ? null :
+          "finalized award transaction failed; inspect the exact receipt";
+        this.db.prepare("UPDATE award_meta SET halt_reason=? WHERE id=1")
+          .run(halt);
+        this.db.exec("COMMIT");
+      } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+      return { kind, epochIndex: pending.epoch_index, signature };
+    });
+  }
+
+  /** Explicit absence recovery only. An absent status response is not
+   * sufficient: both archives must cover the full finalized chain. */
+  recoverExpired(signature: string): Promise<V4AwardAbsenceProof> {
+    if (this.closed) throw new Error("V4 award sender is closed");
+    return this.lock.runExclusive(this.journalPath, async () => {
+      this.lock.assertExclusive(this.journalPath);
+      const meta = this.db.prepare("SELECT halt_reason FROM award_meta WHERE id=1")
+        .get() as { halt_reason: string | null };
+      if (meta.halt_reason !==
+            "expired award signature needs checked archival absence" &&
+          meta.halt_reason !== "award archival absence scan in progress") {
+        throw new Error("V4 award sender is not halted for expiry recovery");
+      }
+      const pending = this.pending();
+      if (!pending || pending.signature !== signature) {
+        throw new Error("V4 award sender pending signature differs");
+      }
+      this.db.prepare("UPDATE award_meta SET halt_reason=? WHERE id=1")
+        .run("award archival absence scan in progress");
+      await this.assertDeployment();
+      const row = this.db.prepare("SELECT * FROM award_attempts WHERE signature=?")
+        .get(signature) as V4AwardAbsenceRow;
+      const original = awardRowDigest(row);
+      const { proof, blocks } = await scanV4AwardAbsence(row, this.identity,
+        this.network, this.providers, () =>
+          this.lock.assertExclusive(this.journalPath));
+      await this.assertDeployment();
+      this.lock.assertExclusive(this.journalPath);
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const current = this.db.prepare(`SELECT * FROM award_attempts
+          WHERE signature=?`).get(signature) as V4AwardAbsenceRow | undefined;
+        if (!current || current.status !== "pending" ||
+            awardRowDigest(current) !== original) {
+          throw new Error("V4 award sender pending row changed during archive scan");
+        }
+        this.db.prepare(`INSERT INTO award_absence_transcripts
+          (signature,proof_json,row_digest,transcript_sha256,block_count)
+          VALUES(?,?,?,?,?)`).run(signature, JSON.stringify(proof),
+          original, proof.transcriptSha256, blocks.length);
+        const insert = this.db.prepare(`INSERT INTO award_absence_blocks
+          (signature,sequence,slot,block_json,block_sha256)
+          VALUES(?,?,?,?,?)`);
+        for (const [index, block] of blocks.entries()) {
+          const encoded = JSON.stringify(block);
+          insert.run(signature, index, block.slot, encoded,
+            hash(Buffer.from(encoded)));
+        }
+        const changed = this.db.prepare(`UPDATE award_attempts SET
+          status='proven_absent',absence_digest=?,
+          absence_terminal_slot=?,absence_terminal_height=?
+          WHERE signature=? AND status='pending'`).run(proof.blockDigest,
+          proof.terminalSlot, proof.terminalHeight, signature).changes;
+        if (changed !== 1) {
+          throw new Error("V4 award sender absence transition changed");
+        }
+        auditV4AwardAbsence(this.db, signature, this.identity);
+        const cleared = this.db.prepare(`UPDATE award_meta SET halt_reason=NULL
+          WHERE id=1 AND halt_reason=?`)
+          .run("award archival absence scan in progress").changes;
+        if (cleared !== 1) {
+          throw new Error("V4 award sender recovery halt changed");
+        }
+        this.db.exec("COMMIT");
+        return proof;
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+    });
   }
 
   private resolve(row: Pending, status: "finalized_success" | "finalized_failure",

@@ -677,11 +677,15 @@ signed transaction before broadcast, retries the same bytes after an ambiguous
 send, and halts on finalized failure, conflicting receipts, or expiry without
 an archival absence proof. It now saves a two-provider finalized block floor
 before signing; missing or conflicting floor evidence prevents a new send.
-Eight focused sender tests passed. The keeper is not
-part of live V2 or the default engine scripts. Checked archival absence
-recovery for award signatures, encrypted journal backup/restore, a supervised
-schedule, independent review, and a deployed V4 drill remain open before
-referral awards can be delivered automatically.
+The source-only keeper now has explicit late-receipt reconciliation and a
+bounded two-provider absence scan for expired award signatures. It persists
+and replays the checked block transcript before permitting another signature.
+Fifteen focused sender and recovery tests passed, including inclusion, pruned
+history, disagreement, expiry boundary, scan retry, migration, and restart
+tampering. The keeper is not part of live V2 or the default engine scripts.
+Award-journal encrypted backup/restore, a supervised schedule, independent
+review of the new recovery path, provider retention, and a deployed V4 drill
+remain open before referral awards can be delivered automatically.
 
 These checks do not validate a live V4 deployment, archived provider history,
 the production sponsor key, or a production close worker. The prior localnet

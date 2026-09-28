@@ -47,12 +47,21 @@ floor cannot restart into a new send.
 Only matching finalized receipts from both providers resolve a pending
 signature automatically. A finalized execution error or conflicting receipts
 halts the journal. If both finalized block heights pass the transaction's last
-valid height without a receipt, the journal halts for checked archival absence.
-That absence recovery is **not yet implemented for award transactions**. The
-new floor is a necessary input, not an absence proof on its own. Do
-not delete the journal, clear its halt, reuse the payer with another award
-sender, or sign a replacement manually. Preserve the journal and ask for an
-independent archival review of the exact signature and full relevant blocks.
+valid height without a receipt, the journal halts. Run `--reconcile <signature>`
+if both providers later report the same finalized receipt. Otherwise run
+`--recover <signature>` to scan both providers' complete finalized produced
+blocks from the saved pre-signing floor through blockhash expiry. A missing,
+pruned, malformed, or disagreeing block, an included signature, a changed
+deployment, or a scan that cannot reach expiry leaves the journal halted.
+Successful absence recovery persists the checked block transcript and proof,
+replays them before clearing the halt, and replays every recovered absence on
+each restart. This is an internal commitment check; archival truth still
+depends on independent providers and their retention.
+Do not upgrade the program while an award signature is unresolved: recovery
+requires the journal's exact deployed ProgramData pin to remain current.
+
+Never delete the journal, clear its halt, reuse the payer with another award
+sender, or sign a replacement manually. Preserve a failed scan for review.
 
 The journal has no encrypted backup/restore workflow, scheduled backup, or
 off-host copy yet. A live award operation requires those controls and a

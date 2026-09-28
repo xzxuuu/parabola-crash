@@ -94,10 +94,11 @@ header match.
 | `apps/engine/src/mixed-v4-settlement-absence.ts` | `c6ffb9d6001c48e6804bfd33050b2e9e86d5d8f487d0d22043b48057b196e6e1` |
 | `apps/engine/test/mixed-v4-settlement.test.ts` | `03f192f091cdb75872f0630c4003ea34bce74ab1f0e723f0a5bae84f8f52b860` |
 | `apps/engine/src/referral-v4-award-keeper.ts` | `68f3909467423e1053bf340c06d80965fd051bfd8b2fb8752b741349f84facec` |
-| `apps/engine/src/referral-v4-award-sender.ts` | `9f261d6827da559ecfd5bccc573feb97d169756f2feeed777c2e5660a6f9ea7c` |
-| `apps/engine/src/run-v4-award-keeper.ts` | `a317e1da281089eb4bc7a166c214404e4eb35c63f916a6805c0d4076f2ae9565` |
+| `apps/engine/src/referral-v4-award-absence.ts` | `ebbaedab67f81c9de29ed01bd3c66552b8269f072b9b5705af7025631cfaf663` |
+| `apps/engine/src/referral-v4-award-sender.ts` | `4285ee0cd19b1f1c8a939d2c85b2788ac5c99617971928f61017f7094185891e` |
+| `apps/engine/src/run-v4-award-keeper.ts` | `b1c224d4a70e2a1e957eb0e89324bfc29a60cc4f684c8b759e19a4ad8ac5796f` |
 | `apps/engine/test/referral-v4-award-keeper.test.ts` | `0ce9837c3d1980c3a50ff3a1412882be2450b9d207abbaf1fa0aa71ef5380b42` |
-| `apps/engine/test/referral-v4-award-sender.test.ts` | `3cdc0915f3cba6b5f755719fca97154cc6e0d5df97eb2f5d082c3b05af10cded` |
+| `apps/engine/test/referral-v4-award-sender.test.ts` | `e7f2296d5e5223a7a7adc95869f93d77a228c8336ce0fe055dcb791091a022e3` |
 | `tests/contract-referral-v4.localnet.test.mjs` | `6e06771568fe388ae13139433f16e596958882e90f92f6c2a1546197863c4d0d` |
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `7305fd7bf21f55f846e955ea59f52f55995496f83ad09be71c9b2d9da3fbebf0` |
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `37d8b433da368ed57363012b10b3b89546909bc277048953f2ea5af8942bbf7c` |
@@ -264,6 +265,13 @@ header match.
    ExitGuard, and Round layouts used by the controller, plus the exact
    open/capture/reveal/cancel instruction metas and arguments. ABI matches do
    not replace a review of the V4 ELF's behavior.
+   For the separate referral award keeper, review the dedicated payer, exact
+   action ABI, durable pre-signing floor, one-signature journal, late receipt
+   reconciliation, complete two-provider block scan, included-signature
+   classification, atomic `proven_absent` transition, and startup transcript
+   replay. Check the migration from earlier source-only award journals and
+   whether a missing or pruned archive always leaves the payer halted.
+   Award-journal backup/restore and a deployed V4 drill remain open.
 8. Check that the V4 Play cashout inspector accepts only the reviewed
    candidate instruction and canonical PlayBet/round/session PDAs, then
    review the separate dual-RPC chain quote, certified ticket, same-wallet
