@@ -21,6 +21,28 @@ const fail = (reason: string): never => {
   throw new Error(`V4 placement witness: ${reason}`);
 };
 
+/** This is a candidate read. The serial quote checks both providers before
+ * reserving funds. Bound provider lag and use the newer tip for all timing
+ * gates, so a slow bank cannot make an expired betting window look open. */
+async function freshWitnessSnapshot(rpc: WitnessRpc, addresses: PublicKey[],
+  reason: string) {
+  let floor: number | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await rpc.getMultipleAccountsInfoAndContext(addresses,
+      { commitment: "processed",
+        ...(floor === undefined ? {} : { minContextSlot: floor }) });
+    const head = await rpc.getSlot("processed");
+    const bank = snapshot.context.slot;
+    if (!Number.isSafeInteger(bank) || bank <= 0 ||
+        !Number.isSafeInteger(head) || head < 0) fail(reason);
+    if (head >= bank && head - bank <= 16) {
+      return Object.freeze({ snapshot, head });
+    }
+    floor = Math.max(bank, head);
+  }
+  return fail(reason);
+}
+
 function checked(info: Account, name: string, size: number, bump: number): Buffer {
   const discriminator = createHash("sha256").update(`account:${name}`)
     .digest().subarray(0, 8);
@@ -65,18 +87,19 @@ export function createSourceOnlyV4PlacementWitnessResolver(input: {
     const [roundAddress, roundBump] = pda("round", roundSeed);
     const [bindingAddress, bindingBump] = pda("referral_binding",
       owner.toBuffer());
-    const [genesis, snapshot] = await Promise.all([
+    const [genesis, fresh] = await Promise.all([
       rpc.getGenesisHash(),
-      rpc.getMultipleAccountsInfoAndContext([
-        routerAddress, escrowAddress, bindingAddress, roundAddress,
-      ], "processed"),
+      freshWitnessSnapshot(rpc,
+        [routerAddress, escrowAddress, bindingAddress, roundAddress],
+        "RPC account context has fallen behind the processed tip"),
     ]);
+    const { snapshot, head } = fresh;
     if (genesis !== DEVNET_GENESIS_HASH ||
         !Number.isSafeInteger(snapshot.context.slot) ||
         snapshot.context.slot <= 0 || snapshot.value.length !== 4) {
       return fail("RPC network or account context is invalid");
     }
-    const slot = BigInt(snapshot.context.slot);
+    const slot = BigInt(head);
     const router = checked(snapshot.value[0] ?? null, "ReferralRouterV4",
       73, routerBump);
     const escrow = checked(snapshot.value[1] ?? null, "ReferralEscrowV4",
@@ -111,11 +134,6 @@ export function createSourceOnlyV4PlacementWitnessResolver(input: {
         epochEnd < slot + lead) {
       return fail("referral epoch expires before placement can land");
     }
-    const head = await rpc.getSlot("processed");
-    if (!Number.isSafeInteger(head) || head < snapshot.context.slot ||
-        BigInt(head) - slot > 2n) {
-      return fail("RPC account context has fallen behind the processed tip");
-    }
     return Object.freeze({ referrer, epochIndex,
       roundStartSlot: start, roundEndSlot: end,
       seedCommitment: Uint8Array.from(round.subarray(64, 96)) });
@@ -143,11 +161,12 @@ export function createSourceOnlyV4UnboundWitnessResolver(input: {
     roundSeed.writeBigUInt64LE(roundId);
     const [roundAddress, roundBump] = pda("round", roundSeed);
     const [bindingAddress] = pda("referral_binding", owner.toBuffer());
-    const [genesis, snapshot] = await Promise.all([
+    const [genesis, fresh] = await Promise.all([
       rpc.getGenesisHash(),
-      rpc.getMultipleAccountsInfoAndContext([roundAddress, bindingAddress],
-        "processed"),
+      freshWitnessSnapshot(rpc, [roundAddress, bindingAddress],
+        "unbound round context fell behind the processed tip"),
     ]);
+    const { snapshot, head } = fresh;
     if (genesis !== DEVNET_GENESIS_HASH ||
         !Number.isSafeInteger(snapshot.context.slot) ||
         snapshot.context.slot <= 0 || snapshot.value.length !== 2 ||
@@ -157,16 +176,11 @@ export function createSourceOnlyV4UnboundWitnessResolver(input: {
     const round = checked(snapshot.value[0] ?? null, "Round", 191, roundBump);
     const start = read64(round, 48);
     const end = read64(round, 56);
-    const slot = BigInt(snapshot.context.slot);
+    const slot = BigInt(head);
     if (!key(round, 8).equals(vault) || read64(round, 40) !== roundId ||
         round[189] !== 0 || start <= slot + lead || end <= start ||
         round.subarray(64, 96).every((byte) => byte === 0)) {
       return fail("unbound betting round is ineligible");
-    }
-    const head = await rpc.getSlot("processed");
-    if (!Number.isSafeInteger(head) || head < snapshot.context.slot ||
-        BigInt(head) - slot > 2n) {
-      return fail("unbound round context fell behind the processed tip");
     }
     return Object.freeze({ roundStartSlot: start, roundEndSlot: end,
       seedCommitment: Uint8Array.from(round.subarray(64, 96)) });

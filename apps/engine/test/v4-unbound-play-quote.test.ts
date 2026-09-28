@@ -324,6 +324,44 @@ test("unbound lifecycle persists one signature and retries only its saved bytes"
   } finally { ledger.close(); }
 });
 
+test("exact retry samples signed blockhash validity after the processed tips", async () => {
+  const f = fixture();
+  const providers = [rpc(f), rpc(f)] as const;
+  const ledger = makeLedger(f);
+  try {
+    const handle = await prepareV4UnboundPlacementV1(ledger, f.raw,
+      f.pins, f.expected, f.review, providers, 1_000_000);
+    const tx = Transaction.from(f.raw);
+    tx.partialSign(sponsor);
+    await persistSignedV4UnboundPlacementV1(handle, tx.serialize(), 1_000_001);
+    const floors: number[] = [];
+    const retryProviders = providers.map((source) => ({ ...source,
+      getSlot: async (commitment: string) => commitment === "finalized"
+        ? source.getSlot(commitment) : 101,
+      isBlockhashValid: async (_hash: string, config: {
+        commitment: string; minContextSlot?: number }) => {
+        assert.equal(config.commitment, "processed");
+        assert.equal(config.minContextSlot, 101);
+        floors.push(config.minContextSlot);
+        return { context: { slot: 101 }, value: true };
+      },
+      getAccountInfoAndContext: async (address: PublicKey,
+        config: Parameters<Rpc["getAccountInfoAndContext"]>[1]) => {
+        const result = await source.getAccountInfoAndContext(address, config);
+        if (typeof config === "object" && config.commitment === "processed") {
+          assert.equal(config.minContextSlot, 101);
+          return { ...result, context: { slot: 101 } };
+        }
+        return result;
+      },
+    })) as unknown as [Rpc, Rpc];
+    const reviewed = await reviewExactV4UnboundRetryV1(ledger,
+      handle.intentKey, retryProviders, 1_000_002);
+    assert.equal(reviewed.kind, "exact_retry");
+    assert.deepEqual(floors, [101, 101]);
+  } finally { ledger.close(); }
+});
+
 test("the initial conservative expiry bound remains in the signed journal", async () => {
   const f = fixture();
   const providers = [rpc(f, { advancingExpiry: true }),

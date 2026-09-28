@@ -144,7 +144,9 @@ function fixture(routeKind: "referral" | "unbound" = "referral") {
   const review = { minimumSponsorReserveLamports: 1_000_000n };
   const state = { finalProcessedSlot: 552, postFloorSlot: 0,
     processedSlotCalls: 0, auditBetMismatch: false,
-    wrongProgram: false, throwWithSecret: false };
+    wrongProgram: false, throwWithSecret: false,
+    auditLatestHash: false, signedHashInvalid: false,
+    invalidateAfterFirst: false, validityCalls: 0 };
   function rpc(host: string, audit: boolean): Connection {
     return {
       rpcEndpoint: `https://${host}/private-api-key`,
@@ -171,10 +173,15 @@ function fixture(routeKind: "referral" | "unbound" = "referral") {
       async getFeeForMessage() { return { context: { slot: 551 }, value: 10_000 }; },
       async getLatestBlockhashAndContext() {
         return { context: { slot: 551 }, value: {
-          blockhash, lastValidBlockHeight: 1_000,
+          blockhash: audit && state.auditLatestHash ? floorHash : blockhash,
+          lastValidBlockHeight: audit && state.auditLatestHash ? 999 : 1_000,
         } };
       },
-      async isBlockhashValid() { return { context: { slot: 551 }, value: true }; },
+      async isBlockhashValid() {
+        state.validityCalls++;
+        return { context: { slot: 552 }, value: !state.signedHashInvalid &&
+          !(state.invalidateAfterFirst && state.validityCalls > 2) };
+      },
       async getSlot(commitment: string) {
         if (commitment === "finalized") return 540;
         state.processedSlotCalls += 1;
@@ -221,7 +228,23 @@ test("unbound quote verifies legacy PlayBet and the same delegate authority", as
     f.review, f.rpcs), /delegated session is not cashout eligible/);
 });
 
-test("cashout ticket pool derives unbound route from the finalized placement", async () => {
+test("cashout accepts a valid signed hash after one provider advances its tip", async () => {
+  const f = fixture("unbound");
+  f.state.auditLatestHash = true;
+  const quote = await quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs);
+  assert.equal(quote.lastValidBlockHeight, 999n);
+  f.state.signedHashInvalid = true;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs), /blockhash validity/);
+  f.state.signedHashInvalid = false;
+  f.state.validityCalls = 0;
+  f.state.invalidateAfterFirst = true;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs), /expired during the finalized floor proof/);
+});
+
+test("cashout ticket pool reconciles a signed unbound placement before offering", async () => {
   const f = fixture("unbound");
   const directory = mkdtempSync(join(tmpdir(), "v4-unbound-cashout-pool-"));
   const journal = join(directory, "sponsor.sqlite");
@@ -255,14 +278,22 @@ test("cashout ticket pool derives unbound route from the finalized placement", a
     placement.sign(f.sponsor);
     const signed = ledger.recordSigned(placed.key, placement.serialize(),
       { nowMs: 1_000_001, observedBlockHeight: 751n });
-    ledger.recordFinalizedSuccess(placed.key, {
-      signatureHex: signed.signatureHex!, finalizedSlot: 530n,
-      sponsorPreLamports: 2_000_000n,
-      sponsorPostLamports: 1_999_792n,
-      feeLamports: 8n, ownerRentLamports: 0n,
-      playBetRentLamports: 200n });
     let route: string | undefined;
+    let reconciles = 0;
+    let finalized = false;
     const pool = new SourceOnlyV4CashoutTicketPool(ledger, {
+      async reconcilePlacement(key) {
+        assert.equal(key, placed.key);
+        reconciles++;
+        if (!finalized) return { kind: "pending" };
+        ledger.recordFinalizedSuccess(placed.key, {
+          signatureHex: signed.signatureHex!, finalizedSlot: 530n,
+          sponsorPreLamports: 2_000_000n,
+          sponsorPostLamports: 1_999_792n,
+          feeLamports: 8n, ownerRentLamports: 0n,
+          playBetRentLamports: 200n });
+        return { kind: "finalized_success" };
+      },
       async prepareCashoutTicket(_raw, _pins, expected) {
         route = expected.routeKind;
         const quote = await quoteV4PlayCashout(f.raw, f.pins,
@@ -271,7 +302,12 @@ test("cashout ticket pool derives unbound route from the finalized placement", a
       },
       async cashout() { throw new Error("unused"); },
     }, f.pins, f.review);
+    await assert.rejects(pool.offer(placed.key, 0n, f.raw),
+      /requires a finalized sponsored placement/);
+    assert.equal(route, undefined);
+    finalized = true;
     const prepared = await pool.offer(placed.key, 0n, f.raw);
+    assert.equal(reconciles, 2);
     assert.equal(route, "unbound");
     assert.equal(prepared.playBet, f.bet.toBase58());
   } finally { ledger.close(); rmSync(directory, { recursive: true, force: true }); }

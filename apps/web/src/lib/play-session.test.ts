@@ -459,6 +459,15 @@ test("generated V2 IDL matches the sponsored instruction and PlaySession account
   const read = await readVerifiedPlaySessionGrant(rpc, idl, programId, owner, genesisHash);
   assert.equal(read.observedSlot, 111n);
   assert.equal(read.grant.usedStake, 10_000_000n);
+  let slotReads = 0;
+  const racedRpc = { ...rpc, getSlot: async () => ++slotReads < 2 ? 109 : 111 };
+  const reread = await readVerifiedPlaySessionGrant(racedRpc, idl, programId,
+    owner, genesisHash);
+  assert.equal(reread.observedSlot, 111n);
+  assert.equal(slotReads, 2);
+  await assert.rejects(readVerifiedPlaySessionGrant({ ...rpc,
+    getSlot: async () => 109 }, idl, programId, owner, genesisHash),
+  /inconsistent play session slots/);
   await assert.rejects(readVerifiedPlaySessionGrant(rpc, idl, programId, owner, "wrong-cluster"), /network differs/);
   client.dispose();
 });

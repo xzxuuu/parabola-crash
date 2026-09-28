@@ -400,7 +400,9 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     const flow = flowRef.current;
     if (!flow || ticketPrepRef.current || flow.cashoutState !== "idle" ||
         !openPosition || windowClosed ||
-        journalKind !== "finalized_success" ||
+        !["signed", "finalized_success"].includes(journalKind ?? "") ||
+        !position || position.kind !== "present" ||
+        BigInt(position.observedSlot) <= position.startSlot ||
         position?.roundId !== flowRoundRef.current ||
         position?.route !== flowRoute) return;
     ticketPrepRef.current = true;

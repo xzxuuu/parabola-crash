@@ -151,7 +151,7 @@ async function fixture() {
     offers: () => offers, clicks: () => clicks };
 }
 
-test("V4 flow prepares one ticket only after finalized placement and an open chain bet", async () => {
+test("V4 flow prepares one ticket from a signed placement and an open chain bet", async () => {
   const f = await fixture();
   try {
     assert.equal(f.flow.placementState, "idle");
@@ -162,11 +162,12 @@ test("V4 flow prepares one ticket only after finalized placement and an open cha
     const observed = await f.flow.observe("processed");
     assert.equal(observed.position.kind, "present");
     assert.equal((observed.journal as { kind: string }).kind, "finalized_success");
+    f.setPlacementStatus({ kind: "reserved_unsigned", intentKey: (observed.journal as {
+      intentKey: string }).intentKey, signature: "2".repeat(87) });
+    await assert.rejects(f.flow.prepareCashout(), /signed placement/);
+    assert.equal(f.offers(), 0);
     f.setPlacementStatus({ kind: "signed", intentKey: (observed.journal as {
       intentKey: string }).intentKey, signature: "2".repeat(87) });
-    await assert.rejects(f.flow.prepareCashout(), /finalized placement/);
-    assert.equal(f.offers(), 0);
-    f.setPlacementStatus(observed.journal);
     await f.flow.prepareCashout();
     assert.equal(f.flow.cashoutState, "ready");
     assert.equal(f.offers(), 1);
@@ -223,7 +224,7 @@ test("V4 flow still shows on-chain position when the sponsor journal is unavaila
     assert.deepEqual(settled.journal, { kind: "unverified" });
     assert.equal(settled.position.kind === "present" &&
       settled.position.outcome, "won");
-    await assert.rejects(f.flow.prepareCashout(), /finalized placement/);
+    await assert.rejects(f.flow.prepareCashout(), /signed placement/);
     assert.equal(f.offers(), 0);
   } finally { f.flow.dispose(); f.session.dispose(); }
 });

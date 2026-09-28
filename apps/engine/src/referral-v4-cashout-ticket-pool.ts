@@ -16,7 +16,9 @@ import { SourceOnlyV4CashoutTicket }
  * pins and review policy. Browser input is limited to an already journaled
  * placement key, round id, delegate-signed transaction, and click proof. */
 type TicketWorker = Pick<V4SponsorSerialWorker,
-  "prepareCashoutTicket" | "cashout">;
+  "prepareCashoutTicket" | "cashout"> & {
+    reconcilePlacement?: (key: string) => Promise<{ kind: string }>;
+  };
 type PlacementRow = { owner: string; round: string;
   route_kind: "referral" | "unbound";
   play_bet_address: string; status: string };
@@ -98,6 +100,22 @@ export class SourceOnlyV4CashoutTicketPool {
     return row;
   }
 
+  private async placementAfterReceipt(key: string): Promise<PlacementRow> {
+    const pending = this.ledger.db.prepare(`SELECT status FROM
+      v4_sponsor_intents WHERE intent_key=?`).get(key) as
+      { status: string } | undefined;
+    if (pending?.status === "signed") {
+      if (!this.worker.reconcilePlacement) {
+        throw new Error("V4 cashout placement receipt is unavailable");
+      }
+      const result = await this.worker.reconcilePlacement(key);
+      if (result.kind !== "finalized_success") {
+        throw new Error("V4 cashout requires a finalized sponsored placement");
+      }
+    }
+    return this.placement(key);
+  }
+
   private prune(): void {
     const now = performance.now();
     for (const [key, tickets] of this.entries) {
@@ -126,7 +144,7 @@ export class SourceOnlyV4CashoutTicketPool {
         (this.entries.size >= MAX_ENTRIES && !this.entries.has(placementKey))) {
       throw new Error("V4 cashout ticket preparation is unavailable");
     }
-    const row = this.placement(placementKey);
+    const row = await this.placementAfterReceipt(placementKey);
     if (typeof roundId !== "bigint" || roundId < 0n ||
         roundId > 0xffff_ffff_ffff_ffffn) {
       throw new Error("V4 cashout round id is invalid");

@@ -216,10 +216,11 @@ test("unbound flow offers one verified ticket and one popup-free click", async (
     assert.equal((await flow.place() as { kind: string }).kind, "submitted");
     const observed = await flow.observe("processed");
     assert.equal(observed.position.kind, "present");
+    journal = { kind: "reserved_unsigned", intentKey: placementKey,
+      signature: null };
+    await assert.rejects(flow.prepareCashout(), /signed placement/);
     journal = { kind: "signed", intentKey: placementKey,
       signature: "2".repeat(87) };
-    await assert.rejects(flow.prepareCashout(), /finalized placement/);
-    journal = observed.journal;
     await flow.prepareCashout();
     assert.equal(flow.cashoutState, "ready");
     assert.equal(offers, 1);

@@ -107,11 +107,12 @@ export class SourceOnlyV4UnboundPlayFlow {
     try {
       const { journal, position } = await this.observe("processed");
       if (!journal || typeof journal !== "object" ||
-          (journal as { kind?: unknown }).kind !== "finalized_success" ||
+          !["signed", "finalized_success"].includes(String(
+            (journal as { kind?: unknown }).kind)) ||
           typeof (journal as { intentKey?: unknown }).intentKey !== "string" ||
           position.kind !== "present" ||
           position.roundState !== "open" || position.outcome !== "open") {
-        throw new Error("V4 unbound cashout needs a finalized placement and open on-chain bet.");
+        throw new Error("V4 unbound cashout needs a signed placement and open on-chain bet.");
       }
       const placementKey = (journal as { intentKey: string }).intentKey;
       const ticket = new SourceOnlyV4CashoutTicketClient(this.session, {

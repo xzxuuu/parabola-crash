@@ -101,11 +101,12 @@ export class SourceOnlyV4PlayFlow {
     try {
       const { journal, position } = await this.observe("processed");
       if (!journal || typeof journal !== "object" ||
-        (journal as { kind?: unknown }).kind !== "finalized_success" ||
+        !["signed", "finalized_success"].includes(String(
+          (journal as { kind?: unknown }).kind)) ||
         typeof (journal as { intentKey?: unknown }).intentKey !== "string" ||
         position.kind !== "present" || position.roundState !== "open" ||
         position.outcome !== "open") {
-        throw new Error("V4 cashout needs a finalized placement and an open on-chain bet.");
+        throw new Error("V4 cashout needs a signed placement and an open on-chain bet.");
       }
       const idl = await this.reviewedIdl();
       this.assertOpen();

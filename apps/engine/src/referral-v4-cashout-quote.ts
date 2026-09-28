@@ -209,10 +209,8 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
     fail("sponsor fee or wallet reserve is insufficient");
   }
   const blockSlots = latest.map((value) => safe(value.context.slot, "blockhash context"));
-  if (latest.some((value, index) => value.value.blockhash !== inspected.recentBlockhash ||
-      blockSlots[index]! < snapshotSlots[index]!) ||
-      latest[0].value.lastValidBlockHeight !== latest[1].value.lastValidBlockHeight) {
-    fail("message blockhash is not both RPCs' current blockhash");
+  if (latest.some((value, index) => blockSlots[index]! < snapshotSlots[index]!)) {
+    fail("latest blockhash contexts are stale");
   }
   const validitySlots = validity.map((value) => safe(value.context.slot, "validity context"));
   if (validity.some((value, index) => !value.value ||
@@ -230,8 +228,15 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   }
   const observedSlot = tips[0]! > tips[1]! ? tips[0]! : tips[1]!;
   const observedBlockHeight = heights[0]! > heights[1]! ? heights[0]! : heights[1]!;
-  const lastValidBlockHeight = safe(latest[0].value.lastValidBlockHeight,
-    "last valid block height");
+  // A signed hash can remain valid after a provider advances to a newer tip.
+  // The newer hashes' expiry heights are only upper bounds for that older
+  // signed hash. Exact validity is checked on both providers before the quote
+  // and again before spending the sponsor's fee.
+  const lastValidBlockHeight = latest.reduce((bound, value) => {
+    const height = safe(value.value.lastValidBlockHeight,
+      "latest blockhash expiry height");
+    return height < bound ? height : bound;
+  }, 0xffff_ffff_ffff_ffffn);
   if (observedSlot <= round.startSlot ||
       observedSlot + lead > round.endSlot ||
       observedSlot + lead > expiresAt ||
@@ -267,6 +272,14 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       curve(finalSlot + lead - round.startSlot) > BigInt(bet.maxCashoutBps) ||
       finalHeight + heightLead >= lastValidBlockHeight) {
     fail("cashout cutoff advanced while proving the finalized floor");
+  }
+  const finalValidity = await Promise.all(rpcs.map((rpc) =>
+    rpc.isBlockhashValid(inspected.recentBlockhash, {
+      commitment: "processed", minContextSlot: Number(finalSlot),
+    })));
+  if (finalValidity.some((value) => !value.value ||
+      safe(value.context.slot, "post-floor validity context") < finalSlot)) {
+    fail("signed blockhash expired during the finalized floor proof");
   }
   const immutableInspected = Object.freeze({ ...inspected,
     message: Buffer.from(inspected.message) });

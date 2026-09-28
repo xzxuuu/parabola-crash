@@ -300,24 +300,30 @@ async function reviewExactV4PlacementRetryV1(ledger: V4SponsorLedger,
     if (!tx.serialize().equals(saved) || !tx.verifySignatures() ||
         hash(message) !== row.message_sha256 || !blockhash)
       return fail("saved signed transaction is not the exact journal message");
-    const [heights, slots, valid] = await Promise.all([
+    const [heights, slots] = await Promise.all([
       Promise.all(rpcs.map((rpc) => rpc.getBlockHeight("processed"))),
       Promise.all(rpcs.map((rpc) => rpc.getSlot("processed"))),
-      Promise.all(rpcs.map((rpc) => rpc.isBlockhashValid(blockhash,
-        { commitment: "processed" }))),
     ]);
     if (heights.some((value) => !Number.isSafeInteger(value) || value < 0) ||
         slots.some((value) => !Number.isSafeInteger(value) || value < 0) ||
         heights.some((value) => BigInt(value) > BigInt(row.last_valid_block_height)) ||
         slots.some((value) => BigInt(value) < BigInt(row.observed_slot)) ||
         Math.abs(heights[0]! - heights[1]!) > 2 ||
-        Math.abs(slots[0]! - slots[1]!) > 2 ||
-        valid.some((value) => !value.value ||
-          !Number.isSafeInteger(value.context.slot) ||
-          value.context.slot < Math.max(...slots))) {
+        Math.abs(slots[0]! - slots[1]!) > 2) {
       fail("dual-RPC processed blockhash or height no longer supports exact retry");
     }
-    await verifyRetryProgramPin(ledger, rpcs, Math.max(...slots));
+    const minimumSlot = Math.max(...slots);
+    // Sampling validity in parallel with the tips can return an older bank
+    // even when the signed hash is still valid. Require a validity response
+    // from at least the observed tip on both independent providers.
+    const valid = await Promise.all(rpcs.map((rpc) => rpc.isBlockhashValid(
+      blockhash, { commitment: "processed", minContextSlot: minimumSlot })));
+    if (valid.some((value) => !value.value ||
+        !Number.isSafeInteger(value.context.slot) ||
+        value.context.slot < minimumSlot)) {
+      fail("dual-RPC processed blockhash or height no longer supports exact retry");
+    }
+    await verifyRetryProgramPin(ledger, rpcs, minimumSlot);
     const height = BigInt(Math.max(...heights));
     const admission: V4SponsorAdmission = ledger.exactRetry(key, message, {
       observedBlockHeight: height, nowMs: nowMs ?? Date.now(),
@@ -333,7 +339,13 @@ async function reviewExactV4PlacementRetryV1(ledger: V4SponsorLedger,
       intentKey: key, messageSha256: row.message_sha256,
       signatureHex,
       signedTransaction: Buffer.from(saved) });
-  } catch {
+  } catch (error) {
+    if (error instanceof V4SponsorLifecycleError &&
+        error.message.length < 200) {
+      process.stderr.write(`${error.message}\n`);
+    } else if (error instanceof Error) {
+      process.stderr.write(`V4 sponsor retry evidence: ${error.name}\n`);
+    }
     const reason = ledger.haltReason();
     if (reason === null || reason ===
         "unfinalized placement or close intent after restart; reconcile on chain") {

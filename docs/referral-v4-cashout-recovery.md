@@ -26,7 +26,11 @@ the providers' historical truth after their blocks have been pruned.
 
 Focused fixtures cover signed and unsigned attempts, possible failed
 inclusion, exact signature, unrelated activity, archive gaps, wrong floor,
-exclusive worker scope, encrypted restore, and transcript tampering. This
-path is source-only. No V4 Devnet cashout has been broadcast, and the live V2
-engine does not use this worker. Independent review and continuous archival
-operations remain release gates.
+exclusive worker scope, encrypted restore, and transcript tampering. The V4
+Devnet pilot broadcast a cashout request in round 632, and both RPCs confirmed
+its successful signature. The sponsor journal recovered its receipt to
+`finalized_success` after the engine stopped. Its requested 2.2903x quote
+exceeded the 1.4309x crash point, so the wager settled with no payout. This
+does not test a winning payout or the checked absence branch on a live
+cashout. Independent review and continuous archival operations remain release
+gates.

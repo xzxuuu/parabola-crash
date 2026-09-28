@@ -228,6 +228,16 @@ export class V4SponsorSerialWorker {
       // spending a fee on a ticket that expired during the code/balance read.
       assertClaimedV4CashoutTicketWindow(claim, clickBalance.contextSlot,
         checkedHeight);
+      const valid = await Promise.all(this.closeRpcs.map((rpc) =>
+        rpc.isBlockhashValid(claim.quote.inspected.recentBlockhash, {
+          commitment: "processed",
+          minContextSlot: Number(clickBalance.contextSlot),
+        })));
+      if (valid.some((view) => !view.value ||
+          !Number.isSafeInteger(view.context.slot) ||
+          BigInt(view.context.slot) < clickBalance.contextSlot)) {
+        throw new Error("V4 cashout signed blockhash expired before fee reservation");
+      }
       const handle = reserveClaimedV4CashoutFee(this.ledger,
         placementKey, claim, clickBalance, Date.now(), this.lock);
       let bytes: Buffer;

@@ -95,10 +95,10 @@ test("server witness takes immutable referral and round facts from chain account
 test("server witness rejects changed binding, campaign, round and lagging RPC", async () => {
   const cases: Array<(accounts: AccountInfo<Buffer>[]) => void> = [
     (accounts) => { putKey(accounts[2]!.data, 40, Keypair.generate().publicKey);
-      put64(accounts[2]!.data, 72, 100n); },
+      put64(accounts[2]!.data, 72, 101n); },
     (accounts) => { hash("wrong policy").copy(accounts[1]!.data, 136); },
     (accounts) => { accounts[3]!.data[189] = 1; },
-    (accounts) => { put64(accounts[3]!.data, 48, 102n); },
+    (accounts) => { put64(accounts[3]!.data, 48, 103n); },
     (accounts) => { putKey(accounts[0]!.data, 40,
       Keypair.generate().publicKey); },
   ];
@@ -111,7 +111,7 @@ test("server witness rejects changed binding, campaign, round and lagging RPC", 
   f.setGenesis("wrong cluster");
   await assert.rejects(f.resolve(f.owner, f.roundId), /network/);
   f.setGenesis(DEVNET_GENESIS_HASH);
-  f.setHead(104);
+  f.setHead(120);
   await assert.rejects(f.resolve(f.owner, f.roundId), /fallen behind/);
 });
 
@@ -144,12 +144,52 @@ test("unbound witness requires an absent binding and a fresh eligible round", as
   const witness = await resolve(owner, roundId);
   assert.equal(witness.roundStartSlot, 130n);
   assert.deepEqual(Buffer.from(witness.seedCommitment), commitment);
+  head = 110;
+  put64(round.data, 48, 113n);
+  await assert.rejects(resolve(owner, roundId), /ineligible/,
+    "the newer tip must close a window even when the account bank is older");
+  put64(round.data, 48, 130n);
+  head = 101;
   binding = account("ReferralBinding", 81, 0);
   await assert.rejects(resolve(owner, roundId), /binding snapshot/);
   binding = null;
   round.data[189] = 1;
   await assert.rejects(resolve(owner, roundId), /ineligible/);
   round.data[189] = 0;
-  head = 104;
+  head = 120;
   await assert.rejects(resolve(owner, roundId), /fell behind/);
+});
+
+test("unbound witness rereads a lagging bank at the observed processed floor", async () => {
+  const owner = Keypair.generate().publicKey;
+  const roundId = 0n;
+  const vault = pda("vault")[0];
+  const [roundAddress, bump] = pda("round", Buffer.alloc(8));
+  const bindingAddress = pda("referral_binding", owner.toBuffer())[0];
+  const round = account("Round", 191, bump);
+  putKey(round.data, 8, vault);
+  put64(round.data, 40, roundId);
+  put64(round.data, 48, 130n);
+  put64(round.data, 56, 250n);
+  const commitment = hash("reread sealed round");
+  commitment.copy(round.data, 64);
+  const floors: Array<number | undefined> = [];
+  const rpc = {
+    rpcEndpoint: "https://primary.example/rpc",
+    getGenesisHash: async () => DEVNET_GENESIS_HASH,
+    getSlot: async () => 120,
+    getMultipleAccountsInfoAndContext: async (keys: PublicKey[], config: {
+      commitment: string; minContextSlot?: number }) => {
+      assert.deepEqual(keys.map((key) => key.toBase58()),
+        [roundAddress, bindingAddress].map((key) => key.toBase58()));
+      floors.push(config.minContextSlot);
+      return { context: { slot: floors.length === 1 ? 100 : 120 },
+        value: [round, null] };
+    },
+  } as unknown as Pick<Connection, "rpcEndpoint" | "getGenesisHash" |
+    "getMultipleAccountsInfoAndContext" | "getSlot">;
+  const witness = await createSourceOnlyV4UnboundWitnessResolver({ rpc })(owner,
+    roundId);
+  assert.equal(witness.roundStartSlot, 130n);
+  assert.deepEqual(floors, [undefined, 120]);
 });

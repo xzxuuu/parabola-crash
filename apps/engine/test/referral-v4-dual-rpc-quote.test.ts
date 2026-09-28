@@ -250,6 +250,26 @@ test("finalized floor uses a stable block behind both provider tips", async () =
   assert.deepEqual(ranges, [[169, 200], [169, 200],
     [161, 192], [161, 192]]);
 });
+test("finalized floor stays before a processed quote when RPC tips advance", async () => {
+  const ranges: Array<[number, number]> = [];
+  const provider = {
+    getSlot: async () => 200,
+    getBlocks: async (start: number, end: number) => {
+      ranges.push([start, end]);
+      return [190, 192].filter((slot) => slot >= start && slot <= end);
+    },
+    getBlock: async (slot: number) => {
+      assert.equal(slot, 192);
+      return { blockHeight: 180, parentSlot: 191,
+        blockhash: floorBlockhash, previousBlockhash: parentBlockhash };
+    },
+  };
+  const floor = await pairedFinalizedFloor([provider, { ...provider }] as
+    unknown as Parameters<typeof pairedFinalizedFloor>[0],
+    195n, 190n, 100n);
+  assert.equal(floor.finalizedFloorSlot, 192n);
+  assert.deepEqual(ranges, [[163, 194], [163, 194]]);
+});
 test("rejects wrong network, ProgramData, and account disagreement", async () => {
   const f = fixture();
   await assert.rejects(quoteV4SponsorPlacement(f.raw, f.pins, f.expected, f.review,

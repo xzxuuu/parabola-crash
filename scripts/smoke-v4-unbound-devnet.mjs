@@ -195,8 +195,11 @@ async function main() {
     while (Date.now() < deadline && !flow) {
       const snapshot = await state();
       const round = snapshot.round;
+      // The two-RPC sponsor quote includes full ProgramData and block proofs.
+      // Start the smoke near the opening of the 140-slot betting lead, not
+      // near its final slots where a valid candidate can expire in transit.
       if (round?.phase === 'betting' && round.startSlot && round.endSlot &&
-          round.commitment && BigInt(snapshot.currentSlot) + 16n < BigInt(round.startSlot)) {
+          round.commitment && BigInt(snapshot.currentSlot) + 100n < BigInt(round.startSlot)) {
         try {
           const fresh = await readVerifiedPlaySessionGrant(connection,
             JSON.parse(idlBytes), programId, player.publicKey, genesis);
@@ -236,12 +239,18 @@ async function main() {
     while (Date.now() < cashoutDeadline) {
       const observed = await flow.observe('processed');
       const current = await state();
-      if (observed.journal?.kind === 'finalized_success' &&
+      if (observed.position.kind === 'missing' &&
+          ['none', 'finalized_failure', 'proven_absent', 'rent_recovered']
+            .includes(observed.journal?.kind)) {
+        throw new Error(`placement ended without an on-chain PlayBet: ${observed.journal.kind}`);
+      }
+      if (['signed', 'finalized_success'].includes(observed.journal?.kind) &&
           observed.position.kind === 'present' &&
           observed.position.roundState === 'open' &&
           observed.position.outcome === 'open' &&
-          BigInt(current.currentSlot) > BigInt(current.round?.startSlot ?? 0)) {
+          BigInt(current.currentSlot) > observed.position.startSlot) {
         await flow.prepareCashout();
+        note({ action: 'ticket_ready', roundId });
         const clicked = await flow.clickCashout();
         record.actions.cashout = clicked;
         journal(record);

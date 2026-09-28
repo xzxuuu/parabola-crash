@@ -244,13 +244,23 @@ export async function readVerifiedPlaySessionGrant(
   expectedGenesisHash: string,
 ): Promise<{ grant: PlaySessionGrant; observedSlot: bigint; genesisHash: string }> {
   const address = playSessionPda(programId, owner);
-  const [genesisHash, result, slot] = await Promise.all([
+  const [genesisHash, result] = await Promise.all([
     connection.getGenesisHash(),
     connection.getAccountInfoAndContext(address, "confirmed"),
-    connection.getSlot("processed"),
   ]);
   if (genesisHash !== expectedGenesisHash) throw new Error("The active RPC network differs from the authorized session network.");
-  if (!Number.isSafeInteger(slot) || slot < result.context.slot) throw new Error("RPC returned inconsistent play session slots.");
+  // A parallel slot read can finish before the confirmed account read and
+  // falsely appear older. Sample afterwards, allowing a bounded retry when
+  // the provider's slot endpoint is briefly behind its account context.
+  let slot = -1;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    slot = await connection.getSlot("processed");
+    if (Number.isSafeInteger(slot) && slot >= result.context.slot) break;
+  }
+  if (!Number.isSafeInteger(result.context.slot) ||
+      !Number.isSafeInteger(slot) || slot < result.context.slot) {
+    throw new Error("RPC returned inconsistent play session slots.");
+  }
   return {
     grant: decodePlaySessionGrant(idl, programId, owner, address, result.value),
     observedSlot: BigInt(slot),

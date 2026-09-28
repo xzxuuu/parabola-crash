@@ -3,7 +3,7 @@ import { Message, PublicKey, SystemProgram,
   type AccountInfo, type Connection } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "./cluster.ts";
 import { assertIndependentReferralRpc } from "./referral-campaign-chain.ts";
-import { pairedFinalizedFloor, type FinalizedFloor }
+import { pairedFinalizedFloor, V4DualRpcQuoteError, type FinalizedFloor }
   from "./referral-v4-dual-rpc-quote.ts";
 import type { V4SponsorPlacementPins }
   from "./referral-v4-sponsor-gateway.ts";
@@ -329,8 +329,11 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       finalizedFloor = await pairedFinalizedFloor(providers,
         observedSlot, observedBlockHeight, minFinal);
       break;
-    } catch {
-      if (attempt === 2) fail("provider evidence is unavailable at finalized floor");
+    } catch (error) {
+      if (attempt === 2) fail(error instanceof V4DualRpcQuoteError &&
+          error.message.length < 180
+        ? `finalized floor: ${error.message}`
+        : "provider evidence is unavailable at finalized floor");
       await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
     }
   }

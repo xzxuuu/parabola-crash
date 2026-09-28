@@ -109,6 +109,26 @@ export async function awaitPlacementOrProcessing<T>(pending: Promise<T>,
   } finally { if (timer) clearTimeout(timer); }
 }
 
+function logV4PlacementAdmission(error: unknown): void {
+  // RPC exceptions may contain credentialed URLs. Only emit policy messages
+  // known to be bounded, otherwise the error class and a source line.
+  if (error instanceof Error &&
+      error.message.startsWith("V4 unbound dual-RPC quote:") &&
+      error.message.length < 200) {
+    process.stderr.write(`${error.message}\n`);
+  } else if (error instanceof Error && error.message.length < 200 &&
+      /^V4 (unbound|sponsor|placement)/.test(error.message) &&
+      !/https?:|[A-Za-z0-9_-]{40,}\./.test(error.message)) {
+    process.stderr.write(`V4 unbound admission: ${error.message}\n`);
+  } else if (error instanceof Error) {
+    const frame = error.stack?.split("\n").find((line) =>
+      line.includes("/apps/engine/src/")) ?? "";
+    const safeFrame = frame.match(/\/apps\/engine\/src\/([a-z0-9-]+\.ts:\d+)/)?.[1];
+    process.stderr.write(`V4 unbound admission: ${error.name}` +
+      `${safeFrame ? ` at ${safeFrame}` : ""}\n`);
+  }
+}
+
 class V4CashoutHttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -600,6 +620,7 @@ export class EngineApi {
           if (outcome.kind === "processing") {
             // Promise.race observes later rejection. Status exposes the
             // ingress in-flight state and then its durable journal result.
+            void pending.catch(logV4PlacementAdmission);
             json(response, 202, { kind: "processing" });
             return;
           }
@@ -610,23 +631,7 @@ export class EngineApi {
           json(response, 400, { error: error.message });
           return;
         }
-        // The quote emits bounded, credential-free policy reasons. Keep the
-        // HTTP response generic while retaining an operator-side diagnostic.
-        if (error instanceof Error &&
-            error.message.startsWith("V4 unbound dual-RPC quote:") &&
-            error.message.length < 200) {
-          process.stderr.write(`${error.message}\n`);
-        } else if (error instanceof Error && error.message.length < 200 &&
-            /^V4 (unbound|sponsor|placement)/.test(error.message) &&
-            !/https?:|[A-Za-z0-9_-]{40,}\./.test(error.message)) {
-          process.stderr.write(`V4 unbound admission: ${error.message}\n`);
-        } else if (error instanceof Error) {
-          const frame = error.stack?.split("\n").find((line) =>
-            line.includes("/apps/engine/src/")) ?? "";
-          const safeFrame = frame.match(/\/apps\/engine\/src\/([a-z0-9-]+\.ts:\d+)/)?.[1];
-          process.stderr.write(`V4 unbound admission: ${error.name}` +
-            `${safeFrame ? ` at ${safeFrame}` : ""}\n`);
-        }
+        logV4PlacementAdmission(error);
         let attempt: V4PlacementAttemptStatus | null = null;
         try { attempt = placement.status(owner, roundId); }
         catch { /* journal status may be unavailable during recovery */ }
@@ -692,7 +697,14 @@ export class EngineApi {
       try {
         json(response, 200, await this.v4Cashout.offer(placementKey,
           BigInt(roundId), bytes));
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.length < 200 &&
+            /^V4 (cashout|Play cashout|unbound cashout|sponsor)/.test(error.message) &&
+            !/https?:|[A-Za-z0-9_-]{40,}\./.test(error.message)) {
+          process.stderr.write(`V4 cashout ticket: ${error.message}\n`);
+        } else if (error instanceof Error) {
+          process.stderr.write(`V4 cashout ticket: ${error.name}\n`);
+        }
         json(response, 503, { error: "V4 cashout ticket preparation unavailable" });
       }
       return;

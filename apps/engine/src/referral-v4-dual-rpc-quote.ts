@@ -78,7 +78,15 @@ export async function pairedFinalizedFloor(providers: readonly [FloorRpc, FloorR
       BigInt(Math.min(tipA!, tipB!)) < minimumFinalizedContextSlot) {
     fail("finalized RPC tips disagree or precede program context");
   }
-  const tip = Math.min(tipA!, tipB!);
+  // The provider tips may advance while the full quote is in flight. A floor
+  // after the already-recorded processed observation cannot anchor its
+  // absence proof, even if it is now finalized. Search no later than the
+  // observed slot immediately before that fixed quote observation.
+  const tip = Math.min(tipA!, tipB!, requireBeforeObserved
+    ? Number(observedSlot - 1n) : Number.POSITIVE_INFINITY);
+  if (!Number.isSafeInteger(tip) || tip < Number(minimumFinalizedContextSlot)) {
+    fail("finalized floor cannot precede the observed processed tip");
+  }
   // A finalized tip may be visible before its block header is. Use that tip
   // when both providers can prove it; fall back eight slots only when a
   // header is unavailable. Disagreement in available evidence still fails.

@@ -42,9 +42,8 @@ built.
 
 ## Play Balance smoke and recovery
 
-A disposable Devnet wallet authorized a Play Balance session and prepared
-several 0.01 SOL unbound wager candidates. No tested candidate reached an
-on-chain `PlayBet`. The first failures exposed two timing errors: a 1.3 MB
+A disposable Devnet wallet authorized a Play Balance session and tested
+0.01 SOL unbound wagers. Early failures exposed two timing errors: a 1.3 MB
 ProgramData read was included in a two-slot processed account snapshot, and
 the sponsor required two independent RPCs to report the same *latest*
 blockhash. The click path now uses a small processed batch after activation
@@ -78,22 +77,43 @@ and the browser watches the journal and on-chain position without signing a
 second wager. If the sponsor rejects before creating an intent, the missing
 position and `none` status release the attempted flow with an explicit error.
 The finalized quote checks a tip block first and steps eight slots back only
-when its header is unavailable on either provider. This Devnet evidence does
-not establish a successful V4 PlayBet or cashout.
+when its header is unavailable on either provider.
+
+Later attempts identified processed-bank lag, a race between the finalized
+floor and observed tip, and a race in session activation. Bounded rereads and
+post-read tip checks now handle these without accepting a stale wager. An
+ambiguous signed placement was resolved only after its original blockhash
+expired and both archival providers proved checked absence. Several later
+unbound `PlayBet` transactions landed on-chain and settled automatically.
+Earlier successful placements lost without a cashout request.
+
+Round 632 completed the first sponsored cashout request on Devnet. The
+0.01 SOL PlayBet and `request_play_cashout` both finalized; the request
+signature was `5LBoKASFo6C7QpAHDrEPLpBfLqMhJoStE8nrVN8WWLcvcSSsKHfzLSh7r9uR5ifXZy8Yj11n5yyzhUos1othBwmE`.
+The sponsor cashout journal was reconciled to `finalized_success`, and the
+encrypted local backup passed restore, transcript replay, retention, and
+live-code checks. The requested multiplier was 2.2903x, above that round's
+1.4309x crash point, so the on-chain PlayBet settled as a **loss with zero
+payout**. This establishes a finalized popup-free request and automatic loss
+settlement; it does not yet establish a winning cashout payout. Ticket
+preparation during LIVE consumed much of the early flight. Preflight before
+LIVE, with a fresh click-time on-chain check, is the next latency improvement.
 
 During the long first archival scan, an empty round timed out and was
 refunded. After settlement completed, the admin rotated a newly provisioned
 encrypted seed chain on-chain in transaction
 `3CU1rpR8tkeNSwjJdDExa1Q1JjkxZQSdAWmXCixUkfi6wq9jYJgLWzyFhqRab7165j2y5th9htdHHnzhArrZzzD6`.
-The site build serves `/game`, `/vault`, and `/fairness` locally. **A V4
-PlayBet, sponsored cashout, and automatic settlement have not yet passed an
-end-to-end Devnet test.** The pilot must remain supervised, with paid routing
-off, until the RPC pair can sustain normal round work and the full smoke passes.
+The site build serves `/game`, `/vault`, and `/fairness` locally. The pilot
+must remain supervised, with paid routing off, until a winning payout,
+owner recovery, and outage/restart smoke pass. The local test temporarily
+raised the engine's 24-hour round cap from 48 to 54, then stopped the engine
+after round 632 settled. The default cap remains 48 in configuration.
 
 ## Remaining gates
 
-- Complete a wallet-driven Devnet Play Balance placement, cashout, settlement,
-  and owner-recovery test against V4, including an RPC outage/restart case.
+- Complete a winning Devnet Play Balance cashout payout and owner-recovery
+  test against V4, including an RPC outage/restart case. Reduce ticket
+  preparation latency so a user can request cashout early in the flight.
 - Independently audit the deployed binary and on-chain economics, especially
   referral liability, rent recovery, and automatic settlement under failures.
 - Put the engine, archival ingestion, backup cadence, and permissionless
