@@ -40,6 +40,15 @@ the exact live V2 ProgramData. The shallower provider's boundary continues
 to advance. This sample adds current compatibility evidence, not a continuous
 coverage or future-retention guarantee.
 
+At finalized head **505137525** on 28 September, another read-only
+provider-only preflight reported a two-slot head skew and first available
+blocks **116113408** and **504057270**. Both providers agreed on the live V2
+ProgramData and full parsed-block digests at slots **505137525** (12
+transactions) and **505136501** (18 transactions). The shallower boundary was
+1,080,255 slots behind the sampled head and had advanced since the prior
+sample. This establishes point-in-time API compatibility only; it cannot
+establish gap-free coverage between samples or future retention.
+
 ## Evidence required to clear this gate
 
 Ask each provider to confirm, in writing, for its **specific configured Devnet

@@ -547,3 +547,29 @@ database; the snapshot contained 581 rounds through round 580, matching the
 live database at that check. Take a **new** snapshot after pause/drain at the
 actual cutover. This local copy is not an off-host backup or an automatic
 rollback authorization.
+
+## Read-only recheck at finalized slot 505136390 — 28 September 2026
+
+The tracked V4 review bundle again passed its ELF, IDL, source-hash, and
+single-address-substitution checks. The exact ABI checker validated eight
+account layouts and 29 instruction signatures. The two Devnet RPC providers
+agreed on the live program, ProgramData, vault, admin, and rent quotes at
+snapshot slots 505136390 and 505136389; both finalized heads were 505136393.
+The live ProgramData still had the pinned V2 hash
+`ebefa5f8bb2f808e482008de0e934dae74155bc0feb9b48ed87e820b42ea3f03`.
+
+The admin held **9.973789480 Devnet SOL**. A fresh 1,300,104-byte candidate
+upload buffer required **6.605366520 SOL**, the ProgramData extension quote
+was **3.100019200 SOL**, and the fee reserve was **0.020000000 SOL**. The
+temporary requirement was **9.725385720 SOL**, leaving **0.248403760 SOL**.
+The vault had no active round, unsettled stake, or reserved payout, but was
+**unpaused**. `budgetReady` was true and `quiescent` false. No transaction,
+pause, upload, or upgrade was attempted.
+
+The current source passed all **418 engine tests** and engine typecheck. A
+fresh local build loaded a 1,300,104-byte localnet-key ELF into a validator;
+the V4 Play test prepared a real settled account, then LiteSVM proved that the
+compiled close instruction returned the exact saved sponsor rent at the
+retention slot. The three offline backup-cycle tests also passed. These checks
+do not replace a deployed Devnet drill, independent review, or continuous
+archival retention evidence.

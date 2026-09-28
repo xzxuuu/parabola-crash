@@ -698,6 +698,16 @@ and LiteSVM contract evidence and exact candidate hashes are in
    SQLite restore check at finalized slot 505065327. It must be refreshed
    after pause/drain for cutover and does not cover V4 sponsor journals or
    off-host archival history.
+   The 28 September read-only recheck at finalized slot 505136390 matched
+   both providers on live V2 code, vault, admin, and rent. The admin still
+   held 9.973789480 test SOL against a 9.725385720 SOL temporary quote;
+   the vault had zero exposure but remained unpaused. The reviewed candidate
+   bundle and ABI checks passed, as did 418 engine tests, engine typecheck,
+   the fresh local V4 Play rent-return test, and three offline backup-cycle
+   tests. A separate provider-only block sample matched both RPCs, but its
+   shallower first-available boundary had advanced to slot 504057270.
+   These are local and point-in-time checks, not a Devnet V4 transaction or
+   an independent review.
 5. **Devnet smoke before paid routing:** with the exact deployed ProgramData
    pin, run the release-mode archival preflight, first-owner and repeat-owner
    sponsor placement, finalized receipt reconciliation, failed placement fee,
