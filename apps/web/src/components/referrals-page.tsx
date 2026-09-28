@@ -16,6 +16,7 @@ import { canonicalReferralCode, capturePendingReferralFromUrl, clearPendingRefer
 import { assertBindingCapability, bindReferrerInstruction, loadReferralPreviewIdl, parseBindingCapability, readFinalizedReferralBinding, REFERRAL_BINDING_ACCOUNT_BYTES, type BindingCapability, type FinalizedReferralBinding } from "@/lib/referral-onchain";
 import { loadConfiguredV4DeploymentReview } from "@/lib/v4-game-browser";
 import { readV4ReferralStats, type V4ReferralStats } from "@/lib/v4-referral-stats";
+import { prepareV4ReferralClaim } from "@/lib/v4-referral-claim";
 import { configuredProgramId, PROGRAM_ID_TEXT } from "@/lib/solana-program";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 
@@ -203,6 +204,9 @@ export function ReferralsPage() {
   const [v4Error, setV4Error] = useState<string | null>(null);
   const [v4Loading, setV4Loading] = useState(false);
   const [v4Refresh, setV4Refresh] = useState(0);
+  const [claimingAward, setClaimingAward] = useState<string | null>(null);
+  const [pendingAwardClaim, setPendingAwardClaim] = useState<{
+    address: string; signature: string } | null>(null);
   const [signatureInput, setSignatureInput] = useState("");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string; signature?: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -214,7 +218,7 @@ export function ReferralsPage() {
     setPendingInvite(pending);
     setReferrerInput(pending?.code || "");
   }, []);
-  useEffect(() => { setRegistration(null); setFinalizedBinding(null); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); setPendingBinding(null); setDashboard(null); setHandle(null); setHandleInput(""); setHandleError(null); setFeedback(null); }, [walletAddress]);
+  useEffect(() => { setRegistration(null); setFinalizedBinding(null); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); setPendingBinding(null); setDashboard(null); setHandle(null); setHandleInput(""); setHandleError(null); setFeedback(null); setPendingAwardClaim(null); }, [walletAddress]);
   useEffect(() => {
     if (!v4GameEnabled || !walletAddress) {
       setV4Stats(null); setV4Error(null); setV4Loading(false);
@@ -230,7 +234,12 @@ export function ReferralsPage() {
         const deployment = await loadConfiguredV4DeploymentReview(connection);
         const result = await readV4ReferralStats({ connection, deployment,
           referrer: new PublicKey(walletAddress) });
-        if (!disposed) { setV4Stats(result); setV4Error(null); }
+        if (!disposed) {
+          setV4Stats(result); setV4Error(null);
+          setPendingAwardClaim((pending) => pending &&
+            !result.payableAwards.some((award) => award.address.toBase58() === pending.address)
+            ? null : pending);
+        }
       } catch (error) {
         if (!disposed) { setV4Stats(null); setV4Error(error instanceof Error
           ? error.message : "On-chain V4 awards could not be verified."); }
@@ -572,6 +581,52 @@ export function ReferralsPage() {
     } finally { bindingActionRef.current = false; setBusy(null); }
   }
 
+  async function claimV4Award(address: string) {
+    if (!v4GameEnabled || !wallet.publicKey || !walletAddress ||
+        !v4Stats || claimingAward || pendingAwardClaim) return;
+    setClaimingAward(address);
+    setFeedback(null);
+    let signature: string | null = null;
+    let definitiveFailure = false;
+    try {
+      const referrer = wallet.publicKey;
+      const deployment = await loadConfiguredV4DeploymentReview(connection);
+      // Re-read finalized accounts immediately before wallet approval. A
+      // previous tab or another claimant may already have delivered an award.
+      const fresh = await readV4ReferralStats({ connection, deployment,
+        referrer });
+      if (walletContextRef.current !== referrer.toBase58()) {
+        throw new Error("Wallet changed before the award claim.");
+      }
+      const awardAddress = new PublicKey(address);
+      const instruction = await prepareV4ReferralClaim({ deployment,
+        stats: fresh, referrer, awardAddress });
+      const blockhash = await connection.getLatestBlockhash("confirmed");
+      const tx = new Transaction({ feePayer: referrer,
+        recentBlockhash: blockhash.blockhash }).add(instruction);
+      signature = await wallet.sendTransaction(tx, connection,
+        { preflightCommitment: "confirmed" });
+      if (walletContextRef.current !== referrer.toBase58()) return;
+      setPendingAwardClaim({ address, signature });
+      const confirmation = await connection.confirmTransaction({
+        signature, ...blockhash }, "finalized");
+      if (confirmation.value.err) {
+        definitiveFailure = true;
+        setPendingAwardClaim(null);
+        throw new Error("The award claim failed on-chain.");
+      }
+      setFeedback({ type: "success",
+        text: "Award claim finalized. Refreshing on-chain totals.", signature });
+      setV4Refresh((value) => value + 1);
+    } catch (error) {
+      if (walletContextRef.current !== walletAddress) return;
+      setFeedback({ type: "error", text: signature && !definitiveFailure
+        ? "Claim was submitted, but its final result is not verified here. Refresh the on-chain awards before taking another action."
+        : error instanceof Error ? error.message : "Could not prepare award claim.",
+        signature: signature || undefined });
+    } finally { setClaimingAward(null); }
+  }
+
   async function claimHandle() {
     if (!enabled || busy || !walletAddress || !wallet.signMessage) return;
     if (!validHandle) { setFeedback({ type: "error", text: "Use 3–24 lowercase letters, numbers, and single hyphens, starting with a letter." }); return; }
@@ -736,9 +791,23 @@ export function ReferralsPage() {
               : <><div className="referrals-stats">
                 <div><span>REFERRED WALLETS</span><strong>{v4Stats.referredWallets}</strong><small>Unique owners in this campaign.</small></div>
                 <div><span>SETTLED V4 VOLUME</span><strong>{exactSol(v4Stats.settledVolume.toString())} SOL</strong><small>Refunds do not count.</small></div>
-                <div><span>UNPAID AWARDS</span><strong>{exactSol(v4Stats.claimable.toString())} SOL</strong><small>{v4Stats.claimableAwards} finalized award{v4Stats.claimableAwards === 1 ? "" : "s"}; claim delivery is not wired here.</small></div>
+                <div><span>UNPAID AWARDS</span><strong>{exactSol(v4Stats.claimable.toString())} SOL</strong><small>{v4Stats.claimableAwards} finalized award{v4Stats.claimableAwards === 1 ? "" : "s"}.</small></div>
                 <div><span>PAID ON-CHAIN</span><strong>{exactSol(v4Stats.paid.toString())} SOL</strong><small>{v4Stats.paidAwards} claimed award{v4Stats.paidAwards === 1 ? "" : "s"}.</small></div>
               </div>
+              {v4Stats.payableAwards.length > 0 && <div className="referrals-awards">
+                <h3>Ready to collect</h3>
+                <p>Each award needs one wallet approval and a network fee. SOL goes only to this wallet.</p>
+                {v4Stats.payableAwards.map((award) => <div className="referrals-award" key={award.address.toBase58()}>
+                  <span>{shortAddress(award.owner.toBase58(), 6)} · {exactSol(award.amount.toString())} SOL</span>
+                  <button type="button" onClick={() => void claimV4Award(award.address.toBase58())}
+                    disabled={!!claimingAward || !!pendingAwardClaim}>
+                    {claimingAward === award.address.toBase58() ? "Confirm in wallet…"
+                      : pendingAwardClaim?.address === award.address.toBase58()
+                        ? "Checking finality…" : "Collect"}
+                  </button>
+                </div>)}
+                {pendingAwardClaim && <small>Claim submitted. Refresh to check finalized account state before trying another.</small>}
+              </div>}
               <div className="referrals-proof-note"><ShieldCheck size={17} /><p>Finalized V4 owner and epoch accounts · {v4Stats.cohortRecords} cohort records across {v4Stats.epochs} epochs · campaign {v4Stats.phase}. {v4Stats.pendingFinalizations > 0 ? `${v4Stats.pendingFinalizations} records await award finalization. ` : ""}Amounts come from a bounded RPC scan and the published on-chain award formula. They exclude the older message-linked activity tracker. <a href={`https://explorer.solana.com/address/${v4Stats.escrow.toBase58()}${(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet") === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet")}`}`} target="_blank" rel="noreferrer">View campaign</a></p></div></>}
       </section> : <section className="panel referrals-activity" aria-labelledby="activity-heading">
         <div className="referrals-activity-head"><h2 id="activity-heading">Activity</h2>

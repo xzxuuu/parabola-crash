@@ -9,6 +9,7 @@ type Epoch = Readonly<{ address: PublicKey; index: bigint; published: boolean;
 
 export type V4ReferralStats = Readonly<{
   escrow: PublicKey;
+  referrer: PublicKey;
   phase: "funding" | "active" | "closing" | "closed";
   observedSlot: number;
   referredWallets: number;
@@ -22,6 +23,8 @@ export type V4ReferralStats = Readonly<{
   pendingFinalizations: number;
   claimableAwards: number;
   paidAwards: number;
+  payableAwards: readonly Readonly<{ address: PublicKey; epoch: PublicKey;
+    owner: PublicKey; amount: bigint }> [];
 }>;
 
 const MAX_RECORDS = 2_048;
@@ -176,6 +179,8 @@ export async function readV4ReferralStats(input: {
   let pendingFinalizations = 0;
   let claimableAwards = 0;
   let paidAwards = 0;
+  const payableAwards: Array<{ address: PublicKey; epoch: PublicKey;
+    owner: PublicKey; amount: bigint }> = [];
   const owners = new Set<string>();
   for (const record of matched) {
     const epochAddress = key(record.account.data, 40);
@@ -217,14 +222,20 @@ export async function readV4ReferralStats(input: {
     pendingVolume += pending;
     settledVolume += settled;
     accruedFees += fees;
-    if (status === 2) { claimable += award; claimableAwards += 1; }
+    if (status === 2) {
+      claimable += award; claimableAwards += 1;
+      payableAwards.push(Object.freeze({ address: record.address,
+        epoch: epochAddress, owner, amount: award }));
+    }
     if (status === 3) { paid += award; paidAwards += 1; }
   }
   if (claimable > u64(e, 260) || paid > u64(e, 268)) {
     fail("scanned awards exceed current campaign liabilities or paid total");
   }
-  return Object.freeze({ escrow, phase, observedSlot: scan.context.slot,
+  return Object.freeze({ escrow, referrer, phase, observedSlot: scan.context.slot,
     referredWallets: owners.size, cohortRecords: matched.length,
     epochs: epochMap.size, settledVolume, pendingVolume, accruedFees,
-    claimable, paid, pendingFinalizations, claimableAwards, paidAwards });
+    claimable, paid, pendingFinalizations, claimableAwards, paidAwards,
+    payableAwards: Object.freeze(payableAwards.sort((a, b) =>
+      a.address.toBase58().localeCompare(b.address.toBase58()))) });
 }

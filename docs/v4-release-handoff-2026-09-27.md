@@ -226,8 +226,16 @@ unpaid awards, and on-chain paid totals. The scan is bounded to 2,048 permanent
 owner/epoch records and fails closed if larger; the local RPC proxy permits
 only a finalized, referrer-filtered account scan. These totals still depend
 on one RPC's completeness and need an independent index/coverage review.
-The invite page has no claim-delivery action yet and does not merge older
-message-linked activity into V4 totals.
+The source-only invite page now lists each finalized payable award and lets
+the connected referrer deliver it with one wallet transaction. It rereads
+finalized accounts and the pinned V4 deployment before preparing the exact
+claim instruction. The contract fixes the recipient to the award's immutable
+referrer; the claimant pays the network fee. An ambiguous submitted signature
+stays pending until finalized account state shows the award is no longer
+payable, and the page never resends it automatically. The flow has passed
+fixture tests, typecheck, and production build, but has not been exercised
+against a deployed V4 program or a funded award. Older message-linked
+activity is not merged into V4 totals.
 The V4 Play wager currently requires an immutable on-chain referral binding.
 The panel does not yet provide a V4 wager path for a player without an invite;
 release needs a reviewed non-referral route or an explicit onboarding policy

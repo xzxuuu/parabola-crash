@@ -109,9 +109,12 @@ header match.
 | `apps/web/src/lib/v4-game-browser.ts` | `e335f2246d9354111500ee6b75b07b4e0ded7a908ecfc22b95c3a255b7456e9b` |
 | `apps/web/src/components/dashboard.tsx` | `5fadb592c4cdf0945e214fb7f4bf6b137f643d82cf960046c8b56caa32949ced` |
 | `apps/web/src/components/v4-play-balance-panel.tsx` | `cb02fce25e49008eade6cfc303b14a4a70cafba0bb4f7f4c66edb2be5e9519ef` |
-| `apps/web/src/components/referrals-page.tsx` | `969e699214d0777efd30cefc7831a1ef3086368aa881433d939358a936ae709e` |
-| `apps/web/src/lib/v4-referral-stats.ts` | `199588385586d5811df19a208c3c692d1c80f67c1a1c86d743da6bacf924ec1b` |
-| `apps/web/src/lib/v4-referral-stats.test.ts` | `4dd58f40602f6bf10861057db999e9f6a10fc8f22a800e820181bea17f783e33` |
+| `apps/web/src/app/vaporwave.css` | `ef3f6a2dbe9516032e353eec0067b0887da88765265afbd702d74847d28e1a42` |
+| `apps/web/src/components/referrals-page.tsx` | `13ddd0b7be4d30a094352e4123056de3c3e477f620f3878f2b7e232e5b395321` |
+| `apps/web/src/lib/v4-referral-stats.ts` | `6d1ddae457e1e8f8702964fd5efbeacf079773c15598bdc8366b790af5cc4395` |
+| `apps/web/src/lib/v4-referral-stats.test.ts` | `c436644f4add414ca27e812645947a64422db84c5466a9adefffdab308661390` |
+| `apps/web/src/lib/v4-referral-claim.ts` | `0f1762c126537f596dba82555626a7e1711be5244bb4d5fc32de9854ebd7a9d2` |
+| `apps/web/src/lib/v4-referral-claim.test.ts` | `067e51d26feed81bef15f53ee90505dc0a6b5a9a929fc70132ce6b468d132517` |
 | `apps/web/src/lib/http-transaction.ts` | `ac3cfcdfc1a5fa5c86a514cc3c6f355c8c0bb4f026b92585624b61f0f8ba8585` |
 | `apps/web/src/lib/http-transaction.test.ts` | `312d9f83d787aec0eda50d68276a49c86448d3407e0caa929e732ace82967f06` |
 | `apps/web/src/lib/local-rpc-proxy.ts` | `a5e288766d7dcbea1f215eff769b4d3cf3a65a4b688d6056543085687ca56baa` |
@@ -137,7 +140,7 @@ header match.
 | `scripts/run-v4-sponsor-local-cycle.mjs` | `4ec298337968890f9922f294e583f0c4271b345b6134e4a00bcbd1e9cb28d2b5` |
 | `scripts/run-v4-sponsor-backup-cycle.mjs` | `29eedb0b228e8e1c1d4b2bc4d81ed44f6d2b20b7bb0fc62601516ad218e28b65` |
 | `scripts/run-v4-sponsor-backup-cycle.test.mjs` | `00c4bb6a04974d4294bba2d0b0a493c7a7380b57f2da5a821e8681fa98baa131` |
-| `scripts/check-v4-review-pins.mjs` | `cc6c38ba0ceacd9ee0d14d1c9c933b2db1b539f11b2086763b86e9b427acaeae` |
+| `scripts/check-v4-review-pins.mjs` | `3b5996188c2bb09ab8fef8e5896a52d9e5d969e9e9a1fc14359551073342ca00` |
 | `scripts/smoke-v4-sponsor-close-absence.mjs` | `640b765d242879b60993de5c48a64d5c7e0d61678b0a3c86c7e2f27f08224fc2` |
 | `scripts/verify-v4-review-bundle.mjs` | `9477aa4a693f4f41c37bfa022886b5f0551305cdffe285c14dabba8fd92c7d88` |
 | `review-candidates/v4-devnet-2026-09-27/README.md` | `fb3aacf096890c0c33fb2c37ca5847d54ec9cd46292ac445c0c617dd0fc49d66` |

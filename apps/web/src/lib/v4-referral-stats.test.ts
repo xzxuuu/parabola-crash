@@ -115,6 +115,11 @@ test("finalized V4 owner/epoch accounts yield exact paid and claimable referral 
   assert.equal(result.paid, 50n);
   assert.equal(result.claimableAwards, 1);
   assert.equal(result.paidAwards, 1);
+  assert.equal(result.payableAwards.length, 1);
+  assert.equal(result.payableAwards[0]?.address.toBase58(),
+    f.records[0]?.pubkey.toBase58());
+  assert.equal(result.payableAwards[0]?.owner.toBase58(), owners[0]?.toBase58());
+  assert.equal(result.payableAwards[0]?.amount, 50n);
 });
 
 test("a V4 referral award that differs from its published formula fails closed", async () => {

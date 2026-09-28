@@ -440,6 +440,14 @@ body { background: var(--bg); color: var(--text); font-family: "Avenir Next", Av
 .referrals-stats span, .referrals-stats small { display: block; color: #b9acc8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; letter-spacing: .04em; }
 .referrals-stats strong { display: block; margin: 17px 0 6px; color: #f4b5ed; font-size: clamp(22px, 2.6vw, 33px); line-height: 1; letter-spacing: -.055em; overflow-wrap: anywhere; }
 .referrals-stats small { line-height: 1.4; letter-spacing: 0; }
+.referrals-awards { margin-top: 16px; padding: 15px; border: 1px solid #685275; border-radius: 6px; background: #201b31; }
+.referrals-awards h3 { margin: 0; color: #f6d5f4; font-size: 15px; }
+.referrals-awards p, .referrals-awards small { color: #baacc9; font-size: 11px; line-height: 1.5; }
+.referrals-awards p { margin: 5px 0 12px; }
+.referrals-award { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #433955; }
+.referrals-award span { overflow-wrap: anywhere; color: #e9deee; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.referrals-award button { flex: 0 0 auto; min-height: 36px; padding: 0 14px; }
+.referrals-award button:disabled { opacity: .55; cursor: not-allowed; }
 .referrals-proof-note { display: flex; align-items: flex-start; gap: 11px; margin-top: 15px; padding: 12px 14px; border-left: 2px solid var(--cyan); background: #1a2132; color: #b8adca; }
 .referrals-campaign { margin-top: 17px; padding: 17px; border: 1px solid #61516e; border-radius: 6px; background: linear-gradient(120deg, #27203c, #1c2035); }
 .referrals-campaign-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
