@@ -13,6 +13,7 @@ snapshot. No keypair, RPC URL, engine data, or account backup is included.
 Run `bash scripts/test-v2-v4-upgrade.sh` to initialize V2 protocol accounts,
 upgrade the same program ID to the staged V4 candidate, and exercise V4 against
 the preserved vault, LP position, exit guard, Play Balance, and delegated
-session. It carries one Play wager through cashout request, reveal, and
-permissionless settlement. The test uses an ephemeral loopback validator and
+session. It carries one Play wager through cashout request and reveal, then
+uses the V4 mixed-version gateway to scan and prepare its settlement. The
+test uses an ephemeral loopback validator and
 a local test wallet.

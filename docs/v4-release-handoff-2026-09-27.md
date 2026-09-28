@@ -8,7 +8,9 @@ ExitGuard, LP position, Play Balance, and delegated session, and upgrades that
 address to the exact staged V4 ELF. The test confirms ProgramData bytes,
 unchanged legacy account bytes and balances, V4 decoding of the legacy
 accounts, creation of the V4 referral router, a post-upgrade LP withdrawal,
-and a delegated Play wager with cashout request and permissionless settlement.
+and a delegated Play wager with cashout request. After reveal, the actual V4
+mixed-version gateway scans that migrated PlayBet, calculates its payout, and
+prepares the permissionless settlement instruction executed by the test.
 This passed locally on 28 September.
 Its pinned V2 inputs are in
 [`review-candidates/v2-devnet-2026-09-28`](../review-candidates/v2-devnet-2026-09-28/README.md).

@@ -5,14 +5,17 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import * as anchor from '@coral-xyz/anchor';
-import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram,
+import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction,
   SYSVAR_SLOT_HASHES_PUBKEY } from '@solana/web3.js';
+import { SourceOnlyMixedV4SettlementGateway }
+  from '../apps/engine/src/mixed-v4-settlement.ts';
 
 const programId = new PublicKey(process.env.CONTRACT_TEST_PROGRAM_ID);
 const pda = (...seeds) => PublicKey.findProgramAddressSync(seeds, programId)[0];
 const oldIdl = { ...JSON.parse(readFileSync(process.env.CONTRACT_TEST_IDL_PATH)),
   address: programId.toBase58() };
-const newIdl = JSON.parse(readFileSync(process.env.CONTRACT_TEST_V4_IDL));
+const v4IdlBytes = readFileSync(process.env.CONTRACT_TEST_V4_IDL);
+const newIdl = JSON.parse(v4IdlBytes);
 const v4Elf = readFileSync(process.env.CONTRACT_TEST_V4_ELF);
 const loader = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 const bn = (value) => new anchor.BN(value.toString());
@@ -150,8 +153,20 @@ test('saved V2 state supports a complete Play round after the exact V4 upgrade',
     const outcome = await program.account.round.fetch(round);
     const payout = outcome.crashBps >= requested.requestedBps
       ? Math.floor(requested.stake.toNumber() * requested.requestedBps / 10_000) : 0;
-    await program.methods.settlePlayBet(bn(payout))
-      .accountsStrict({ vault, exitGuard: guard, round, playBet, play }).rpc();
+    const finalizedData = await provider.connection.getAccountInfo(programData, 'finalized');
+    const gateway = await SourceOnlyMixedV4SettlementGateway.create(
+      provider.connection, programId, { network: 'localnet', allowLocalnet: true,
+        programDataSha256: sha(finalizedData.data).toString('hex'),
+        idlSha256: sha(v4IdlBytes).toString('hex'), candidateIdlBytes: v4IdlBytes });
+    const scan = await gateway.scanRound('0');
+    assert.equal(scan.action, 'settle');
+    assert.equal(scan.outstandingBets, '1');
+    assert.equal(scan.bets[0].kind, 'play');
+    assert.equal(scan.bets[0].address, playBet.toBase58());
+    const batch = await gateway.prepareNextBatch(scan);
+    assert.equal(batch.length, 1);
+    assert.equal(batch[0].expectedPayoutLamports, BigInt(payout));
+    await provider.sendAndConfirm(new Transaction().add(batch[0].instruction));
     assert.equal((await program.account.playBet.fetch(playBet)).settled, true);
     assert.equal((await program.account.playAccount.fetch(play)).balance.toNumber(),
       180_000_000 + payout);
