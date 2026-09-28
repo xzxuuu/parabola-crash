@@ -14,6 +14,14 @@ export type V4CashoutTicketApi = Readonly<{
   status(placementKey: string): Promise<unknown>;
 }>;
 
+/** The delegate proof may have reached the sponsor. Never retry it blindly. */
+export class V4CashoutClickUncertainError extends Error {
+  constructor() {
+    super("V4 cashout click acknowledgement is uncertain; check the on-chain position.");
+    this.name = "V4CashoutClickUncertainError";
+  }
+}
+
 /** Browser transport for the disabled-by-default engine route. Responses are
  * bounded and never treated as on-chain receipts. */
 export function createV4CashoutTicketHttpApi(engineUrl: string,
@@ -243,9 +251,13 @@ export class SourceOnlyV4CashoutTicketClient {
     this.ready = null;
     this.clearTimer();
     this.onChange();
-    return this.api.click({ placementKey: this.position.placementKey,
-      nonce: proof.nonce,
-      delegateSignatureBase64url: proof.delegateSignatureBase64url });
+    try {
+      return await this.api.click({ placementKey: this.position.placementKey,
+        nonce: proof.nonce,
+        delegateSignatureBase64url: proof.delegateSignatureBase64url });
+    } catch {
+      throw new V4CashoutClickUncertainError();
+    }
   }
 
   status(): Promise<unknown> {

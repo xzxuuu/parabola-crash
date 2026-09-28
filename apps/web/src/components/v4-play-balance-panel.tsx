@@ -24,6 +24,8 @@ import { verifyV4SponsorCapabilities, verifyV4UnboundSponsorCapabilities,
   type V4DeploymentReview,
   type V4GameActivation } from "@/lib/v4-game-activation";
 import { SourceOnlyV4PlayFlow } from "@/lib/v4-play-flow";
+import { V4CashoutClickUncertainError }
+  from "@/lib/v4-cashout-ticket-client";
 import { SourceOnlyV4UnboundPlayFlow } from "@/lib/v4-unbound-play-flow";
 import { prepareV4UnboundPlacement } from "@/lib/v4-unbound-placement";
 import { prepareV4UnboundOwnerCashout } from "@/lib/v4-unbound-owner-cashout";
@@ -582,17 +584,28 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   }
 
   async function cashout() {
-    if (actionLock.current || !flowRef.current ||
-        flowRef.current.cashoutState !== "ready") return;
+    if (actionLock.current || !flowRef.current) return;
+    const flow = flowRef.current;
+    if (flow.cashoutState !== "ready") {
+      setTicketState(flow.cashoutState);
+      setNotice({ tone: "info", message: flow.cashoutState === "clicked"
+        ? "Cashout was already requested. Check the on-chain position."
+        : "The cashout ticket is not ready. Wait for a fresh ticket or use wallet approval." });
+      return;
+    }
     actionLock.current = true; setBusy("cashout"); setNotice(null);
+    let clickAcknowledged = false;
     try {
-      await flowRef.current.clickCashout();
+      await flow.clickCashout();
+      clickAcknowledged = true;
       setNotice({ tone: "info", message: "Cashout sent. The on-chain inclusion slot sets the quote." });
-      await refresh();
-    } catch {
-      setNotice({ tone: "error", message: "Cashout acknowledgement is uncertain. The click is single-use; check the on-chain position." });
+    } catch (error) {
+      setNotice(error instanceof V4CashoutClickUncertainError
+        ? { tone: "error", message: "Cashout acknowledgement is uncertain. The click is single-use; check the on-chain position." }
+        : { tone: "info", message: "No cashout click was sent. Wait for a fresh ticket or use wallet approval." });
     } finally { actionLock.current = false; setBusy(null);
-      setTicketState(flowRef.current?.cashoutState || "idle"); }
+      setTicketState(flow.cashoutState); }
+    if (clickAcknowledged) void refresh();
   }
 
   async function ownerCashout() {

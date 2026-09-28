@@ -182,6 +182,12 @@ only an exact `submitted` acknowledgement with a cashout key and signature;
 the engine's HTTP 202 unresolved/error body and `submission_unknown` status
 surface as uncertain rather than showing “Cashout sent.” The local click
 remains single-use, and on-chain status still decides whether it landed.
+The panel now distinguishes a rejected local ticket or delegate proof, which
+sent no click, from a click that reached the transport but returned an
+uncertain acknowledgement. The former can wait for a fresh ticket or use the
+owner wallet fallback; the latter requires on-chain and journal inspection
+before any other action. A stale ready button also reports its actual state
+on click instead of doing nothing.
 UI wiring and
 the V4 panel are now mounted behind a disabled release switch. A coordinated
 route rollout remains. The V2 relay remains the active path.

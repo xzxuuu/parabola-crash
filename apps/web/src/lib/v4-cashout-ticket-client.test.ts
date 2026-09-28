@@ -5,6 +5,7 @@ import { Keypair } from "@solana/web3.js";
 import { InMemoryPlaySession, type V4PreparedSponsoredCashout }
   from "./play-session.ts";
 import { SourceOnlyV4CashoutTicketClient,
+  V4CashoutClickUncertainError,
   createV4CashoutTicketHttpApi,
   type V4CashoutTicketApi } from "./v4-cashout-ticket-client.ts";
 
@@ -122,11 +123,14 @@ test("V4 browser click uses the delivered ticket during an in-flight refresh onc
     const refreshing = client.refresh();
     await refreshStarted;
     assert.equal(client.state, "ready");
-    await assert.rejects(client.click(), /ambiguous transport/);
+    await assert.rejects(client.click(), V4CashoutClickUncertainError);
     assert.equal(client.state, "clicked");
     releaseRefresh(f.challenge("ab".repeat(32)));
     await refreshing;
-    await assert.rejects(client.click(), /no usable prepared ticket/);
+    await assert.rejects(client.click(), (error: unknown) =>
+      error instanceof Error &&
+      !(error instanceof V4CashoutClickUncertainError) &&
+      /no usable prepared ticket/.test(error.message));
     assert.equal(clicks, 1);
     assert.deepEqual(await client.status(), { kind: "processing" });
   } finally {
@@ -171,7 +175,10 @@ test("V4 ready ticket disables at its local expiry while renewal is stalled", as
     assert.equal(client.state, "refreshing");
     assert.equal(states.length, notices + 1);
     assert.equal(states.at(-1), "refreshing");
-    await assert.rejects(client.click(), /no usable prepared ticket/);
+    await assert.rejects(client.click(), (error: unknown) =>
+      error instanceof Error &&
+      !(error instanceof V4CashoutClickUncertainError) &&
+      /no usable prepared ticket/.test(error.message));
     assert.equal(clicks, 0);
     client.dispose();
     releaseRefresh(f.challenge("ab".repeat(32)));

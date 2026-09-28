@@ -133,7 +133,7 @@ header match.
 | `apps/web/src/lib/v4-game-activation.test.ts` | `21e486e34edce955062eb2614de6f0620740b2633a12ab203cb09ec1d9673093` |
 | `apps/web/src/lib/v4-game-browser.ts` | `4f120d0d76ce3848db5ec5bbe8aca4380385dfbcb96a13a129440d2561748d06` |
 | `apps/web/src/components/dashboard.tsx` | `5fadb592c4cdf0945e214fb7f4bf6b137f643d82cf960046c8b56caa32949ced` |
-| `apps/web/src/components/v4-play-balance-panel.tsx` | `e675400cdb295c714ef16217446b3d781bf4884556799dffdf20fedb80ba3331` |
+| `apps/web/src/components/v4-play-balance-panel.tsx` | `1676d0f1da9b81478e4652832bf833ee7d13b8c8dfc22e38dff12d496b8b3fd3` |
 | `apps/web/src/components/fairness-verifier.tsx` | `a44ae0c30963166e858db7f3d1957484b2e967a5adc871c79a69c9f9f11ca420` |
 | `apps/web/src/components/play-balance-panel.module.css` | `d8c5ee4d6017a28eba4cb71da01f74e316f800068f42e63e38674e5848269ae8` |
 | `apps/web/src/app/vaporwave.css` | `ef3f6a2dbe9516032e353eec0067b0887da88765265afbd702d74847d28e1a42` |
@@ -152,8 +152,8 @@ header match.
 | `apps/web/scripts/sync-idl.mjs` | `74a38461e7c176437b18f0e3d57995aed319c2eb93840aadad2f43f24b7e7ddc` |
 | `apps/web/public/idl/crash_bankroll.v4.candidate.json` | `7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea` |
 | `apps/web/src/lib/play-session.test.ts` | `3ded77fa3b3fd78356abcce6dc0177e33e8eda11c1c4ab98f77fccb8b0a34c88` |
-| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `79dbe8b9a2bfc62c00e4f5b5c529a477caf965982a4fdf6bcee2f215c57b3381` |
-| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `494fed9edaf2c263a84d1a81356c989c1944abbb3b6ed158a779c8b30bb59bfb` |
+| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `2ada818d3b1ea79d492a43e4b27a00a4fce6eafb8ddbf35080823339fdd0f4f8` |
+| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `de0af172ad9c775cac79f40cabddf1ee8c755c7970d612497fb9a26fd7d8c6c7` |
 | `apps/web/src/lib/v4-cashout-snapshot.ts` | `7b06512f73a5b848f3b4ab1feff59a31921ece8245669feff4d82c9fee269d9f` |
 | `apps/web/package.json` | `40aa6f44cc49b6eb8fad6716026b94cfa2de13f35c64c9c4b35d629eaebfdbae` |
 | `package-lock.json` | `d435d76f67fe72adf66a219d4e0fc05503dc3c9fe8462e320df65c4a82e19010` |
