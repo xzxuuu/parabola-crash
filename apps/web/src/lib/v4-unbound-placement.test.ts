@@ -151,3 +151,15 @@ test("browser unbound placement rejects a binding, changed round, and expired wi
       /changed before signing|stale/);
   } finally { f.session.dispose(); }
 });
+
+test("browser placement tolerates proxy transit lag but rejects an old bank", async () => {
+  const f = await fixture();
+  try {
+    f.setTip(108);
+    const prepared = await prepareV4UnboundPlacement(f.input);
+    assert.equal(prepared.roundId, 7n);
+    f.setTip(109);
+    await assert.rejects(prepareV4UnboundPlacement(f.input),
+      /processed account snapshot is stale/);
+  } finally { f.session.dispose(); }
+});

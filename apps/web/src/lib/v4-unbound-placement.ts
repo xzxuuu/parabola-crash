@@ -12,6 +12,10 @@ type Rpc = Pick<Connection, "getGenesisHash" |
   "getMultipleAccountsInfoAndContext" | "getSlot" | "getLatestBlockhash">;
 const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const U64_MAX = 0xffff_ffff_ffff_ffffn;
+// The browser's same-origin RPC proxy can add several slots between the
+// processed account bank and the follow-up tip read. The sponsor independently
+// rechecks both RPCs and the program enforces the start-slot cutoff.
+const MAX_PLACEMENT_RPC_LAG_SLOTS = 8;
 const pda = (program: PublicKey, seed: string, ...parts: Uint8Array[]) =>
   PublicKey.findProgramAddressSync([Buffer.from(seed), ...parts], program);
 const u64 = (data: Uint8Array, offset: number) =>
@@ -127,14 +131,14 @@ export async function prepareV4UnboundPlacement(input: {
     readFreshV4ProcessedSnapshot(connection, [
       program, vaultAddress, roundAddress, playAddress,
       sessionAddress, playBet, binding,
-    ], 2),
+    ], MAX_PLACEMENT_RPC_LAG_SLOTS),
     connection.getLatestBlockhash("processed"),
   ]);
   const { snapshot, tip } = fresh;
   if (genesis !== review.genesisHash ||
       !Number.isSafeInteger(snapshot.context.slot) ||
       !Number.isSafeInteger(tip) || tip < snapshot.context.slot ||
-      tip - snapshot.context.slot > 2 ||
+      tip - snapshot.context.slot > MAX_PLACEMENT_RPC_LAG_SLOTS ||
       snapshot.value.length !== 7 || snapshot.value[5] !== null ||
       snapshot.value[6] !== null ||
       !Number.isSafeInteger(blockhash.lastValidBlockHeight) ||

@@ -202,6 +202,18 @@ cashout trial is required to verify the browser fix. Reloading the updated
 site will discard the temporary tab key and require wallet reauthorization;
 the existing on-chain Play Balance remains in place.
 
+The next Brave attempt failed before signing with `V4 processed account
+snapshot is stale.` No new sponsor placement intent appeared; the Play Balance
+remained 0.02 Devnet SOL after a separate 0.01 SOL top-up during session
+reauthorization. The same-origin RPC proxy was measured returning an account
+bank 3–5 slots behind a subsequent processed tip during slow responses, while
+the browser's unbound placement guard allowed only 2 slots. The browser now
+allows up to 8 slots for this placement snapshot. The sponsor still validates
+the exact signed transaction against two RPCs, and the program enforces the
+round start-slot cutoff. A 9-slot lag still fails closed in the focused test.
+The web build was made with the production server stopped, then restarted.
+Another wallet smoke is required to verify the widened guard in Brave.
+
 ## Remaining gates
 
 - Repeat early ticket preflight and owner fallback under normal browser use,
