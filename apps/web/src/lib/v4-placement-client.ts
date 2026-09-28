@@ -16,6 +16,12 @@ export type V4PlacementApi = Readonly<{
     maxCashoutBps: number; transactionBase64: string }): Promise<unknown>;
   status(owner: string, roundId: string): Promise<unknown>;
 }>;
+export type V4PlacementSubmitResult = Readonly<
+  | { kind: "submitted" | "submission_unknown";
+      intentKey: string; signature: string }
+  | { kind: "finalized_success" | "finalized_failure";
+      intentKey: string; signature?: string }
+>;
 
 /** Source-only transport. No browser wallet or RPC credential is attached. */
 function placementHttpApi(engineUrl: string, route: "placement" |
@@ -155,7 +161,7 @@ export class SourceOnlyV4PlacementClient {
     this.enabled = true;
   }
 
-  async submit(): Promise<unknown> {
+  async submit(): Promise<V4PlacementSubmitResult> {
     if (!this.enabled || this.attempted) {
       throw new Error("V4 placement is unavailable or already attempted.");
     }
@@ -179,7 +185,7 @@ export class SourceOnlyV4PlacementClient {
             !/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(value.signature)))) {
       throw new Error("V4 placement response differs from the reviewed position; check status.");
     }
-    return result;
+    return result as V4PlacementSubmitResult;
   }
 
   async status(): Promise<unknown> {

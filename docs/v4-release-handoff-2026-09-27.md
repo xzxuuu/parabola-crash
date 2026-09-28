@@ -188,6 +188,14 @@ uncertain acknowledgement. The former can wait for a fresh ticket or use the
 owner wallet fallback; the latter requires on-chain and journal inspection
 before any other action. A stale ready button also reports its actual state
 on click instead of doing nothing.
+An in-process HTTP fixture now drives the browser cashout transport against
+the real engine route: only the exact submitted receipt is accepted; an
+unresolved HTTP 202 body and a rejected HTTP 409 remain uncertain.
+The V4 placement panel now distinguishes a submitted transaction, ambiguous
+submission, finalized success, and finalized failure. It never labels an
+ambiguous or failed placement "Bet sent," and it refreshes the on-chain
+position after the notice without letting a read error rewrite the submission
+result.
 UI wiring and
 the V4 panel are now mounted behind a disabled release switch. A coordinated
 route rollout remains. The V2 relay remains the active path.

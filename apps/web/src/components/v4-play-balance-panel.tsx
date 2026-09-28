@@ -507,6 +507,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     if (actionLock.current || !canPlace || !owner || !round ||
         stake === null || capBps === null) return;
     actionLock.current = true; setBusy("place"); setNotice(null);
+    let placementObserved = false;
     try {
       const signer = sessionRef.current;
       if (!signer) throw new Error("Authorize this tab again.");
@@ -568,10 +569,16 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       flowRef.current = flow; flowRoundRef.current = roundId;
       setPositionChoice(`${route}:${roundId.toString()}`);
       rememberRound(current.review, owner, roundId);
-      setJournalKind("submitted");
-      await flow.place();
-      setNotice({ tone: "info", message: "Bet sent. Checking the on-chain position." });
-      await refresh();
+      const result = await flow.place();
+      placementObserved = true;
+      setJournalKind(result.kind);
+      setNotice(result.kind === "submitted"
+        ? { tone: "info", message: "Bet submitted. Checking the on-chain position." }
+        : result.kind === "submission_unknown"
+          ? { tone: "error", message: "Bet submission is uncertain. The signed attempt will not be repeated; check this round on-chain." }
+          : result.kind === "finalized_failure"
+            ? { tone: "error", message: "Bet failed on-chain. Checking the position and sponsor journal." }
+            : { tone: "info", message: "Bet finalized. Checking the on-chain position." });
     } catch (error) {
       if (flowRef.current && flowRef.current.placementState !== "attempted") {
         flowRef.current.dispose(); flowRef.current = null;
@@ -581,6 +588,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         ? "Bet submission is uncertain. The signed attempt will not be repeated. Check this round on-chain."
         : error instanceof Error ? error.message : "Could not prepare V4 bet." });
     } finally { actionLock.current = false; setBusy(null); }
+    if (placementObserved) void refresh();
   }
 
   async function cashout() {

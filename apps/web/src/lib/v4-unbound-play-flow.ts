@@ -4,7 +4,8 @@ import type { V4RouteReview } from "./referral-v4-route-preflight.ts";
 import { SourceOnlyV4CashoutTicketClient,
   type V4CashoutTicketApi } from "./v4-cashout-ticket-client.ts";
 import { SourceOnlyV4PlacementClient,
-  type V4PlacementApi } from "./v4-placement-client.ts";
+  type V4PlacementApi, type V4PlacementSubmitResult }
+  from "./v4-placement-client.ts";
 import { prepareV4UnboundSponsoredCashout }
   from "./v4-unbound-cashout.ts";
 import type { V4PreparedUnboundPlacement }
@@ -73,7 +74,7 @@ export class SourceOnlyV4UnboundPlayFlow {
     return this.disposed ? "closed" : this.ticket?.state ?? "idle";
   }
 
-  async place(): Promise<unknown> {
+  async place(): Promise<V4PlacementSubmitResult> {
     this.assertOpen();
     if (this.placing) throw new Error("V4 unbound placement is already processing.");
     this.placing = true;

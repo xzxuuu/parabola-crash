@@ -10,6 +10,8 @@ import { BankrollRpcRateLimitedError } from "../src/bankroll.ts";
 import { V4PlacementInputError }
   from "../src/referral-v4-placement-ingress.ts";
 import { EngineStore } from "../src/store.ts";
+import { createV4CashoutTicketHttpApi }
+  from "../../web/src/lib/v4-cashout-ticket-client.ts";
 
 test("HTTP and WebSocket publish confirmed round references and reject disallowed browser origins", async () => {
   const store = new EngineStore(":memory:", randomBytes(32));
@@ -140,10 +142,14 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
       },
       async click(key, nonce, signature) {
         calls.push(`click:${key}:${nonce}:${signature}`);
+        if (key === "rejected") throw new Error("private sponsor journal path");
+        if (key === "unknown") return { kind: "submission_unknown",
+          cashoutKey: key, signature: "2".repeat(87) };
         return { kind: "submitted", cashoutKey: key,
-          signature: "test-signature" };
+          signature: "2".repeat(87) };
       },
-      status() { return { kind: "none" }; },
+      status(key) { return key === "unknown" ? { kind: "processing" } :
+        { kind: "none" }; },
     };
   const placement: V4PlacementGateway = {
     capabilities: () => v4.capabilities(),
@@ -244,6 +250,22 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
     assert.equal((await clicked.json()).kind, "submitted");
     assert.deepEqual(await (await fetch(`${base}/api/play-v4/cashout-status?placementKey=placed`)).json(),
       { kind: "none" });
+    const browser = createV4CashoutTicketHttpApi(base,
+      ((input: RequestInfo | URL, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        headers.set("Origin", "http://localhost:3000");
+        return fetch(input, { ...init, headers });
+      }) as typeof fetch);
+    const clickProof = { nonce: "A".repeat(43),
+      delegateSignatureBase64url: "B".repeat(86) };
+    assert.deepEqual(await browser.click({ placementKey: "placed", ...clickProof }),
+      { kind: "submitted", cashoutKey: "placed",
+        signature: "2".repeat(87) });
+    await assert.rejects(browser.click({ placementKey: "unknown", ...clickProof }),
+      /acknowledgement is uncertain/);
+    await assert.rejects(browser.click({ placementKey: "rejected", ...clickProof }),
+      /engine request was unavailable/);
+    assert.deepEqual(await browser.status("unknown"), { kind: "processing" });
   } finally {
     await api.close();
     store.close();

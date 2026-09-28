@@ -6,7 +6,8 @@ import { readV4CashoutSnapshot } from "./v4-cashout-snapshot.ts";
 import { SourceOnlyV4CashoutTicketClient,
   type V4CashoutTicketApi } from "./v4-cashout-ticket-client.ts";
 import { SourceOnlyV4PlacementClient,
-  type V4PlacementApi } from "./v4-placement-client.ts";
+  type V4PlacementApi, type V4PlacementSubmitResult }
+  from "./v4-placement-client.ts";
 
 type V4BrowserRpc = Parameters<typeof readV4CashoutSnapshot>[0]["connection"];
 
@@ -60,7 +61,7 @@ export class SourceOnlyV4PlayFlow {
 
   /** Exactly one delegate-signed submission. An ambiguous response never
    * triggers a second transaction; observe() must resolve it. */
-  async place(): Promise<unknown> {
+  async place(): Promise<V4PlacementSubmitResult> {
     this.assertOpen();
     if (this.placing) throw new Error("V4 placement is already processing.");
     this.placing = true;
