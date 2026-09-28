@@ -144,25 +144,41 @@ An unreachable primary RPC caused V4 engine startup to fail before opening
 an HTTP listener or changing the sponsor journal. Restart with the real RPC
 pair passed the same deployment and journal checks, served `/healthz` and
 `/readyz` with HTTP 200, and resumed the next round. This proves fail-closed
-startup and a clean restart from the recovered journal. It does not yet test
-a provider outage during an in-flight signed action or automatic provider
-failover.
+startup and a clean restart from the recovered journal. That first restart
+did not test a provider outage during an in-flight signed action or automatic
+provider failover.
+
+Round 641 exercised a pending **signed cashout during a live interruption**.
+The preflight ticket was ready before the flight. After the sponsor signed,
+journaled, and submitted the cashout, the engine stopped while the journal
+still held `signed`. With the primary RPC deliberately unreachable, offline
+receipt recovery failed and left that exact intent signed; no replacement
+cashout was prepared. Restoring the provider let offline recovery resolve the
+saved transaction to `finalized_success`. Its stored bytes still matched the
+journal SHA-256, preserved both required signatures, and produced the same
+signature `dp1U119Du7RHdKU5TUzjd9KDyU72KoHJPM4wqDfJsnBo6D9U7KXVbVg9GwFMgtJUGPgpLsbFmNdxvqx5V3ztUZq`
+that both RPCs found finalized at slot `505272830`. The restarted engine
+revealed and settled the round. The recorded 1.2175x request exceeded the
+1.0736x crash, so the zero payout was expected. Round 642 subsequently
+settled, the engine stopped at its pilot cap, and the encrypted backup passed
+the restore, replay, retention, and live-code checks. This tests failed
+provider recovery and exact-byte restart handling for one signed cashout; it
+does not provide automatic RPC failover or redundant live operations.
 
 During the long first archival scan, an empty round timed out and was
 refunded. After settlement completed, the admin rotated a newly provisioned
 encrypted seed chain on-chain in transaction
 `3CU1rpR8tkeNSwjJdDExa1Q1JjkxZQSdAWmXCixUkfi6wq9jYJgLWzyFhqRab7165j2y5th9htdHHnzhArrZzzD6`.
 The site build serves `/game`, `/vault`, and `/fairness` locally. The pilot
-must remain supervised, with paid routing off, until in-flight outage/restart
-and normal browser smoke pass. The local test temporarily raised the engine's
-24-hour round cap from 48 to 62; the default cap remains 48 in configuration.
+must remain supervised, with paid routing off, until a normal browser smoke
+passes. The local test temporarily raised the engine's 24-hour round cap from
+48 to 64; the default cap remains 48 in configuration.
 
 ## Remaining gates
 
-- Exercise a provider outage and restart while a signed V4 action is pending,
-  with exact-byte recovery. Repeat early ticket preflight and owner fallback
-  under normal browser use, including refresh across a transient RPC
-  disagreement.
+- Repeat early ticket preflight and owner fallback under normal browser use,
+  including refresh across a transient RPC disagreement. Keep an operator on
+  hand for the first user wallet smoke.
 - Independently audit the deployed binary and on-chain economics, especially
   referral liability, rent recovery, and automatic settlement under failures.
 - Put the engine, archival ingestion, backup cadence, and permissionless
