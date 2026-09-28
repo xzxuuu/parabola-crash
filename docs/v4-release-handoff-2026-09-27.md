@@ -177,7 +177,12 @@ disabled. A source-only browser controller now refreshes tickets in the
 background and treats an ambiguous click as terminal locally. It also wakes
 the UI at a ticket's local expiry even if the next quote is still awaiting
 RPCs, so an expired click cannot remain visibly ready. A fake-clock test
-covers that stalled-renewal boundary. UI wiring and
+covers that stalled-renewal boundary. The browser click transport now accepts
+only an exact `submitted` acknowledgement with a cashout key and signature;
+the engine's HTTP 202 unresolved/error body and `submission_unknown` status
+surface as uncertain rather than showing “Cashout sent.” The local click
+remains single-use, and on-chain status still decides whether it landed.
+UI wiring and
 the V4 panel are now mounted behind a disabled release switch. A coordinated
 route rollout remains. The V2 relay remains the active path.
 The source-only browser now also reads a V4 PlayBetV4 and its Round from one

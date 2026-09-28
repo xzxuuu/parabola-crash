@@ -187,7 +187,10 @@ test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () =
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({ url: String(input), init: init! });
-    return new Response(JSON.stringify({ version: 4, enabled: true }),
+    return new Response(JSON.stringify(String(input).endsWith("cashout-click")
+      ? { kind: "submitted", cashoutKey: "cashout/1",
+        signature: "2".repeat(87) }
+      : { version: 4, enabled: true }),
       { status: String(input).endsWith("cashout-click") ? 202 : 200 });
   };
   assert.throws(() => createV4CashoutTicketHttpApi(
@@ -197,8 +200,10 @@ test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () =
   assert.deepEqual(await api.capabilities(), { version: 4, enabled: true });
   await api.offer({ placementKey: "placement", roundId: "0",
     transactionBase64: "AQID" });
-  await api.click({ placementKey: "placement", nonce: "n",
-    delegateSignatureBase64url: "signature" });
+  assert.deepEqual(await api.click({ placementKey: "placement", nonce: "n",
+    delegateSignatureBase64url: "signature" }), {
+    kind: "submitted", cashoutKey: "cashout/1", signature: "2".repeat(87),
+  });
   await api.status("placement/key");
   assert.deepEqual(calls.map((call) => call.url), [
     "http://localhost:8787/api/play-v4/capabilities",
@@ -212,5 +217,25 @@ test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () =
   for (const call of calls) {
     assert.equal(call.init.cache, "no-store");
     assert.equal(call.init.credentials, "omit");
+  }
+});
+
+test("V4 click transport does not call an unresolved HTTP 202 a sent request", async () => {
+  for (const body of [
+    { error: "click unresolved", attempt: { kind: "processing" } },
+    { kind: "submission_unknown", cashoutKey: "cashout/1",
+      signature: "2".repeat(87) },
+    { kind: "submitted", cashoutKey: "cashout/1", signature: "bad" },
+  ]) {
+    let clicks = 0;
+    const api = createV4CashoutTicketHttpApi("http://localhost:8787",
+      (async (input: RequestInfo | URL) => {
+        assert.match(String(input), /cashout-click$/);
+        clicks++;
+        return new Response(JSON.stringify(body), { status: 202 });
+      }) as typeof fetch);
+    await assert.rejects(api.click({ placementKey: "placement", nonce: "n",
+      delegateSignatureBase64url: "signature" }), /acknowledgement is uncertain/);
+    assert.equal(clicks, 1);
   }
 });

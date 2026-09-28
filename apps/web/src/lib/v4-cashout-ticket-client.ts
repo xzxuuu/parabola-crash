@@ -53,7 +53,23 @@ export function createV4CashoutTicketHttpApi(engineUrl: string,
         programId?: string; genesisHash?: string; sponsor?: string;
         programDataSha256?: string; idlSha256?: string }>,
     offer: (body) => post("/api/play-v4/cashout-ticket", body, 200),
-    click: (body) => post("/api/play-v4/cashout-click", body, 202),
+    click: async (body) => {
+      const result = await post("/api/play-v4/cashout-click", body, 202);
+      if (!result || typeof result !== "object" || Array.isArray(result)) {
+        throw new Error("V4 cashout acknowledgement is uncertain; check on-chain status.");
+      }
+      const receipt = result as Record<string, unknown>;
+      if (Object.keys(receipt).sort().join(",") !==
+            "cashoutKey,kind,signature" ||
+          receipt.kind !== "submitted" ||
+          typeof receipt.cashoutKey !== "string" ||
+          receipt.cashoutKey.length === 0 || receipt.cashoutKey.length > 512 ||
+          typeof receipt.signature !== "string" ||
+          !/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(receipt.signature)) {
+        throw new Error("V4 cashout acknowledgement is uncertain; check on-chain status.");
+      }
+      return result;
+    },
     status: (placementKey) => request("/api/play-v4/cashout-status?placementKey=" +
       encodeURIComponent(placementKey), { method: "GET" }, 200),
   });
