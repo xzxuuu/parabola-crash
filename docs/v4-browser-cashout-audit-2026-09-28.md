@@ -1,0 +1,66 @@
+# V4 browser cashout audit — 28 September 2026
+
+This is an internal Devnet review of the popup-free Play Balance path. It is
+not an independent contract audit or a Mainnet release approval.
+
+## Observed chain result
+
+- The user's 0.01 Devnet SOL unbound wager in round 653 finalized at slot
+  `505285120`, before start slot `505285147`.
+- No cashout request was recorded. Two independent finalized RPC reads of the
+  canonical PlayBet agreed on `requestedBps = 0`, `outcome = lost`, and a zero
+  payout after the 2.1370× crash reveal.
+- The engine logged two failed ticket quotes as an independent-provider or
+  candidate-inspection error, then a cutoff error. The original generic error
+  redacted the provider exception, so the exact failed stage cannot be
+  established from this attempt. The browser never showed a ready popup-free
+  cashout button. Do not treat this trial as a successful cashout test.
+
+## Changes made after the trial
+
+1. The browser begins ticket preparation when the canonical open bet is seen
+   at `processed` commitment; it still requires a finalized read before
+   releasing a terminal position. The sponsor independently requires a
+   finalized placement receipt before it signs a cashout ticket.
+2. A bet click uses the release identity pinned by the background watcher,
+   avoiding a full ProgramData reload on the short click path. Live wager
+   accounts are checked by the browser candidate, and the sponsor rechecks
+   exact bytes and deployed code through two independent RPCs before signing.
+3. The bet button closes 30 observed slots before the round's start slot.
+   A preflight that nevertheless overruns the cutoff says explicitly that no
+   transaction was sent.
+4. The browser accepts up to eight slots of same-origin proxy transit lag for
+   the unbound placement bank. The sponsor and program maintain their own
+   checks. A bank nine slots old still fails the focused test.
+5. Unexpected cashout quote provider exceptions now log only a controlled
+   stage and error class. The browser-facing error remains generic so private
+   RPC URLs and credentials cannot leak through it.
+6. Existing Play Balance accounts now show `Reauthorize` first; initial
+   `Fund & enable` is hidden once a balance exists. Expired or exhausted
+   grants no longer display `Session Ready`.
+
+The changes passed 184 web tests, 480 engine tests, web typecheck, and a
+production web build. They have **not** passed a new live popup-free cashout
+trial. Betting is paused at the user's request.
+
+## Remaining release blockers
+
+| Priority | Finding | Required evidence or action |
+| --- | --- | --- |
+| P0 | Popup-free cashout was unavailable throughout a real flight. | Reproduce the ticket quote with safe stage diagnostics, fix the cause, then observe a live request, on-chain `requestedBps > 0`, and automatic settlement on two independent RPCs. |
+| P0 | A single provider timeout can delay the settlement worker and round progression. | Bound retries and alerts under a supervised operational setup; demonstrate recovery without an operator restart, including a signed attempt in flight. |
+| P0 | The browser and sponsor depend on RPC timing during short betting and cashout windows. | Measure p95/p99 candidate, quote, offer, and inclusion latency on the intended independent providers under load; set admission margins from those measurements. |
+| P0 | Deployed economics and authority controls still need independent review. | Obtain a third-party review of the exact binary, vault solvency, referral liability, operator and admin powers, and failure recovery before real-value launch. |
+| P1 | Backups and archival reads are local/single-host. | Add encrypted off-host custody, automated restore drills, archival coverage alerts, and a second operated settlement path. |
+| P1 | The referral campaign is not funded or enabled for paid routing. | Review the economics and abuse resistance, fund a bounded campaign, then separately authorize paid routing after the game path is sound. |
+
+## Safe pilot state
+
+Round 658 revealed and settled with zero backlog. The operator engine was
+stopped after that settlement; the supervised 80-round daily opening cap was
+also reached. The website remains available for read-only review and wallet
+balance controls. A new encrypted sponsor-journal backup passed its local
+restore, replay, retention, and live-code checks after round 653. The new
+seed-chain rotation is finalized on both independent Devnet RPCs. No more
+Devnet wagers should be requested until the user resumes betting and the P0
+cashout path has a concrete diagnostic and fix.

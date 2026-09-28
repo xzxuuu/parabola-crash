@@ -278,3 +278,6 @@ read-only review and wallet balance access.
 The V2 IDL in `packages/idl` is retained for shared legacy vault and wallet
 instructions. The V4 candidate IDL is separately served to the V4 browser
 path; its hash is pinned in both engine and web configuration.
+
+The [browser cashout audit](v4-browser-cashout-audit-2026-09-28.md) records the
+round-653 failure, the post-trial changes, and the remaining release blockers.
