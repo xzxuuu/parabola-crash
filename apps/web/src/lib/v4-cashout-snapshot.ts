@@ -21,7 +21,7 @@ export async function readV4CashoutSnapshot(input: {
   minRemainingSlots?: bigint;
 }): Promise<V4SponsoredCashoutInput> {
   const { connection, idl, programId, owner, sponsor, roundId } = input;
-  if (typeof roundId !== "bigint" || roundId < 1n ||
+  if (typeof roundId !== "bigint" || roundId < 0n ||
       roundId > 0xffff_ffff_ffff_ffffn ||
       idl.address !== programId.toBase58() ||
       typeof input.expectedGenesisHash !== "string" ||

@@ -142,7 +142,7 @@ export class SourceOnlyV4PlacementIngress {
    * eventual settlement from Solana before treating it as final. */
   status(ownerText: string, roundText: string): V4PlacementAttemptStatus {
     const key = this.intentKey(address(ownerText, "owner"),
-      decimal(roundText, "round ID", true));
+      decimal(roundText, "round ID"));
     if (this.inflight.has(key)) return Object.freeze({ kind: "processing" });
     const row = this.ledger.db.prepare(`SELECT status,signature_hex
       FROM v4_sponsor_intents WHERE intent_key=?`).get(key) as
@@ -168,7 +168,7 @@ export class SourceOnlyV4PlacementIngress {
       throw new V4PlacementInputError("V4 placement request fields are invalid");
     }
     const owner = address(request?.owner, "owner");
-    const roundId = decimal(request.roundId, "round ID", true);
+    const roundId = decimal(request.roundId, "round ID");
     const intentKey = this.intentKey(owner, roundId);
     const stake = decimal(request.stake, "stake", true);
     if (stake < 10_000_000n || stake > 10_000_000_000n ||

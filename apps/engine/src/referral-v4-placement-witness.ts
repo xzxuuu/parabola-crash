@@ -55,7 +55,7 @@ export function createSourceOnlyV4PlacementWitnessResolver(input: {
 
   return async (owner: PublicKey, roundId: bigint): Promise<V4PlacementWitness> => {
     if (!(owner instanceof PublicKey) || owner.equals(PublicKey.default) ||
-        typeof roundId !== "bigint" || roundId < 1n || roundId > U64_MAX) {
+        typeof roundId !== "bigint" || roundId < 0n || roundId > U64_MAX) {
       return fail("owner or round ID is invalid");
     }
     const roundSeed = Buffer.alloc(8);

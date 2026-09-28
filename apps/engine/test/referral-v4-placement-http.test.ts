@@ -61,7 +61,7 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
   const raw = tx.serialize({ requireAllSignatures: false,
     verifySignatures: false });
   const round = PublicKey.findProgramAddressSync([
-    Buffer.from("round"), Buffer.from([8, 0, 0, 0, 0, 0, 0, 0]),
+    Buffer.from("round"), Buffer.alloc(8),
   ], programId)[0].toBase58();
   const intentKey = v4SponsorIntentKey(escrow, round, owner.toBase58());
   let calls = 0;
@@ -84,14 +84,15 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
     campaignIdHash, policyHash, canAdmit: () => true,
     resolveWitness: async (key, roundId) => {
       assert.equal(key.toBase58(), owner.toBase58());
-      assert.equal(roundId, 8n);
+      assert.equal(roundId, 0n);
       return { referrer, epochIndex: 0n,
         roundStartSlot: 130n, roundEndSlot: 250n,
         seedCommitment: hash("sealed round") };
     } });
+  let ticketOffers = 0;
   const cashout: V4CashoutGateway = {
     capabilities: () => placement.capabilities(),
-    offer: async () => { throw new Error("unused"); },
+    offer: async () => { ticketOffers++; throw new Error("unavailable"); },
     click: async () => { throw new Error("unused"); },
     status: () => ({ kind: "none" }),
   };
@@ -108,7 +109,7 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
   try {
     await api.listen("127.0.0.1", 0);
     const base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
-    const body = { owner: owner.toBase58(), roundId: "8",
+    const body = { owner: owner.toBase58(), roundId: "0",
       stake: "10000000", maxCashoutBps: 20_000,
       transactionBase64: raw.toString("base64") };
     const post = (payload: unknown) => fetch(`${base}/api/play-v4/placement`, {
@@ -122,6 +123,18 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
     assert.deepEqual(await response.json(), { kind: "submission_unknown",
       intentKey, signature: "2".repeat(87) });
     assert.equal(calls, 1);
+    assert.equal((await post({ ...body, roundId: "00" })).status, 400);
+    const status = await fetch(`${base}/api/play-v4/placement-status?owner=${owner.toBase58()}&roundId=0`);
+    assert.equal(status.status, 200);
+    const ticket = (roundId: string) => fetch(`${base}/api/play-v4/cashout-ticket`, {
+      method: "POST", headers: { Origin: "http://localhost:3000",
+        "Content-Type": "application/json" },
+      body: JSON.stringify({ placementKey: intentKey, roundId,
+        transactionBase64: "AQID" }),
+    });
+    assert.equal((await ticket("-1")).status, 400);
+    assert.equal((await ticket("0")).status, 503);
+    assert.equal(ticketOffers, 1, "round zero reached the cashout gateway");
   } finally {
     await api.close(); store.close(); ledger.close();
     rmSync(directory, { recursive: true, force: true });

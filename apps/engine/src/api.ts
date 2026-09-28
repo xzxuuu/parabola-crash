@@ -514,7 +514,7 @@ export class EngineApi {
       const owner = url.searchParams.get("owner");
       const roundId = url.searchParams.get("roundId");
       if (!owner || !roundId || url.searchParams.size !== 2 ||
-          owner.length > 44 || !/^[1-9][0-9]{0,19}$/.test(roundId) ||
+          owner.length > 44 || !/^(0|[1-9][0-9]{0,19})$/.test(roundId) ||
           BigInt(roundId) > 0xffff_ffff_ffff_ffffn) {
         throw new V4CashoutHttpError(400, "invalid V4 placement status query");
       }
@@ -541,7 +541,7 @@ export class EngineApi {
         transactionBase64 } = body;
       if (typeof owner !== "string" || owner.length < 32 || owner.length > 44 ||
           typeof roundId !== "string" ||
-          !/^[1-9][0-9]{0,19}$/.test(roundId) ||
+          !/^(0|[1-9][0-9]{0,19})$/.test(roundId) ||
           BigInt(roundId) > 0xffff_ffff_ffff_ffffn ||
           typeof stake !== "string" || !/^[1-9][0-9]{0,10}$/.test(stake) ||
           !Number.isSafeInteger(maxCashoutBps) ||
@@ -618,7 +618,7 @@ export class EngineApi {
       const roundId = body.roundId;
       const encoded = body.transactionBase64;
       if (typeof roundId !== "string" ||
-          !/^[1-9][0-9]{0,19}$/.test(roundId) ||
+          !/^(0|[1-9][0-9]{0,19})$/.test(roundId) ||
           BigInt(roundId) > 0xffff_ffff_ffff_ffffn ||
           typeof encoded !== "string" || encoded.length === 0 ||
           encoded.length > 1_644 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {

@@ -200,7 +200,7 @@ test("placement ingress rejects malformed requests and witnesses before sponsors
     const ingress = make();
     const invalid: V4PlacementRequest[] = [
       { ...request, owner: "wrong" },
-      { ...request, roundId: "0" },
+      { ...request, roundId: "-1" },
       { ...request, roundId: "08" },
       { ...request, stake: "9999999" },
       { ...request, maxCashoutBps: 10_102 },
@@ -216,6 +216,34 @@ test("placement ingress rejects malformed requests and witnesses before sponsors
     await assert.rejects(make({ ...witness,
       roundEndSlot: 100n }).submit(request), /witness/);
     assert.equal(calls, 0);
+  } finally { cleanup(); }
+});
+
+test("placement ingress admits canonical round zero before sponsorship", async () => {
+  const { ledger, request, cleanup } = fixture();
+  try {
+    const firstRound = { ...request, roundId: "0" };
+    const round = PublicKey.findProgramAddressSync([
+      Buffer.from("round"), Buffer.alloc(8),
+    ], programId)[0].toBase58();
+    const intentKey = v4SponsorIntentKey(escrow, round, owner.toBase58());
+    let observedRound: bigint | undefined;
+    const worker = { async place(_raw: Uint8Array, _pins: typeof pins,
+      expected: { roundId: bigint }) {
+      observedRound = expected.roundId;
+      return { kind: "submitted", intentKey,
+        signature: "2".repeat(87) };
+    } } as unknown as Pick<V4SponsorSerialWorker, "place">;
+    const ingress = new SourceOnlyV4PlacementIngress({ ledger, worker, pins,
+      campaignIdHash, policyHash, canAdmit: () => true,
+      resolveWitness: async (_key, roundId) => {
+        assert.equal(roundId, 0n);
+        return witness;
+      } });
+    assert.deepEqual(ingress.status(firstRound.owner, firstRound.roundId),
+      { kind: "none" });
+    assert.equal((await ingress.submit(firstRound)).kind, "submitted");
+    assert.equal(observedRound, 0n);
   } finally { cleanup(); }
 });
 

@@ -118,7 +118,7 @@ export class SourceOnlyV4CashoutTicketClient {
         position.placementKey.length === 0 ||
         position.placementKey.length > 512 ||
         typeof position.roundId !== "bigint" ||
-        position.roundId < 1n ||
+        position.roundId < 0n ||
         position.roundId > 0xffff_ffff_ffff_ffffn ||
         !(position.round instanceof PublicKey) ||
         !(position.playBet instanceof PublicKey) ||

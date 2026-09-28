@@ -74,7 +74,7 @@ export class SourceOnlyV4PlacementClient {
         !prepared.sponsor || prepared.sponsor.equals(PublicKey.default) ||
         !/^[a-f0-9]{64}$/.test(prepared.programDataSha256) ||
         !/^[a-f0-9]{64}$/.test(prepared.idlSha256) ||
-        prepared.roundId < 1n || prepared.roundId > 0xffff_ffff_ffff_ffffn ||
+        prepared.roundId < 0n || prepared.roundId > 0xffff_ffff_ffff_ffffn ||
         prepared.stake < 10_000_000n || prepared.stake > 10_000_000_000n ||
         prepared.maxCashoutBps < 10_103 ||
         prepared.maxCashoutBps > 1_000_000 ||

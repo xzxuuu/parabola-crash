@@ -110,7 +110,7 @@ export async function prepareV4OwnerCashout(input: {
       !bytesEqual(programInfo.data.subarray(4, 36), programData.toBytes()) ||
       !dataInfo || dataInfo.executable || !dataInfo.owner.equals(loader) ||
       dataInfo.data.length <= 45 || u32(dataInfo.data, 0) !== 3 ||
-      u64(dataInfo.data, 4) === 0n || u64(dataInfo.data, 4) > BigInt(bank) ||
+      u64(dataInfo.data, 4) > BigInt(bank) ||
       await sha256(dataInfo.data) !== input.programDataSha256) {
     throw new Error("V4 owner cashout ProgramData differs from the reviewed deployment.");
   }

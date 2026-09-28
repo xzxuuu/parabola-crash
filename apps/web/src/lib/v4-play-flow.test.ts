@@ -26,7 +26,7 @@ async function fixture() {
   const referrer = Keypair.generate().publicKey;
   const escrow = Keypair.generate().publicKey;
   const epoch = Keypair.generate().publicKey;
-  const roundId = 12n;
+  const roundId = 0n;
   const roundSeed = Buffer.alloc(8);
   roundSeed.writeBigUInt64LE(roundId);
   const [round, roundBump] = PublicKey.findProgramAddressSync([
@@ -126,7 +126,7 @@ async function fixture() {
     offer: async ({ placementKey: offered, roundId: offeredRound, transactionBase64 }) => {
       offers++;
       assert.equal(offered, placementKey);
-      assert.equal(offeredRound, "12");
+      assert.equal(offeredRound, "0");
       const digest = createHash("sha256").update(Buffer.from(transactionBase64, "base64"))
         .digest("hex");
       const nonce = randomBytes(32).toString("base64url");

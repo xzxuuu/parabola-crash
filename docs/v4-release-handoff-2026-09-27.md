@@ -203,6 +203,20 @@ session is revoked. The caller must supply trusted review hashes. The chain
 inclusion slot still determines whether the request beats the cap or crash;
 the prepared quote and wallet approval cannot guarantee a win. No V4 UI flow
 or live Devnet transaction has exercised this fallback yet.
+The first-round localnet rehearsal exposed a cross-layer V4 validation bug:
+Round `0` is valid on-chain, but browser and sponsor routes rejected it. The
+browser, HTTP ingress, server witness, ticket pool, and owner fallback now
+accept canonical `0` while rejecting negative and noncanonical round IDs.
+Focused tests exercise round `0` through these boundaries. The local contract
+test now sends an owner-signed cashout after delegate revocation in round `0`.
+It passed against the rebuilt 1,300,104-byte upgradeable localnet program,
+then completed reveal and settlement. The successful command was
+`CONTRACT_TEST_SKIP_BUILD=1 CONTRACT_TEST_TICKS_PER_SLOT=8 CONTRACT_TEST_FILE=tests/contract-referral-play-v4.localnet.test.mjs bash scripts/test-contract.sh`
+with 1/1 contract tests passing. Earlier retries were interrupted by a
+separate local workload that globally terminated `solana-test-validator`;
+the harness now starts its validator through a uniquely named launcher and
+still cleans up only its own PID. This local pass does not establish a V4
+Devnet deployment or production cashout latency.
 The [cashout absence path](referral-v4-cashout-recovery.md) now holds an expired
 unknown attempt through a checked two-provider archive scan and records a
 durable transcript before releasing its unused fee.

@@ -49,7 +49,7 @@ function fixture() {
   const sponsor = Keypair.generate();
   const delegate = Keypair.generate();
   const owner = Keypair.generate().publicKey;
-  const roundId = 12n;
+  const roundId = 0n;
   const round = pda("round", u64(roundId));
   const bet = pda("play_bet_v4", round[0].toBuffer(), owner.toBuffer());
   const session = pda("play_session", owner.toBuffer());
@@ -331,10 +331,10 @@ test("certified ticket reserves one fee and local signer durably saves both sign
         programDataSha256: f.pins.programDataSha256,
         idlSha256: f.pins.idlSha256 });
       assert.deepEqual(pool.status(placed.key), { kind: "none" });
-      await assert.rejects(pool.offer("not-a-placement", 12n, f.raw),
+      await assert.rejects(pool.offer("not-a-placement", 0n, f.raw),
         /finalized sponsored placement/);
-      const oldClick = await pool.offer(placed.key, 12n, f.raw);
-      const readyClick = await pool.offer(placed.key, 12n, f.raw);
+      const oldClick = await pool.offer(placed.key, 0n, f.raw);
+      const readyClick = await pool.offer(placed.key, 0n, f.raw);
       const delegateKey = createPrivateKey({ key: Buffer.concat([
         Buffer.from("302e020100300506032b657004220420", "hex"),
         Buffer.from(f.delegate.secretKey.subarray(0, 32)),
@@ -357,9 +357,9 @@ test("certified ticket reserves one fee and local signer durably saves both sign
             signature: "test-only" } as const;
         },
       }, f.pins, f.review);
-      const evicted = await handoffPool.offer(placed.key, 12n, f.raw);
-      const retained = await handoffPool.offer(placed.key, 12n, f.raw);
-      const newest = await handoffPool.offer(placed.key, 12n, f.raw);
+      const evicted = await handoffPool.offer(placed.key, 0n, f.raw);
+      const retained = await handoffPool.offer(placed.key, 0n, f.raw);
+      const newest = await handoffPool.offer(placed.key, 0n, f.raw);
       await assert.rejects(handoffPool.click(placed.key, evicted.nonce,
         clickSignature(evicted.message)), /unavailable or expired/);
       assert.equal((await handoffPool.click(placed.key, retained.nonce,
@@ -386,15 +386,15 @@ test("certified ticket reserves one fee and local signer durably saves both sign
             signature: "test-only" } as const;
         },
       }, f.pins, f.review);
-      const older = racingPool.offer(placed.key, 12n, f.raw);
-      const newer = await racingPool.offer(placed.key, 12n, f.raw);
+      const older = racingPool.offer(placed.key, 0n, f.raw);
+      const newer = await racingPool.offer(placed.key, 0n, f.raw);
       releaseOld(new SourceOnlyV4CashoutTicket(quote, f.raw));
       await assert.rejects(older, /superseded/);
       assert.equal(newer.playBet, f.bet.toBase58());
       const pendingClick = racingPool.click(placed.key, newer.nonce,
         clickSignature(newer.message));
       assert.deepEqual(racingPool.status(placed.key), { kind: "processing" });
-      await assert.rejects(racingPool.offer(placed.key, 12n, f.raw),
+      await assert.rejects(racingPool.offer(placed.key, 0n, f.raw),
         /preparation is unavailable/);
       releaseClick();
       assert.equal((await pendingClick).kind, "submitted");
@@ -435,7 +435,7 @@ test("certified ticket reserves one fee and local signer durably saves both sign
         prepared, keyPath, { nowMs: 1_000_003,
           observedBlockHeight: 802n });
       assert.equal(pool.status(placed.key).kind, "signed");
-      await assert.rejects(pool.offer(placed.key, 12n, f.raw),
+      await assert.rejects(pool.offer(placed.key, 0n, f.raw),
         /unresolved attempt/);
       const key = prepared.admission.key;
       const sends: Buffer[] = [];

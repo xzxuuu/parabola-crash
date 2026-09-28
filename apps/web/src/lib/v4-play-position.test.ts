@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { Keypair, PublicKey, type AccountInfo, type Connection } from "@solana/web3.js";
-import { readV4PlayPosition } from "./v4-play-position.ts";
+import { readV4PlayPosition, v4PlayPositionAddresses }
+  from "./v4-play-position.ts";
 
 const programId = Keypair.generate().publicKey;
 const owner = Keypair.generate().publicKey;
@@ -21,6 +22,16 @@ const [roundAddress, roundBump] = PublicKey.findProgramAddressSync([
 const [betAddress, betBump] = PublicKey.findProgramAddressSync([
   Buffer.from("play_bet_v4"), roundAddress.toBuffer(), owner.toBuffer(),
 ], programId);
+
+test("V4 first round uses canonical round-zero PDAs", () => {
+  const addresses = v4PlayPositionAddresses(programId, owner, 0n);
+  const [expected] = PublicKey.findProgramAddressSync([
+    Buffer.from("round"), Buffer.alloc(8),
+  ], programId);
+  assert.equal(addresses.round.toBase58(), expected.toBase58());
+  assert.throws(() => v4PlayPositionAddresses(programId, owner, -1n),
+    /identity is invalid/);
+});
 
 function account(data: Buffer): AccountInfo<Buffer> {
   return { data, owner: programId, executable: false, lamports: 1_000_000, rentEpoch: 0 };

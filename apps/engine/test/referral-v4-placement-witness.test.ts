@@ -23,7 +23,7 @@ function account(name: string, size: number, bump: number): AccountInfo<Buffer> 
     lamports: 1_000_000, rentEpoch: 0 };
 }
 
-function fixture() {
+function fixture(roundId = 8n) {
   const owner = Keypair.generate().publicKey;
   const referrer = Keypair.generate().publicKey;
   const campaignIdHash = hash("placement witness campaign");
@@ -35,7 +35,6 @@ function fixture() {
     campaignIdHash);
   const [bindingAddress, bindingBump] = pda("referral_binding",
     owner.toBuffer());
-  const roundId = 8n;
   const seed = Buffer.alloc(8);
   seed.writeBigUInt64LE(roundId);
   const [roundAddress, roundBump] = pda("round", seed);
@@ -83,7 +82,7 @@ function fixture() {
 }
 
 test("server witness takes immutable referral and round facts from chain accounts", async () => {
-  const f = fixture();
+  const f = fixture(0n);
   const witness = await f.resolve(f.owner, f.roundId);
   assert.equal(witness.referrer.toBase58(), f.referrer.toBase58());
   assert.equal(witness.epochIndex, 0n);

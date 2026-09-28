@@ -23,7 +23,7 @@ async function fixture() {
   const referrer = Keypair.generate().publicKey;
   const escrow = Keypair.generate().publicKey;
   const epoch = Keypair.generate().publicKey;
-  const roundId = 12n;
+  const roundId = 0n;
   const seed = Buffer.alloc(8);
   seed.writeBigUInt64LE(roundId);
   const [round, roundBump] = PublicKey.findProgramAddressSync([
@@ -128,6 +128,15 @@ test("owner V4 fallback accepts a revoked session but constructs only one wallet
     [f.session.toBase58(), false, false],
     [f.owner.toBase58(), false, true], [f.owner.toBase58(), true, true],
   ]);
+});
+
+test("owner fallback accepts a reviewed genesis ProgramData deployment at slot zero", async () => {
+  const f = await fixture();
+  f.data.writeBigUInt64LE(0n, 4);
+  const programDataSha256 = createHash("sha256").update(f.data).digest("hex");
+  const result = await prepareV4OwnerCashout({ ...f.input,
+    programDataSha256 });
+  assert.equal(result.position.roundId, 0n);
 });
 
 test("owner V4 fallback rejects code, network, session, and bet changes", async () => {

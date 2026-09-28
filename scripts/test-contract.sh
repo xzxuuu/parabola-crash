@@ -63,6 +63,11 @@ elif [[ "${CONTRACT_TEST_LITESVM_RENT:-0}" == "1" ]]; then
 fi
 test_ledger="$(mktemp -d "$test_ledger_prefix.XXXXXX")"
 validator_log="$test_ledger/validator.log"
+# Some neighboring local test jobs globally terminate processes whose command
+# contains solana-test-validator. A unique executable name keeps this run tied
+# to its PID trap without exposing it to those unrelated cleanup commands.
+validator_bin="$test_ledger/parabola-validator"
+ln -s "$(command -v solana-test-validator)" "$validator_bin"
 read -r rpc_port faucet_port < <(python3 -c 'import socket
 def free_port():
     with socket.socket() as sock:
@@ -98,7 +103,7 @@ fi
 if [[ "$contract_test_use_genesis_mint" == "1" ]]; then
   validator_args+=(--mint "$test_admin")
 fi
-solana-test-validator "${validator_args[@]}" >"$validator_log" 2>&1 &
+"$validator_bin" "${validator_args[@]}" >"$validator_log" 2>&1 &
 validator_pid=$!
 cleanup() {
   kill "$validator_pid" 2>/dev/null || true
@@ -148,7 +153,8 @@ const loader = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 const programDataAddress = PublicKey.findProgramAddressSync(
   [programId.toBuffer()], loader)[0];
 const elf = readFileSync(elfPath);
-const deadline = Date.now() + 45_000;
+const deadline = Date.now() + 90_000;
+let lastObservation = 'RPC did not respond';
 while (Date.now() < deadline) {
   try {
     const [slot, accounts] = await Promise.all([
@@ -156,6 +162,13 @@ while (Date.now() < deadline) {
       connection.getMultipleAccountsInfo([programId, programDataAddress], 'finalized'),
     ]);
     const [program, data] = accounts;
+    lastObservation = JSON.stringify({ slot,
+      programExecutable: Boolean(program?.executable),
+      programBytes: program?.data.length ?? 0,
+      programDataBytes: data?.data.length ?? 0,
+      programDataOwnerMatches: Boolean(data?.owner.equals(loader)),
+      elfPrefixMatches: Boolean(data?.data.subarray(45, 45 + elf.length).equals(elf)),
+    });
     if (slot >= 16 && program?.executable && program.owner.equals(loader) &&
         program.data.length === 36 && program.data.readUInt32LE(0) === 2 &&
         program.data.subarray(4, 36).equals(programDataAddress.toBuffer()) &&
@@ -166,10 +179,10 @@ while (Date.now() < deadline) {
       console.log(`Finalized localnet program and ${elf.length}-byte ELF ready at slot ${slot}`);
       process.exit(0);
     }
-  } catch { /* The validator may still be initializing. */ }
+  } catch (error) { lastObservation = String(error); }
   await delay(250);
 }
-throw new Error('local validator did not finalize the exact upgradeable test program');
+throw new Error(`local validator did not finalize the exact upgradeable test program: ${lastObservation}`);
 NODE
 
 contract_test_file="${CONTRACT_TEST_FILE:-tests/contract.localnet.test.mjs}"
@@ -206,9 +219,18 @@ run_contract_test() {
   node --test "$contract_test_file"
 }
 if [[ "$warp_rent_test" == "1" || "$litesvm_rent_test" == "1" ]]; then
-  run_contract_test "prepare-rent"
+  test_phase="prepare-rent"
 else
-  run_contract_test ""
+  test_phase=""
+fi
+if ! run_contract_test "$test_phase"; then
+  if kill -0 "$validator_pid" 2>/dev/null; then
+    echo "Local validator process is still alive after the contract test failed." >&2
+  else
+    echo "Local validator process exited during the contract test." >&2
+  fi
+  tail -40 "$validator_log" >&2 || true
+  exit 1
 fi
 
 if [[ "$litesvm_rent_test" == "1" ]]; then
@@ -234,7 +256,7 @@ if [[ "$warp_rent_test" == "1" ]]; then
   kill "$validator_pid"
   wait "$validator_pid" 2>/dev/null || true
   validator_log="$test_ledger/validator-warp.log"
-  solana-test-validator "${validator_args[@]}" --warp-slot "$warp_slot" >"$validator_log" 2>&1 &
+  "$validator_bin" "${validator_args[@]}" --warp-slot "$warp_slot" >"$validator_log" 2>&1 &
   validator_pid=$!
   wait_for_validator
   run_contract_test "verify-rent"

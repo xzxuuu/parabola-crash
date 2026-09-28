@@ -13,6 +13,7 @@ import { SourceOnlyMixedV4SettlementExecutor } from
 import { SourceOnlyMixedV4SettlementGateway } from
   '../apps/engine/src/mixed-v4-settlement.ts';
 import { EngineStore } from '../apps/engine/src/store.ts';
+import { prepareV4OwnerCashout } from '../apps/web/src/lib/v4-owner-cashout.ts';
 
 const idl = JSON.parse(readFileSync(process.env.CONTRACT_TEST_IDL_PATH ??
   new URL('../target/idl/crash_bankroll.json', import.meta.url)));
@@ -301,6 +302,7 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
         systemProgram: SystemProgram.programId }).signers([funder]).rpc();
     await program.methods.activateReferralEscrowV4()
       .accountsStrict({ router, escrow, epoch, admin }).rpc();
+    console.log('V4 localnet: campaign activated');
     await waitForSlot(connection, start + 2);
     const idlBytes = readFileSync(process.env.CONTRACT_TEST_IDL_PATH ??
       new URL('../target/idl/crash_bankroll.json', import.meta.url));
@@ -356,6 +358,7 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
     let roundId = 0;
     for (; roundId < 4 && !playWin; roundId += 1) {
       const current = await openRound(roundId);
+      if (roundId === 0) console.log('V4 localnet: round zero opened');
       const beforePlay = await program.account.playAccount.fetch(play);
       const beforeVault = await connection.getBalance(vault, 'confirmed');
       if (roundId === 0) {
@@ -373,6 +376,7 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
       const sponsorBefore = await connection.getBalance(sponsor.publicKey, 'confirmed');
       await playPlacement(current, current.playBet, play, session,
         binding, ownerVolume, delegate);
+      if (roundId === 0) console.log('V4 localnet: round-zero Play Bet placed');
       const sponsorAfter = await connection.getBalance(sponsor.publicKey, 'confirmed');
       assert.ok(sponsorAfter < sponsorBefore, 'sponsor funded PlayBetV4 rent');
       const placed = await program.account.playBetV4.fetch(current.playBet);
@@ -421,14 +425,46 @@ test('V4 Play Balance wagers share direct owner volume and settle or refund with
           .signers([delegate, sponsor]).rpc();
       }
       await waitForSlot(connection, current.roundStart + 2);
+      if (roundId === 0) console.log('V4 localnet: first flight started');
       await assert.rejects(program.methods.requestReferralPlayCashoutV4()
         .accountsStrict({ round: current.round, playBetV4: current.playBet,
           session, authority: stranger.publicKey, sponsor: sponsor.publicKey })
         .signers([stranger, sponsor]).rpc(), /InvalidPlaySession/);
-      await program.methods.requestReferralPlayCashoutV4()
-        .accountsStrict({ round: current.round, playBetV4: current.playBet,
-          session, authority: delegate.publicKey, sponsor: sponsor.publicKey })
-        .signers([delegate, sponsor]).rpc();
+      if (roundId === 0) {
+        await program.methods.revokePlaySession()
+          .accountsStrict({ session, owner: owner.publicKey })
+          .signers([owner]).rpc();
+        console.log('V4 localnet: owner revoked delegate');
+        await assert.rejects(program.methods.requestReferralPlayCashoutV4()
+          .accountsStrict({ round: current.round, playBetV4: current.playBet,
+            session, authority: delegate.publicKey, sponsor: sponsor.publicKey })
+          .signers([delegate, sponsor]).rpc(), /PlaySessionExpired/,
+        'the revoked delegate cannot cash out');
+        const candidate = await prepareV4OwnerCashout({ connection, programId,
+          owner: owner.publicKey, roundId: BigInt(roundId),
+          expectedGenesisHash: await connection.getGenesisHash(),
+          programDataSha256: sha(programDataInfo.data).toString('hex'),
+          idlSha256: sha(idlBytes).toString('hex'), idlBytes });
+        console.log('V4 localnet: owner fallback prepared');
+        assert.equal(candidate.position.kind, 'present');
+        assert.equal(candidate.position.outcome, 'open');
+        const signature = await connection.sendTransaction(candidate.transaction,
+          [owner], { skipPreflight: false, preflightCommitment: 'confirmed' });
+        const confirmation = await connection.confirmTransaction({ signature,
+          blockhash: candidate.transaction.recentBlockhash,
+          lastValidBlockHeight: candidate.lastValidBlockHeight }, 'confirmed');
+        assert.equal(confirmation.value.err, null,
+          'the owner fallback must land after delegate revocation');
+        await program.methods.authorizePlaySession(delegate.publicKey,
+          bn(sessionExpiry), bn(stake), bn(2_000_000_000))
+          .accountsStrict({ play, session, owner: owner.publicKey,
+            systemProgram: SystemProgram.programId }).signers([owner]).rpc();
+      } else {
+        await program.methods.requestReferralPlayCashoutV4()
+          .accountsStrict({ round: current.round, playBetV4: current.playBet,
+            session, authority: delegate.publicKey, sponsor: sponsor.publicKey })
+          .signers([delegate, sponsor]).rpc();
+      }
       const requested = (await program.account.playBetV4.fetch(current.playBet)).requestedBps;
       assert.ok(requested > 10_000 && requested <= 30_000);
       if (roundId === 0) {

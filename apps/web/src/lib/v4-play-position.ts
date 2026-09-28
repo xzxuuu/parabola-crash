@@ -67,7 +67,7 @@ async function checked(data: ChainAccount, programId: PublicKey,
 
 export function v4PlayPositionAddresses(programId: PublicKey, owner: PublicKey,
   roundId: bigint) {
-  if (typeof roundId !== "bigint" || roundId < 1n || roundId > U64_MAX ||
+  if (typeof roundId !== "bigint" || roundId < 0n || roundId > U64_MAX ||
       programId.equals(PublicKey.default) || owner.equals(PublicKey.default)) {
     throw new Error("V4 Play position query identity is invalid.");
   }

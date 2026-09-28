@@ -124,7 +124,7 @@ export class SourceOnlyV4CashoutTicketPool {
       throw new Error("V4 cashout ticket preparation is unavailable");
     }
     const row = this.placement(placementKey);
-    if (typeof roundId !== "bigint" || roundId < 1n ||
+    if (typeof roundId !== "bigint" || roundId < 0n ||
         roundId > 0xffff_ffff_ffff_ffffn) {
       throw new Error("V4 cashout round id is invalid");
     }

@@ -22,7 +22,7 @@ function fixture() {
     expiresAtSlot: 1_000n, maxStake: 20_000_000n,
     maxCumulativeStake: 100_000_000n, usedStake: 0n,
     active: true }, 100n);
-  const position = { placementKey: "finalized-placement", roundId: 12n,
+  const position = { placementKey: "finalized-placement", roundId: 0n,
     round, playBet, sponsor, programDataSha256: "ef".repeat(32),
     idlSha256: "cd".repeat(32) };
   const capability = () => ({ version: 4, enabled: true,
@@ -100,7 +100,7 @@ test("V4 browser click uses the delivered ticket during an in-flight refresh onc
     capabilities: async () => f.capability(),
     async offer(input) {
       assert.equal(input.placementKey, f.position.placementKey);
-      assert.equal(input.roundId, "12");
+      assert.equal(input.roundId, "0");
       assert.equal(input.transactionBase64, "AQID");
       if (++offers === 1) return f.challenge("ab".repeat(32));
       markRefreshStarted();
@@ -147,7 +147,7 @@ test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () =
   const api = createV4CashoutTicketHttpApi("http://localhost:8787",
     fetcher as typeof fetch);
   assert.deepEqual(await api.capabilities(), { version: 4, enabled: true });
-  await api.offer({ placementKey: "placement", roundId: "12",
+  await api.offer({ placementKey: "placement", roundId: "0",
     transactionBase64: "AQID" });
   await api.click({ placementKey: "placement", nonce: "n",
     delegateSignatureBase64url: "signature" });
@@ -159,7 +159,7 @@ test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () =
     "http://localhost:8787/api/play-v4/cashout-status?placementKey=placement%2Fkey",
   ]);
   assert.deepEqual(JSON.parse(String(calls[1]!.init.body)), {
-    placementKey: "placement", roundId: "12", transactionBase64: "AQID",
+    placementKey: "placement", roundId: "0", transactionBase64: "AQID",
   });
   for (const call of calls) {
     assert.equal(call.init.cache, "no-store");
