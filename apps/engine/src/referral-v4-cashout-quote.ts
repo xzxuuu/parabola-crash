@@ -10,7 +10,8 @@ import { inspectV4SponsoredCashout, type V4CashoutExpected,
 import type { V4SponsorPlacementPins } from "./referral-v4-sponsor-gateway.ts";
 import { decodePlayBetV4, PLAY_BET_V4_ACCOUNT_BYTES }
   from "./referral-v4-settlement.ts";
-import { decodeRound } from "./solana.ts";
+import { decodePlayBet, decodeRound, PLAY_BET_ACCOUNT_BYTES }
+  from "./solana.ts";
 
 /** Source-only dual-RPC eligibility and fee quote. No signing, sending, or
  * live relay integration. Its snapshots cannot guarantee later inclusion. */
@@ -151,14 +152,18 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
     Buffer.from("round"), roundSeed,
   ], program)[1];
   const betBump = PublicKey.findProgramAddressSync([
-    Buffer.from("play_bet_v4"), roundAddress.toBuffer(), owner.toBuffer(),
+    Buffer.from(inspected.routeKind === "unbound" ? "play_bet" : "play_bet_v4"),
+    roundAddress.toBuffer(), owner.toBuffer(),
   ], program)[1];
   const sessionBump = PublicKey.findProgramAddressSync([
     Buffer.from("play_session"), owner.toBuffer(),
   ], program)[1];
   const round = decodeRound(account(roundInfo ?? null, program, "Round", 191, roundBump));
-  const bet = decodePlayBetV4(account(betInfo ?? null, program,
-    "PlayBetV4", PLAY_BET_V4_ACCOUNT_BYTES, betBump));
+  const bet = inspected.routeKind === "unbound"
+    ? decodePlayBet(account(betInfo ?? null, program,
+      "PlayBet", PLAY_BET_ACCOUNT_BYTES, betBump))
+    : decodePlayBetV4(account(betInfo ?? null, program,
+      "PlayBetV4", PLAY_BET_V4_ACCOUNT_BYTES, betBump));
   const session = account(sessionInfo ?? null, program, "PlaySession", 106, sessionBump);
   if (round.id !== expectedRoundId || round.state !== 0 ||
       round.endSlot <= round.startSlot ||
@@ -166,12 +171,14 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
         Buffer.from("round"), roundSeed,
       ], program)[0]) ||
       !bet.round.equals(roundAddress) || !bet.player.equals(owner) ||
+      !bet.delegate.equals(delegate) ||
       !bet.rentPayer.equals(sponsor) || bet.settled || bet.requestedBps !== 0 ||
-      bet.placedSlot === 0n ||
+      (inspected.routeKind === "referral" &&
+        (!("placedSlot" in bet) || bet.placedSlot === 0n)) ||
       !new PublicKey(session.subarray(8, 40)).equals(owner) ||
       !new PublicKey(session.subarray(40, 72)).equals(delegate) ||
       session[104] !== 1) {
-    fail("round, PlayBetV4, or delegated session is not cashout eligible");
+    fail("round, PlayBet, or delegated session is not cashout eligible");
   }
   const expiresAt = session.readBigUInt64LE(72);
   if (!sponsorInfo || sponsorInfo.executable ||

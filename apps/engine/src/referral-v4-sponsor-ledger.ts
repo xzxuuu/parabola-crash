@@ -230,6 +230,7 @@ export const V4_UNBOUND_CAMPAIGN = "unbound-play-v4";
 const CLOSE_ACTION = "close_referral_play_bet_v4";
 const UNBOUND_CLOSE_ACTION = "close_play_bet";
 const CASHOUT_ACTION = "request_referral_play_cashout_v4";
+const UNBOUND_CASHOUT_ACTION = "request_play_cashout";
 const ABSENCE_SCAN_HALT = "V4 sponsor absence proof in progress";
 const CLOSE_ABSENCE_SCAN_HALT = "V4 sponsor close absence proof in progress";
 const CASHOUT_ABSENCE_SCAN_HALT = "V4 sponsor cashout absence proof in progress";
@@ -238,6 +239,8 @@ const RESTART_RECONCILIATION_HALT =
 const CLOSE_DISC = createHash("sha256").update(`global:${CLOSE_ACTION}`).digest().subarray(0, 8);
 const UNBOUND_CLOSE_DISC = createHash("sha256").update(`global:${UNBOUND_CLOSE_ACTION}`).digest().subarray(0, 8);
 const CASHOUT_DISC = createHash("sha256").update(`global:${CASHOUT_ACTION}`).digest().subarray(0, 8);
+const UNBOUND_CASHOUT_DISC = createHash("sha256")
+  .update(`global:${UNBOUND_CASHOUT_ACTION}`).digest().subarray(0, 8);
 const statuses = new Set<V4SponsorIntentStatus>([
   "reserved_unsigned", "signed", "finalized_success", "finalized_failure", "rent_recovered",
   "proven_absent",
@@ -510,7 +513,6 @@ function checkedCashoutRow(row: CashoutRow | undefined,
   if (!row) return null;
   if (!Number.isSafeInteger(row.attempt) || row.attempt < 0 ||
       !Number.isSafeInteger(row.created_at) || row.created_at < 0 ||
-      row.cashout_key !== JSON.stringify([row.placement_key, row.attempt, CASHOUT_ACTION]) ||
       !["reserved_unsigned", "signed", "finalized_success", "finalized_failure",
         "proven_absent"]
         .includes(row.status) ||
@@ -545,7 +547,12 @@ function checkedCashoutRow(row: CashoutRow | undefined,
       delegate.instructions.length < 1 || delegate.instructions.length > 3 ||
       delegate.instructions.slice(0, -1).some((ix) =>
         !ix.programId.equals(ComputeBudgetProgram.programId) || ix.keys.length !== 0) ||
-      !game?.programId.equals(program) || !game.data.equals(CASHOUT_DISC) ||
+      !game?.programId.equals(program) ||
+      !(game.data.equals(CASHOUT_DISC) ||
+        game.data.equals(UNBOUND_CASHOUT_DISC)) ||
+      row.cashout_key !== JSON.stringify([row.placement_key, row.attempt,
+        game.data.equals(UNBOUND_CASHOUT_DISC)
+          ? UNBOUND_CASHOUT_ACTION : CASHOUT_ACTION]) ||
       game.keys.length !== 5 ||
       !game.keys[3]?.isSigner || game.keys[3].isWritable ||
       !game.keys[4]?.pubkey.equals(sponsor) ||
@@ -918,32 +925,42 @@ export class V4SponsorLedger {
   }
 
   private getCashoutRow(key: string): CashoutRow | null {
-    return checkedCashoutRow(this.db.prepare("SELECT * FROM v4_sponsor_cashout_intents WHERE cashout_key = ?")
+    const row = checkedCashoutRow(this.db.prepare("SELECT * FROM v4_sponsor_cashout_intents WHERE cashout_key = ?")
       .get(key) as CashoutRow | undefined, this.identity);
+    if (row) this.assertCashoutPlacementLink(row);
+    return row;
+  }
+
+  private assertCashoutPlacementLink(row: CashoutRow): void {
+    const placed = this.getRow(row.placement_key);
+    if (!placed || (placed.status !== "finalized_success" &&
+        placed.status !== "rent_recovered")) {
+      throw new Error("V4 sponsor cashout is not linked to a finalized placement");
+    }
+    const game = Transaction.from(Buffer.from(row.delegate_signed_transaction))
+      .instructions.at(-1)!;
+    if (!game.data.equals(placed.route_kind === "unbound"
+      ? UNBOUND_CASHOUT_DISC : CASHOUT_DISC)) {
+      throw new Error("V4 sponsor cashout route differs from placement");
+    }
+    const session = PublicKey.findProgramAddressSync([
+      Buffer.from("play_session"), new PublicKey(placed.owner).toBuffer(),
+    ], new PublicKey(this.identity.programId))[0];
+    if (!game.keys[0]?.pubkey.equals(new PublicKey(placed.round)) ||
+        game.keys[0].isWritable || game.keys[0].isSigner ||
+        !game.keys[1]?.pubkey.equals(new PublicKey(placed.play_bet_address)) ||
+        !game.keys[1].isWritable || game.keys[1].isSigner ||
+        !game.keys[2]?.pubkey.equals(session) ||
+        game.keys[2].isWritable || game.keys[2].isSigner) {
+      throw new Error("V4 sponsor cashout journal placement link is corrupt");
+    }
   }
 
   private allCashoutRows(): CashoutRow[] {
     return (this.db.prepare("SELECT * FROM v4_sponsor_cashout_intents").all() as CashoutRow[])
       .map((row) => {
         const checked = checkedCashoutRow(row, this.identity)!;
-        const placed = this.getRow(checked.placement_key);
-        if (!placed || (placed.status !== "finalized_success" &&
-            placed.status !== "rent_recovered")) {
-          throw new Error("V4 sponsor cashout is not linked to a finalized placement");
-        }
-        const game = Transaction.from(Buffer.from(checked.delegate_signed_transaction))
-          .instructions.at(-1)!;
-        const session = PublicKey.findProgramAddressSync([
-          Buffer.from("play_session"), new PublicKey(placed.owner).toBuffer(),
-        ], new PublicKey(this.identity.programId))[0];
-        if (!game.keys[0]?.pubkey.equals(new PublicKey(placed.round)) ||
-            game.keys[0].isWritable || game.keys[0].isSigner ||
-            !game.keys[1]?.pubkey.equals(new PublicKey(placed.play_bet_address)) ||
-            !game.keys[1].isWritable || game.keys[1].isSigner ||
-            !game.keys[2]?.pubkey.equals(session) ||
-            game.keys[2].isWritable || game.keys[2].isSigner) {
-          throw new Error("V4 sponsor cashout journal placement link is corrupt");
-        }
+        this.assertCashoutPlacementLink(checked);
         return checked;
       });
   }
@@ -1003,7 +1020,9 @@ export class V4SponsorLedger {
         transaction.instructions.slice(0, -1).some((ix) =>
           !ix.programId.equals(ComputeBudgetProgram.programId) || ix.keys.length !== 0) ||
         !game?.programId.equals(new PublicKey(this.identity.programId)) ||
-        !game.data.equals(CASHOUT_DISC) || game.keys.length !== 5 ||
+        !(game.data.equals(CASHOUT_DISC) ||
+          game.data.equals(UNBOUND_CASHOUT_DISC)) ||
+        game.keys.length !== 5 ||
         !game.keys[3]?.pubkey.equals(transaction.signatures[1].publicKey) ||
         !game.keys[3].isSigner || game.keys[3].isWritable ||
         !game.keys[4]?.pubkey.equals(new PublicKey(this.identity.sponsor)) ||
@@ -1020,7 +1039,9 @@ export class V4SponsorLedger {
       if (meta.halt_reason !== null) throw new Error(`V4 sponsor unavailable: ${meta.halt_reason}`);
       if (nowMs < meta.last_clock_ms) throw new Error("V4 sponsor cashout clock moved backwards");
       const placed = this.getRow(input.placementKey);
-      if (!placed || placed.route_kind !== "referral" ||
+      if (!placed ||
+          !game.data.equals(placed.route_kind === "unbound"
+            ? UNBOUND_CASHOUT_DISC : CASHOUT_DISC) ||
           placed.status !== "finalized_success" ||
           !game.keys[0]?.pubkey.equals(new PublicKey(placed.round)) ||
           game.keys[0].isWritable || game.keys[0].isSigner ||
@@ -1075,7 +1096,8 @@ export class V4SponsorLedger {
         throw new Error("V4 sponsor cashout wallet reserve would be breached");
       }
       const attempt = attempts.length;
-      const key = JSON.stringify([input.placementKey, attempt, CASHOUT_ACTION]);
+      const key = JSON.stringify([input.placementKey, attempt,
+        placed.route_kind === "unbound" ? UNBOUND_CASHOUT_ACTION : CASHOUT_ACTION]);
       this.db.prepare(`INSERT INTO v4_sponsor_cashout_intents (
         cashout_key,placement_key,attempt,message_sha256,
         delegate_signed_transaction,delegate_signed_sha256,

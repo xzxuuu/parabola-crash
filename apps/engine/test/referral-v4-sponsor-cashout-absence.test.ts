@@ -11,7 +11,7 @@ import { backupV4SponsorJournal } from "../src/referral-v4-sponsor-backup.ts";
 import { createV4SponsorBackupKey, encryptV4SponsorJournalBackup,
   restoreV4SponsorJournalBackup }
   from "../src/referral-v4-sponsor-encrypted-backup.ts";
-import { V4SponsorLedger, type V4SponsorLedgerLimits }
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN, type V4SponsorLedgerLimits }
   from "../src/referral-v4-sponsor-ledger.ts";
 import { proveV4SponsorCashoutAbsent, resolveProvenAbsentV4SponsorCashout,
   auditDurableV4SponsorCashoutAbsenceTranscript }
@@ -38,7 +38,8 @@ const limits: V4SponsorLedgerLimits = {
   uniqueOwnersPerEpoch: 10, uniqueOwnersPerReferrerEpoch: 10,
   ownerActionsPerWindow: 10, referrerActionsPerWindow: 10,
   globalActionsPerWindow: 10, actionWindowMs: 60_000,
-  campaigns: { A: { permanentLamports: 100_000n } },
+  campaigns: { A: { permanentLamports: 100_000n },
+    [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 100_000n } },
 };
 const identity = { genesisHash: DEVNET_GENESIS_HASH, programId: DEVNET_PROGRAM_ID,
   programDataSha256: sha(programData), sponsor: sponsor.publicKey.toBase58() };
@@ -71,14 +72,16 @@ function rpc(state: State): V4SponsorAbsenceRpc {
     },
   } as unknown as V4SponsorAbsenceRpc;
 }
-function cashoutTx(round: PublicKey, owner: PublicKey, bet: PublicKey) {
+function cashoutTx(round: PublicKey, owner: PublicKey, bet: PublicKey,
+  routeKind: "referral" | "unbound" = "referral") {
   const delegate = Keypair.generate();
   const [session] = PublicKey.findProgramAddressSync([
     Buffer.from("play_session"), owner.toBuffer(),
   ], program);
   const tx = new Transaction({ feePayer: sponsor.publicKey, recentBlockhash: address() });
   tx.add({ programId: program,
-    data: createHash("sha256").update("global:request_referral_play_cashout_v4")
+    data: createHash("sha256").update(routeKind === "unbound"
+      ? "global:request_play_cashout" : "global:request_referral_play_cashout_v4")
       .digest().subarray(0, 8),
     keys: [
       { pubkey: round, isSigner: false, isWritable: false },
@@ -90,22 +93,29 @@ function cashoutTx(round: PublicKey, owner: PublicKey, bet: PublicKey) {
   tx.partialSign(delegate);
   return tx;
 }
-function fixture(path = ":memory:", signed = true) {
+function fixture(path = ":memory:", signed = true,
+  routeKind: "referral" | "unbound" = "referral") {
   const ledger = new V4SponsorLedger(path, identity, limits);
   const round = new PublicKey(address());
   const owner = new PublicKey(address());
   const [bet] = PublicKey.findProgramAddressSync([
-    Buffer.from("play_bet_v4"), round.toBuffer(), owner.toBuffer(),
+    Buffer.from(routeKind === "unbound" ? "play_bet" : "play_bet_v4"),
+    round.toBuffer(), owner.toBuffer(),
   ], program);
   const placement = new Transaction({ feePayer: sponsor.publicKey,
     recentBlockhash: address() });
   placement.add(SystemProgram.transfer({ fromPubkey: sponsor.publicKey,
     toPubkey: Keypair.generate().publicKey, lamports: 1 }));
-  const placed = ledger.reserve({ campaign: "A", round: round.toBase58(),
-    owner: owner.toBase58(), referrer: address(), epochIndex: 1n,
-    playBetAddress: bet.toBase58(), ownerVolumeAddress: address(),
+  const placed = ledger.reserve({ routeKind,
+    campaign: routeKind === "unbound" ? V4_UNBOUND_CAMPAIGN : "A",
+    round: round.toBase58(), owner: owner.toBase58(),
+    referrer: routeKind === "unbound" ? owner.toBase58() : address(),
+    epochIndex: routeKind === "unbound" ? 0n : 1n,
+    playBetAddress: bet.toBase58(),
+    ownerVolumeAddress: routeKind === "unbound" ? bet.toBase58() : address(),
     message: placement.serializeMessage(), lastValidBlockHeight: 90n,
-    firstOwnerInEpoch: true, ownerRentLamports: 100n,
+    firstOwnerInEpoch: routeKind === "referral",
+    ownerRentLamports: routeKind === "unbound" ? 0n : 100n,
     playBetRentLamports: 200n, maximumFeeLamports: 10n,
     observedSponsorBalanceLamports: 100_000n, observedSlot: 50n,
     observedBlockHeight: 80n }, 1_000_000);
@@ -114,9 +124,11 @@ function fixture(path = ":memory:", signed = true) {
     { nowMs: 1_000_001, observedBlockHeight: 81n });
   ledger.recordFinalizedSuccess(placed.key, { signatureHex: placedSigned.signatureHex!,
     finalizedSlot: 95n, sponsorPreLamports: 100_000n,
-    sponsorPostLamports: 99_692n, feeLamports: 8n,
-    ownerRentLamports: 100n, playBetRentLamports: 200n });
-  const tx = cashoutTx(round, owner, bet);
+    sponsorPostLamports: routeKind === "unbound" ? 99_792n : 99_692n,
+    feeLamports: 8n,
+    ownerRentLamports: routeKind === "unbound" ? 0n : 100n,
+    playBetRentLamports: 200n });
+  const tx = cashoutTx(round, owner, bet, routeKind);
   const admitted = ledger.reserveCashoutFee({ placementKey: placed.key,
     delegateSignedTransaction: tx.serialize({ requireAllSignatures: false }),
     lastValidBlockHeight: 222n, observedSlot: 102n,
@@ -177,6 +189,19 @@ test("signed cashout absence releases fee only after checked expiry and replay",
       finalizedFloorBlockHeight: 224n,
       finalizedFloorBlockhash: block(124).blockhash }, 1_000_005);
     assert.equal(second.attempt, 1);
+  } finally { f.ledger.close(); }
+});
+
+test("unbound cashout absence burns the saved action and retains the wager", async () => {
+  const f = fixture(":memory:", true, "unbound");
+  try {
+    assert.match(f.admitted.key, /request_play_cashout/);
+    const proof = await f.prove();
+    resolveProvenAbsentV4SponsorCashout(f.ledger, proof, 1_000_004);
+    assert.equal(f.ledger.pendingWalletCommitmentLamports(), 0n);
+    assert.equal(f.ledger.snapshot(1_000_004).outstandingPlayBetRentLamports, 200n);
+    assert.equal(auditDurableV4SponsorCashoutAbsenceTranscript(f.ledger,
+      f.admitted.key).blockCount, 24);
   } finally { f.ledger.close(); }
 });
 

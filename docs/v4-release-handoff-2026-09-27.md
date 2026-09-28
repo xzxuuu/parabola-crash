@@ -296,10 +296,18 @@ account layout and PDA, the recorded sponsor rent payer, settlement retention,
 and exact rent return. Finalized failure charges its fee and retains the rent.
 The existing saved-byte retry and archival close-absence path cover both
 placement routes.
-Unbound cashout, private
+The source-only cashout path now derives the placement route from the sponsor
+journal. Unbound requests use `request_play_cashout`, the legacy PlayBet PDA
+and 186-byte account layout. The two-provider quote verifies the stored
+delegate, sponsor rent payer, live round, session, fee, code, and cutoff before
+the existing ticket and exclusive sponsor worker can save exact signed bytes.
+The journal binds the unbound action to the placement; finalized receipt and
+archival absence paths retain their fee-only accounting, and restart holds an
+uncertain signed request. No browser cashout route is enabled yet.
+Private
 runtime budget configuration, HTTP ingress, and browser routing remain open.
 No unbound route is enabled in the live V2 engine or V4 runtime.
-All 409 engine tests, engine typecheck, and the 128-file review-pin check pass
+All 415 engine tests, engine typecheck, and the 128-file review-pin check pass
 for this source snapshot.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and

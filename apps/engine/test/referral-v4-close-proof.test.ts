@@ -119,7 +119,7 @@ function makeFixture(path = ":memory:", policy = limits,
   return { ledger, placed, closeTx };
 }
 
-function cashoutTransaction() {
+function cashoutTransaction(routeKind: "referral" | "unbound" = "referral") {
   const delegate = Keypair.generate();
   const session = PublicKey.findProgramAddressSync([
     Buffer.from("play_session"), owner.toBuffer(),
@@ -127,11 +127,13 @@ function cashoutTransaction() {
   const tx = new Transaction({ feePayer: sponsor.publicKey,
     recentBlockhash: random() });
   tx.add({ programId: program,
-    data: createHash("sha256").update("global:request_referral_play_cashout_v4")
+    data: createHash("sha256").update(routeKind === "unbound"
+      ? "global:request_play_cashout" : "global:request_referral_play_cashout_v4")
       .digest().subarray(0, 8),
     keys: [
       { pubkey: round, isSigner: false, isWritable: false },
-      { pubkey: bet[0], isSigner: false, isWritable: true },
+      { pubkey: routeKind === "unbound" ? unboundBet[0] : bet[0],
+        isSigner: false, isWritable: true },
       { pubkey: session, isSigner: false, isWritable: false },
       { pubkey: delegate.publicKey, isSigner: true, isWritable: false },
       { pubkey: sponsor.publicKey, isSigner: true, isWritable: true },
@@ -213,6 +215,61 @@ test("cashout fee shares the sponsor budget and preserves delegate bytes", () =>
     assert.throws(() => ledger.reserveCashoutFee(
       cashoutFeeIntent(placed.key), 1_000_006), /already confirmed/);
   } finally { ledger.close(); }
+});
+
+test("unbound cashout journal binds the legacy action and finalized fee", async () => {
+  const policy: V4SponsorLedgerLimits = { ...limits,
+    campaigns: { ...limits.campaigns,
+      [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 1_000n } } };
+  const { ledger, placed } = makeFixture(":memory:", policy, "unbound");
+  try {
+    const tx = cashoutTransaction("unbound");
+    const admitted = ledger.reserveCashoutFee(cashoutFeeIntent(placed.key, tx),
+      1_000_002);
+    assert.match(admitted.key, /request_play_cashout/);
+    assert.deepEqual(ledger.reservedCashoutDelegateTransaction(admitted.key),
+      tx.serialize({ requireAllSignatures: false }));
+    tx.partialSign(sponsor);
+    ledger.recordSignedCashout(admitted.key, tx.serialize(),
+      { nowMs: 1_000_003, observedBlockHeight: 451n });
+    const a = cashoutReceiptRpc(tx, "http://127.0.0.1:8899");
+    const b = cashoutReceiptRpc(tx, "http://127.0.0.1:8898");
+    const result = await reconcileV4SponsorCashout(ledger, admitted.key,
+      a, b, "localnet", 1_000_005);
+    assert.equal(result.kind, "finalized_success");
+    assert.equal(ledger.snapshot(1_000_005).campaignPermanentLamports[V4_UNBOUND_CAMPAIGN],
+      13n);
+    assert.equal(ledger.pendingWalletCommitmentLamports(), 0n);
+    assert.throws(() => ledger.reserveCashoutFee(cashoutFeeIntent(
+      placed.key, cashoutTransaction()), 1_000_006),
+    /does not match a finalized sponsored PlayBet/);
+  } finally { ledger.close(); }
+});
+
+test("signed unbound cashout survives restart as a held exact-byte liability", () => {
+  const directory = mkdtempSync(join(tmpdir(), "v4-unbound-cashout-restart-"));
+  const path = join(directory, "sponsor.sqlite");
+  const policy: V4SponsorLedgerLimits = { ...limits,
+    campaigns: { ...limits.campaigns,
+      [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 1_000n } } };
+  const { ledger, placed } = makeFixture(path, policy, "unbound");
+  try {
+    const tx = cashoutTransaction("unbound");
+    const admitted = ledger.reserveCashoutFee(cashoutFeeIntent(placed.key, tx),
+      1_000_002);
+    tx.partialSign(sponsor);
+    ledger.recordSignedCashout(admitted.key, tx.serialize(),
+      { nowMs: 1_000_003, observedBlockHeight: 451n });
+    ledger.close();
+    const reopened = new V4SponsorLedger(path, identity, policy);
+    try {
+      assert.match(reopened.haltReason() ?? "", /reconcile on chain/);
+      assert.equal(reopened.pendingWalletCommitmentLamports(), 10n);
+      assert.equal(reopened.snapshot(1_000_004).pendingIntentCount, 1);
+      assert.throws(() => reopened.clearHaltAfterReconciliation(),
+        /need reconciliation/);
+    } finally { reopened.close(); }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("cashout admission cannot spend beyond placement's shared campaign cap", () => {

@@ -96,3 +96,35 @@ test("source-only V4 cashout refuses altered IDL, bet, signer, or extra instruct
   assert.throws(() => inspectV4SponsoredCashout(alreadySponsored.serialize(), pins, expected),
     /sponsor\/delegate signatures differ/);
 });
+
+test("unbound cashout accepts only the legacy PlayBet instruction and PDA", () => {
+  const action = "request_play_cashout";
+  const unboundDisc = createHash("sha256").update(`global:${action}`)
+    .digest().subarray(0, 8);
+  const unboundAbi = [["round", false, false], ["play_bet", true, false],
+    ["session", false, false], ["authority", false, true],
+    ["sponsor", true, true]] as const;
+  const unboundIdl = Buffer.from(JSON.stringify({ address: program.toBase58(),
+    metadata: { name: "crash_bankroll" }, instructions: [{
+      name: action, discriminator: [...unboundDisc],
+      accounts: unboundAbi.map(([name, writable, signer]) => ({
+        name, writable, signer })), args: [],
+    }],
+  }));
+  const unboundPins = { ...pins, idlBytes: unboundIdl,
+    idlSha256: createHash("sha256").update(unboundIdl).digest("hex") };
+  const round = keys()[0]!.pubkey;
+  const unboundKeys = keys();
+  unboundKeys[1] = { ...unboundKeys[1]!,
+    pubkey: pda("play_bet", round.toBuffer(), owner.toBuffer()) };
+  const unboundExpected = { ...expected, routeKind: "unbound" as const };
+  const raw = signedRequest(unboundKeys, unboundDisc);
+  const result = inspectV4SponsoredCashout(raw, unboundPins, unboundExpected);
+  assert.equal(result.routeKind, "unbound");
+  assert.equal(result.playBet, unboundKeys[1]!.pubkey.toBase58());
+  assert.throws(() => inspectV4SponsoredCashout(raw, unboundPins, expected),
+    /candidate cashout ABI differs/);
+  assert.throws(() => inspectV4SponsoredCashout(
+    signedRequest(unboundKeys, disc), unboundPins, unboundExpected),
+  /cashout instruction or arguments differ/);
+});

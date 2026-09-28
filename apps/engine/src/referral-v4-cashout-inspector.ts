@@ -8,8 +8,11 @@ import type { V4SponsorPlacementPins } from "./referral-v4-sponsor-gateway.ts";
  * budget fees, journal the exact signed bytes, and reconcile ambiguous sends. */
 export type V4CashoutExpected = Readonly<{
   sponsor: PublicKey; owner: PublicKey; delegate: PublicKey; roundId: bigint;
+  /** Omitted for existing referral callers. */
+  routeKind?: "referral" | "unbound";
 }>;
 export type InspectedV4Cashout = Readonly<{
+  routeKind: "referral" | "unbound";
   message: Buffer; recentBlockhash: string; owner: string; delegate: string;
   round: string; playBet: string; session: string;
   maximumFeeLamports: bigint;
@@ -20,14 +23,22 @@ export class V4CashoutPolicyError extends Error {}
 const fail = (reason: string): never => { throw new V4CashoutPolicyError(`V4 cashout: ${reason}`); };
 const DISC = createHash("sha256").update("global:request_referral_play_cashout_v4")
   .digest().subarray(0, 8);
+const UNBOUND_DISC = createHash("sha256").update("global:request_play_cashout")
+  .digest().subarray(0, 8);
 const ABI = [
   ["round", false, false], ["play_bet_v4", true, false],
   ["session", false, false], ["authority", false, true],
   ["sponsor", true, true],
 ] as const;
+const UNBOUND_ABI = [
+  ["round", false, false], ["play_bet", true, false],
+  ["session", false, false], ["authority", false, true],
+  ["sponsor", true, true],
+] as const;
 const U64_MAX = (1n << 64n) - 1n;
 
-function assertIdl(pins: V4SponsorPlacementPins): void {
+function assertIdl(pins: V4SponsorPlacementPins,
+  routeKind: "referral" | "unbound"): void {
   if (!(pins.programId instanceof PublicKey) || pins.programId.equals(PublicKey.default) ||
       !/^[0-9a-f]{64}$/.test(pins.programDataSha256) ||
       !/^[0-9a-f]{64}$/.test(pins.idlSha256) ||
@@ -44,14 +55,18 @@ function assertIdl(pins: V4SponsorPlacementPins): void {
       idl.metadata?.name !== "crash_bankroll" || !Array.isArray(idl.instructions)) {
     return fail("candidate IDL identity differs");
   }
+  const name = routeKind === "unbound" ? "request_play_cashout"
+    : "request_referral_play_cashout_v4";
+  const discriminator = routeKind === "unbound" ? UNBOUND_DISC : DISC;
+  const abi = routeKind === "unbound" ? UNBOUND_ABI : ABI;
   const matches = idl.instructions!.filter((ix) => ix && typeof ix === "object" &&
-    ix.name === "request_referral_play_cashout_v4");
+    ix.name === name);
   const ix = matches[0];
   if (matches.length !== 1 || !Array.isArray(ix?.discriminator) ||
-      !Buffer.from(ix.discriminator).equals(DISC) ||
-      !Array.isArray(ix.accounts) || ix.accounts.length !== ABI.length ||
+      !Buffer.from(ix.discriminator).equals(discriminator) ||
+      !Array.isArray(ix.accounts) || ix.accounts.length !== abi.length ||
       ix.accounts.some((entry, index) => {
-        const [name, writable, signer] = ABI[index]!;
+        const [name, writable, signer] = abi[index]!;
         const actual = entry as { name?: unknown; writable?: unknown; signer?: unknown };
         return !actual || typeof actual !== "object" ||
           actual.name !== name || Boolean(actual.writable) !== writable ||
@@ -84,7 +99,11 @@ function computeFee(instructions: TransactionInstruction[]): bigint {
 
 export function inspectV4SponsoredCashout(raw: Uint8Array,
   pins: V4SponsorPlacementPins, expected: V4CashoutExpected): InspectedV4Cashout {
-  assertIdl(pins);
+  const routeKind = expected?.routeKind ?? "referral";
+  if (routeKind !== "referral" && routeKind !== "unbound") {
+    fail("cashout route is invalid");
+  }
+  assertIdl(pins, routeKind);
   if (typeof pins.genesisHash !== "string" || !pins.genesisHash ||
       pins.genesisHash.length > 128 ||
       [expected.sponsor, expected.owner, expected.delegate].some((key) =>
@@ -112,8 +131,11 @@ export function inspectV4SponsoredCashout(raw: Uint8Array,
     fail("instruction count exceeds sponsor policy");
   }
   const game = tx.instructions.at(-1)!;
-  if (!game.programId.equals(pins.programId) || !game.data.equals(DISC) ||
-      game.keys.length !== ABI.length) fail("cashout instruction or arguments differ");
+  const discriminator = routeKind === "unbound" ? UNBOUND_DISC : DISC;
+  const abi = routeKind === "unbound" ? UNBOUND_ABI : ABI;
+  if (!game.programId.equals(pins.programId) ||
+      !game.data.equals(discriminator) ||
+      game.keys.length !== abi.length) fail("cashout instruction or arguments differ");
   const fee = computeFee(tx.instructions.slice(0, -1));
   const roundSeed = Buffer.alloc(8);
   roundSeed.writeBigUInt64LE(expected.roundId);
@@ -121,7 +143,8 @@ export function inspectV4SponsoredCashout(raw: Uint8Array,
     Buffer.from("round"), roundSeed,
   ], pins.programId)[0];
   const playBet = PublicKey.findProgramAddressSync([
-    Buffer.from("play_bet_v4"), round.toBuffer(), expected.owner.toBuffer(),
+    Buffer.from(routeKind === "unbound" ? "play_bet" : "play_bet_v4"),
+    round.toBuffer(), expected.owner.toBuffer(),
   ], pins.programId)[0];
   const session = PublicKey.findProgramAddressSync([
     Buffer.from("play_session"), expected.owner.toBuffer(),
@@ -129,11 +152,11 @@ export function inspectV4SponsoredCashout(raw: Uint8Array,
   const keys = [round, playBet, session, expected.delegate, expected.sponsor];
   for (const [index, key] of keys.entries()) {
     const actual = game.keys[index];
-    const [, writable, signer] = ABI[index]!;
+    const [, writable, signer] = abi[index]!;
     if (!actual.pubkey.equals(key) || actual.isWritable !== writable ||
         actual.isSigner !== signer) fail(`cashout account ${index} differs`);
   }
-  return { message: tx.serializeMessage(), recentBlockhash: tx.recentBlockhash!,
+  return { routeKind, message: tx.serializeMessage(), recentBlockhash: tx.recentBlockhash!,
     owner: expected.owner.toBase58(), delegate: expected.delegate.toBase58(),
     round: round.toBase58(), playBet: playBet.toBase58(), session: session.toBase58(),
     maximumFeeLamports: fee, programDataSha256: pins.programDataSha256,

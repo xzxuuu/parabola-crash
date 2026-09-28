@@ -16,7 +16,8 @@ import { assertClaimedV4CashoutTicketWindow, SourceOnlyV4CashoutTicket }
 import { reserveClaimedV4CashoutFee, sponsorSignableV4Cashout,
   verifyV4CashoutClickBalance }
   from "../src/referral-v4-cashout-lifecycle.ts";
-import { V4SponsorLedger } from "../src/referral-v4-sponsor-ledger.ts";
+import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN }
+  from "../src/referral-v4-sponsor-ledger.ts";
 import { V4SponsorWorkerLock } from "../src/referral-v4-sponsor-worker-lock.ts";
 import { V4SponsorSerialWorker }
   from "../src/referral-v4-sponsor-serial-worker.ts";
@@ -45,24 +46,28 @@ const programAccount = (data: Buffer, owner = program,
   data, owner, executable, lamports, rentEpoch: 0,
 });
 
-function fixture() {
+function fixture(routeKind: "referral" | "unbound" = "referral") {
   const sponsor = Keypair.generate();
   const delegate = Keypair.generate();
   const owner = Keypair.generate().publicKey;
   const roundId = 0n;
   const round = pda("round", u64(roundId));
-  const bet = pda("play_bet_v4", round[0].toBuffer(), owner.toBuffer());
+  const bet = pda(routeKind === "unbound" ? "play_bet" : "play_bet_v4",
+    round[0].toBuffer(), owner.toBuffer());
   const session = pda("play_session", owner.toBuffer());
   const blockhash = Keypair.generate().publicKey.toBase58();
   const floorHash = Keypair.generate().publicKey.toBase58();
   const previousHash = Keypair.generate().publicKey.toBase58();
-  const abi = [["round", false, false], ["play_bet_v4", true, false],
+  const abi = [["round", false, false],
+    [routeKind === "unbound" ? "play_bet" : "play_bet_v4", true, false],
     ["session", false, false], ["authority", false, true],
     ["sponsor", true, true]] as const;
+  const action = routeKind === "unbound" ? "request_play_cashout"
+    : "request_referral_play_cashout_v4";
   const idl = Buffer.from(JSON.stringify({ address: program.toBase58(),
     metadata: { name: "crash_bankroll" }, instructions: [{
-      name: "request_referral_play_cashout_v4",
-      discriminator: [...disc("global", "request_referral_play_cashout_v4")],
+      name: action,
+      discriminator: [...disc("global", action)],
       accounts: abi.map(([name, writable, signer]) => ({ name, writable, signer })),
       args: [],
     }],
@@ -72,7 +77,7 @@ function fixture() {
       isWritable: abi[index]![1], isSigner: abi[index]![2] }));
   const tx = new Transaction({ feePayer: sponsor.publicKey, recentBlockhash: blockhash });
   tx.add(new TransactionInstruction({ programId: program, keys,
-    data: disc("global", "request_referral_play_cashout_v4") }));
+    data: disc("global", action) }));
   tx.partialSign(delegate);
   const raw = tx.serialize({ requireAllSignatures: false, verifySignatures: false });
   const [dataAddress] = PublicKey.findProgramAddressSync([program.toBuffer()], loader);
@@ -90,21 +95,29 @@ function fixture() {
   u64(500n).copy(roundData, 48);
   u64(700n).copy(roundData, 56);
   roundData[190] = round[1];
-  const betData = Buffer.alloc(298);
-  disc("account", "PlayBetV4").copy(betData);
+  const betData = Buffer.alloc(routeKind === "unbound" ? 186 : 298);
+  disc("account", routeKind === "unbound" ? "PlayBet" : "PlayBetV4")
+    .copy(betData);
   round[0].toBuffer().copy(betData, 8);
   owner.toBuffer().copy(betData, 40);
   delegate.publicKey.toBuffer().copy(betData, 72);
   sponsor.publicKey.toBuffer().copy(betData, 104);
-  Keypair.generate().publicKey.toBuffer().copy(betData, 136);
-  Keypair.generate().publicKey.toBuffer().copy(betData, 168);
-  Keypair.generate().publicKey.toBuffer().copy(betData, 200);
-  u64(10_000_000n).copy(betData, 232);
-  betData.writeUInt32LE(30_000, 240);
-  u64(30_000_000n).copy(betData, 244);
-  u64(520n).copy(betData, 264);
-  u64(100_000n).copy(betData, 280);
-  betData[297] = bet[1];
+  if (routeKind === "unbound") {
+    u64(10_000_000n).copy(betData, 136);
+    betData.writeUInt32LE(30_000, 144);
+    u64(30_000_000n).copy(betData, 148);
+    betData[185] = bet[1];
+  } else {
+    Keypair.generate().publicKey.toBuffer().copy(betData, 136);
+    Keypair.generate().publicKey.toBuffer().copy(betData, 168);
+    Keypair.generate().publicKey.toBuffer().copy(betData, 200);
+    u64(10_000_000n).copy(betData, 232);
+    betData.writeUInt32LE(30_000, 240);
+    u64(30_000_000n).copy(betData, 244);
+    u64(520n).copy(betData, 264);
+    u64(100_000n).copy(betData, 280);
+    betData[297] = bet[1];
+  }
   const sessionData = Buffer.alloc(106);
   disc("account", "PlaySession").copy(sessionData);
   owner.toBuffer().copy(sessionData, 8);
@@ -127,7 +140,7 @@ function fixture() {
     programDataSha256: programHash,
     idlSha256: createHash("sha256").update(idl).digest("hex"), idlBytes: idl };
   const expected = { sponsor: sponsor.publicKey, owner,
-    delegate: delegate.publicKey, roundId };
+    delegate: delegate.publicKey, roundId, routeKind };
   const review = { minimumSponsorReserveLamports: 1_000_000n };
   const state = { finalProcessedSlot: 552, postFloorSlot: 0,
     processedSlotCalls: 0, auditBetMismatch: false,
@@ -145,7 +158,9 @@ function fixture() {
           value: addresses.map((address) => {
             const info = infos.get(address.toBase58()) ?? null;
             if (audit && state.auditBetMismatch && address.equals(bet[0])) {
-              return programAccount(Buffer.from(betData).fill(1, 280, 288));
+              return programAccount(Buffer.from(betData).fill(1,
+                routeKind === "unbound" ? 168 : 280,
+                routeKind === "unbound" ? 176 : 288));
             }
             if (state.wrongProgram && address.equals(dataAddress)) {
               return programAccount(Buffer.from(programData).fill(9, 45), loader);
@@ -189,6 +204,77 @@ test("V4 Play cashout quote binds code, bet, session, fee, and finalized floor a
   assert.throws(() => assertCertifiedV4CashoutQuote({ ...result }), /not produced intact/);
   result.inspected.message[0] ^= 1;
   assert.throws(() => assertCertifiedV4CashoutQuote(result), /not produced intact/);
+});
+
+test("unbound quote verifies legacy PlayBet and the same delegate authority", async () => {
+  const f = fixture("unbound");
+  const quote = await quoteV4PlayCashout(f.raw, f.pins, f.expected,
+    f.review, f.rpcs);
+  assert.equal(quote.inspected.routeKind, "unbound");
+  assert.equal(quote.inspected.playBet, f.bet.toBase58());
+  assert.equal(quote.maxCashoutBps, 30_000);
+  const wrong = f.infos.get(f.bet.toBase58())!;
+  const altered = Buffer.from(wrong.data);
+  Keypair.generate().publicKey.toBuffer().copy(altered, 72);
+  f.infos.set(f.bet.toBase58(), programAccount(altered));
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins, f.expected,
+    f.review, f.rpcs), /delegated session is not cashout eligible/);
+});
+
+test("cashout ticket pool derives unbound route from the finalized placement", async () => {
+  const f = fixture("unbound");
+  const directory = mkdtempSync(join(tmpdir(), "v4-unbound-cashout-pool-"));
+  const journal = join(directory, "sponsor.sqlite");
+  const ledger = new V4SponsorLedger(journal, {
+    genesisHash: DEVNET_GENESIS_HASH, programId: DEVNET_PROGRAM_ID,
+    programDataSha256: f.pins.programDataSha256,
+    sponsor: f.sponsor.publicKey.toBase58(),
+  }, { rollingDayPermanentLamports: 100_000n,
+    outstandingPlayBetRentLamports: 100_000n,
+    minimumWalletReserveLamports: 100n,
+    uniqueOwnersPerEpoch: 3, uniqueOwnersPerReferrerEpoch: 3,
+    ownerActionsPerWindow: 5, referrerActionsPerWindow: 5,
+    globalActionsPerWindow: 10, actionWindowMs: 60_000,
+    campaigns: { [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 100_000n } },
+  });
+  try {
+    const placement = new Transaction({ feePayer: f.sponsor.publicKey,
+      recentBlockhash: Keypair.generate().publicKey.toBase58() });
+    placement.add(SystemProgram.transfer({ fromPubkey: f.sponsor.publicKey,
+      toPubkey: Keypair.generate().publicKey, lamports: 1 }));
+    const placed = ledger.reserve({ routeKind: "unbound",
+      campaign: V4_UNBOUND_CAMPAIGN, round: f.round.toBase58(),
+      owner: f.owner.toBase58(), referrer: f.owner.toBase58(),
+      epochIndex: 0n, playBetAddress: f.bet.toBase58(),
+      ownerVolumeAddress: f.bet.toBase58(),
+      message: placement.serializeMessage(), lastValidBlockHeight: 900n,
+      firstOwnerInEpoch: false, ownerRentLamports: 0n,
+      playBetRentLamports: 200n, maximumFeeLamports: 10n,
+      observedSponsorBalanceLamports: 2_000_000n,
+      observedSlot: 520n, observedBlockHeight: 750n }, 1_000_000);
+    placement.sign(f.sponsor);
+    const signed = ledger.recordSigned(placed.key, placement.serialize(),
+      { nowMs: 1_000_001, observedBlockHeight: 751n });
+    ledger.recordFinalizedSuccess(placed.key, {
+      signatureHex: signed.signatureHex!, finalizedSlot: 530n,
+      sponsorPreLamports: 2_000_000n,
+      sponsorPostLamports: 1_999_792n,
+      feeLamports: 8n, ownerRentLamports: 0n,
+      playBetRentLamports: 200n });
+    let route: string | undefined;
+    const pool = new SourceOnlyV4CashoutTicketPool(ledger, {
+      async prepareCashoutTicket(_raw, _pins, expected) {
+        route = expected.routeKind;
+        const quote = await quoteV4PlayCashout(f.raw, f.pins,
+          expected, f.review, f.rpcs);
+        return new SourceOnlyV4CashoutTicket(quote, f.raw);
+      },
+      async cashout() { throw new Error("unused"); },
+    }, f.pins, f.review);
+    const prepared = await pool.offer(placed.key, 0n, f.raw);
+    assert.equal(route, "unbound");
+    assert.equal(prepared.playBet, f.bet.toBase58());
+  } finally { ledger.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("V4 Play cashout quote refuses provider disagreement, changed code, and lost cutoff", async () => {

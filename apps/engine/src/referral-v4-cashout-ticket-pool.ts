@@ -18,6 +18,7 @@ import { SourceOnlyV4CashoutTicket }
 type TicketWorker = Pick<V4SponsorSerialWorker,
   "prepareCashoutTicket" | "cashout">;
 type PlacementRow = { owner: string; round: string;
+  route_kind: "referral" | "unbound";
   play_bet_address: string; status: string };
 type Entry = { ticket: SourceOnlyV4CashoutTicket;
   scope: V4CashoutClickScope; expiresAtMono: number };
@@ -82,10 +83,12 @@ export class SourceOnlyV4CashoutTicketPool {
     if (typeof key !== "string" || key.length === 0 || key.length > 512) {
       throw new Error("V4 cashout placement key is invalid");
     }
-    const row = this.ledger.db.prepare(`SELECT owner,round,play_bet_address,status
+    const row = this.ledger.db.prepare(`SELECT owner,round,play_bet_address,
+      route_kind,status
       FROM v4_sponsor_intents WHERE intent_key=?`).get(key) as
       PlacementRow | undefined;
-    if (!row || row.status !== "finalized_success") {
+    if (!row || row.status !== "finalized_success" ||
+        (row.route_kind !== "referral" && row.route_kind !== "unbound")) {
       throw new Error("V4 cashout requires a finalized sponsored placement");
     }
     const pending = this.ledger.db.prepare(`SELECT 1 FROM
@@ -140,7 +143,8 @@ export class SourceOnlyV4CashoutTicketPool {
       delegate = signed.signatures[1]!.publicKey;
     } catch { throw new Error("V4 cashout delegate-signed transaction is malformed"); }
     const expected = { sponsor: new PublicKey(this.ledger.identity.sponsor),
-      owner: new PublicKey(row.owner), delegate, roundId };
+      owner: new PublicKey(row.owner), delegate, roundId,
+      routeKind: row.route_kind };
     const generation = (this.generations.get(placementKey) ?? 0) + 1;
     this.generations.set(placementKey, generation);
     this.inflightQuotes++;
@@ -156,6 +160,7 @@ export class SourceOnlyV4CashoutTicketPool {
       }
       const current = this.placement(placementKey);
       if (current.owner !== row.owner || current.round !== row.round ||
+          current.route_kind !== row.route_kind ||
           current.play_bet_address !== row.play_bet_address ||
           identity.owner !== row.owner || identity.round !== row.round ||
           identity.playBet !== row.play_bet_address ||
