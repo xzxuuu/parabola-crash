@@ -249,6 +249,18 @@ so opening the Play Balance controls does not widen the history panel or leave
 a gap under the graph. Desktop inspection with those controls expanded showed
 the panels aligned; the mobile grid keeps graph, bet, and history in that order.
 
+During the paused-trial audit, Brave still showed `Session Ready` for a grant
+whose expiry slot had passed and whose allowance was zero. The betting control
+was disabled, but the status label gave a false impression of readiness. The
+UI now reports `Expired · reauthorize` or `Limit used · reauthorize` and
+requires a nonexpired, funded grant for the Ready state. The updated site
+build passed. A transient RPC timeout during round-657 settlement cleared on
+engine restart; round 658 subsequently revealed and settled with zero backlog.
+The supervised round-opening cap of 80 for 24 hours was reached, and the
+engine was stopped after round 658 settled. No further betting test is
+requested while the user has asked to pause betting. The site remains up for
+read-only review and wallet balance access.
+
 ## Remaining gates
 
 - Repeat early ticket preflight and owner fallback under normal browser use,

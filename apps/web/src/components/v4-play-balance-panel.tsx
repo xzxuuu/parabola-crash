@@ -169,8 +169,14 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     cashoutWindowPhase(positionWindow, cashoutObservedSlot) === "closed");
   const flightOpen = Boolean(positionWindow &&
     cashoutWindowPhase(positionWindow, cashoutObservedSlot) === "open");
-  const sessionReady = Boolean(sessionRef.current && grant?.active &&
+  const sessionDelegateMatches = Boolean(sessionRef.current && grant?.active &&
     grant.delegate.equals(sessionRef.current.delegate));
+  const sessionExpired = Boolean(grant?.active && observed !== null &&
+    grant.expiresAtSlot <= observed + 3n);
+  const sessionSpent = Boolean(grant?.active &&
+    grant.maxCumulativeStake - grant.usedStake < 10_000_000n);
+  const sessionReady = Boolean(sessionDelegateMatches && observed !== null &&
+    !sessionExpired && !sessionSpent);
   const flowRoute = flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
     ? "unbound" : "referral";
   const canPlace = Boolean(activation && playRoute && owner && live && accountLoaded &&
@@ -694,7 +700,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     {!deployment ? <div className={styles.preview} role="status"><strong>V4 unavailable</strong><p>{deploymentError}</p></div> : <>
       {sponsorError && <div className={styles.preview} role="status"><strong>Popup-free play paused</strong><p>{sponsorError} On-chain recovery and wallet controls remain available.</p></div>}
       <div className={styles.balance}><span>PLAY BALANCE</span><strong>{balance ? formatSol(balance.balance, 4) : accountLoaded ? "0.0000" : "—"}<small> SOL</small></strong><p>Settled payouts return here. Wallet approval is needed only to fund, change a session, or withdraw.</p></div>
-      <div className={styles.session}><span>SESSION</span><strong>{!owner ? "Connect wallet" : accountError ? "Read unavailable" : !grant?.active ? "Not enabled" : sessionReady ? "Ready" : "Reauthorize this tab"}</strong><button type="button" onClick={() => void refresh(true)} aria-label="Refresh V4 accounts"><RefreshCw size={14} /></button></div>
+      <div className={styles.session}><span>SESSION</span><strong>{!owner ? "Connect wallet" : accountError ? "Read unavailable" : !grant?.active ? "Not enabled" : sessionExpired ? "Expired · reauthorize" : sessionSpent ? "Limit used · reauthorize" : sessionReady ? "Ready" : "Reauthorize this tab"}</strong><button type="button" onClick={() => void refresh(true)} aria-label="Refresh V4 accounts"><RefreshCw size={14} /></button></div>
       {grant?.active && <p className={styles.limits}>Expires slot {String(grant.expiresAtSlot)} · {formatSol(grant.maxStake, 3)} SOL per bet · {formatSol(grant.maxCumulativeStake - grant.usedStake, 3)} SOL allowance left</p>}
       {accountError && <p className={styles.error} role="alert">{accountError}</p>}
       {positionError && <p className={styles.error} role="alert">Position lookup failed: {positionError}</p>}
