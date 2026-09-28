@@ -24,6 +24,7 @@ import { verifyV4SponsorCapabilities, verifyV4UnboundSponsorCapabilities,
   type V4DeploymentReview,
   type V4GameActivation } from "@/lib/v4-game-activation";
 import { SourceOnlyV4PlayFlow } from "@/lib/v4-play-flow";
+import { shouldReleaseV4PlayFlow } from "@/lib/v4-play-flow-release";
 import { V4CashoutClickUncertainError }
   from "@/lib/v4-cashout-ticket-client";
 import { SourceOnlyV4UnboundPlayFlow } from "@/lib/v4-unbound-play-flow";
@@ -256,12 +257,10 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         }
         const kind = String((observed.journal as { kind?: unknown }).kind || "unverified");
         setJournalKind(kind);
-        if ((observed.position.kind === "missing" &&
-            ["none", "finalized_failure", "proven_absent", "rent_recovered"].includes(kind)) ||
-            (observed.position.kind === "present" &&
-            ["won", "lost", "refunded"].includes(observed.position.outcome))) {
-          if (kind === "none") setNotice({ tone: "error",
-            message: "Bet was not accepted. No on-chain position was found for this round." });
+        if (shouldReleaseV4PlayFlow({ journalKind: kind,
+          positionKind: observed.position.kind,
+          outcome: observed.position.kind === "present"
+            ? observed.position.outcome : undefined })) {
           activeFlow.dispose(); flowRef.current = null; flowRoundRef.current = null;
           setTicketState("idle");
         }

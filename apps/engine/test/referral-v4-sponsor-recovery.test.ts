@@ -131,6 +131,15 @@ test("signed unbound sender evidence halt can recover only its saved bytes", asy
   assert.deepEqual(f.state.calls, ["retry unbound saved bytes", "clear"]);
 });
 
+test("stale unresolved placement halt recovers a finalized signed wager", async () => {
+  const f = fixture("signed", { unbound: true,
+    halt: "stale unresolved intent; reconcile finalized chain status before signing" });
+  assert.deepEqual(await f.recovery.runOnce("receipt"), {
+    kind: "resolved", family: "placement", key: "close-1",
+    outcome: "finalized_success" });
+  assert.deepEqual(f.state.calls, ["retry unbound saved bytes", "clear"]);
+});
+
 test("expired saved close uses archival absence and a prior manual halt cannot be cleared", async () => {
   const expired = fixture("signed", { retryError: true });
   assert.equal((await expired.recovery.runOnce("receipt")).kind, "resolved");

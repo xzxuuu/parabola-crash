@@ -180,8 +180,27 @@ production web process had stayed up while later builds replaced its
 after the web process was stopped, rebuilt, and restarted, the same click
 opened the wallet modal. For this pilot, stop `next start` before running
 `npm run build:web`, restart it only after a successful build, and hard-refresh
-any already-open browser tabs. A modal opening in an isolated browser does not
-yet prove Phantom authorization in Brave; that user check is still pending.
+any already-open browser tabs. That isolated modal check did not itself prove
+Phantom authorization in Brave; the subsequent user trial did.
+
+The user then connected Phantom in Brave and funded a 0.02 SOL V4 Play Balance
+session with 0.01 SOL per-bet and 0.02 SOL total-spend limits. Both RPCs found
+the funding signature finalized at slot `505279621`. A 0.01 SOL unbound bet in
+round 646 landed at slot `505280021`, before start slot `505280044`, despite
+the browser reporting a late/stale placement error. No cashout request was
+recorded; after the 28.9263x reveal, the on-chain bet settled with zero payout.
+The browser could prematurely dispose its placement flow when a journal poll
+returned `none` before the sponsor had finished. It now preserves that flow
+until an explicit terminal sponsor result or a settled on-chain position.
+The sponsor journal also halted on a stale signed intent but its offline
+recovery command did not recognize that exact halt reason. The recovery
+allowlist now admits only the three exact stale placement, close, and cashout
+halt reasons emitted by the ledger. The saved round-646 transaction was
+reconciled to `finalized_success`, the halt cleared, and an encrypted backup
+passed restore, replay, retention, and live-code checks. Another Phantom
+cashout trial is required to verify the browser fix. Reloading the updated
+site will discard the temporary tab key and require wallet reauthorization;
+the existing on-chain Play Balance remains in place.
 
 ## Remaining gates
 
