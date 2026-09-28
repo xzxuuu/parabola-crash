@@ -30,14 +30,19 @@ function binding(): AccountInfo<Buffer> {
     lamports: 1_000_000, rentEpoch: 0 };
 }
 function rpc(account: AccountInfo<Buffer> | null, slot = 110,
-  genesis = genesisHash): Pick<Connection, "getGenesisHash" |
+  genesis = genesisHash,
+  confirmed: AccountInfo<Buffer> | null = account): Pick<Connection, "getGenesisHash" |
   "getMultipleAccountsInfoAndContext"> {
   return { getGenesisHash: async () => genesis,
     getMultipleAccountsInfoAndContext: async (keys, config) => {
       assert.equal(keys[0]?.toBase58(), address.toBase58());
-      assert.deepEqual(config, { commitment: "finalized",
-        minContextSlot: 100 });
-      return { context: { slot }, value: [account] };
+      assert.ok(config && typeof config === "object");
+      if (config.commitment === "finalized") {
+        assert.deepEqual(config, { commitment: "finalized", minContextSlot: 100 });
+        return { context: { slot }, value: [account] };
+      }
+      assert.deepEqual(config, { commitment: "confirmed", minContextSlot: slot });
+      return { context: { slot: slot + 1 }, value: [confirmed] };
     } } as Pick<Connection, "getGenesisHash" |
       "getMultipleAccountsInfoAndContext">;
 }
@@ -62,4 +67,9 @@ test("V4 route never treats a malformed or stale binding as absence", async () =
     deployment, owner }), /account bank is invalid/);
   await assert.rejects(readV4PlayRoute({ connection: rpc(null, 110,
     "other-genesis"), deployment, owner }), /account bank is invalid/);
+});
+
+test("V4 route pauses an unbound wager while a new invite binding awaits finality", async () => {
+  await assert.rejects(readV4PlayRoute({ connection: rpc(null, 110,
+    genesisHash, binding()), deployment, owner }), /awaiting finality/);
 });

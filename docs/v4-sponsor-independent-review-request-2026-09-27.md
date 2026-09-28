@@ -119,8 +119,8 @@ header match.
 | `apps/web/src/lib/v4-placement-client.test.ts` | `de67f16189532a6c155fd8cf6238047c8872e4a143a5a0a4a39e2f5759ec0669` |
 | `apps/web/src/lib/v4-play-position.ts` | `8b3c5cedc6abcec401dcb9466fb81ce7f99e9ff359babd83c2c010555b375e79` |
 | `apps/web/src/lib/v4-play-position.test.ts` | `5807f7f313f06848861a5d21a22e176112fe03e18ff6bd13cb3d9532cd19daa3` |
-| `apps/web/src/lib/v4-play-route.ts` | `9d6f0d9ddffa02a52088c144f9ba549c287f3f8ea8eb544b94273eef847eae1c` |
-| `apps/web/src/lib/v4-play-route.test.ts` | `ec11ae88679ccf21b44c3874a96f080866634fda3f2e36be62d11e1b9b6e3e79` |
+| `apps/web/src/lib/v4-play-route.ts` | `9ca9243209891000a5703974ed0526b429dff7a557095d94eb18d01ecfb1e4aa` |
+| `apps/web/src/lib/v4-play-route.test.ts` | `e0c7ed27f16c41cd364aaff72b871c3fee2e06cf04eb81aad05208896255ef51` |
 | `apps/web/src/lib/v4-any-play-position.ts` | `68477cd575e8fcdab0e0f49bc5acd48d32b788052b2eecd3bf9f6c628aac7d03` |
 | `apps/web/src/lib/v4-any-play-position.test.ts` | `877ede4f53a7b761ad0598a13135d3131015355405dea5943a4913c7995415a0` |
 | `apps/web/src/lib/v4-bet-proof.ts` | `6e98562c38863547740899013c5e92cb42300b5a4fa54cab5bb7558074f625d6` |
@@ -133,7 +133,7 @@ header match.
 | `apps/web/src/lib/v4-game-activation.test.ts` | `21e486e34edce955062eb2614de6f0620740b2633a12ab203cb09ec1d9673093` |
 | `apps/web/src/lib/v4-game-browser.ts` | `4f120d0d76ce3848db5ec5bbe8aca4380385dfbcb96a13a129440d2561748d06` |
 | `apps/web/src/components/dashboard.tsx` | `5fadb592c4cdf0945e214fb7f4bf6b137f643d82cf960046c8b56caa32949ced` |
-| `apps/web/src/components/v4-play-balance-panel.tsx` | `f939a273e5680a5bcce53e37a314f7b0a64f9c75fa35c098845f0ec056b17a15` |
+| `apps/web/src/components/v4-play-balance-panel.tsx` | `316eebf346e4e172d8756dfcce85ae317bb46e5d7f655e021a4a9bd572901cb3` |
 | `apps/web/src/components/fairness-verifier.tsx` | `a44ae0c30963166e858db7f3d1957484b2e967a5adc871c79a69c9f9f11ca420` |
 | `apps/web/src/components/play-balance-panel.module.css` | `d8c5ee4d6017a28eba4cb71da01f74e316f800068f42e63e38674e5848269ae8` |
 | `apps/web/src/app/vaporwave.css` | `ef3f6a2dbe9516032e353eec0067b0887da88765265afbd702d74847d28e1a42` |

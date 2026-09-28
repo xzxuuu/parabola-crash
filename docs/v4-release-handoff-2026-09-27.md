@@ -358,8 +358,11 @@ processed-bank account snapshot and remains available after session revocation.
 The source-only interactive panel now reads a finalized on-chain binding to
 select the referral or unbound route and checks the route again before each
 placement. A malformed binding blocks placement instead of becoming an
-unbound fallback. It scans both PlayBet account sizes, reads both canonical
-accounts in one finalized bank for each round, and lets a player choose among
+unbound fallback. When finality shows no binding, it also checks the confirmed
+bank: a newly confirmed invite pauses standard placement until the binding
+finalizes, with a short retry in the panel. It scans both PlayBet account
+sizes, reads both canonical accounts in one finalized bank for each round,
+and lets a player choose among
 recovered positions. Owner cashout uses the account's actual route. A binding
 added later does not hide an earlier legacy position. The V4 bet link now
 opens a payout verifier that reads the bet and Round in one finalized RPC bank,

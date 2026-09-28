@@ -175,7 +175,9 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
 
   useEffect(() => {
     let disposed = false;
+    let timer: number | null = null;
     async function check() {
+      let retryMs = 60_000;
       try {
         const next = await loadConfiguredV4DeploymentReview(connection);
         if (disposed) return;
@@ -193,6 +195,10 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
           if (!disposed) { setPlayRoute(route); setActivation(ready);
             setSponsorError(null); }
         } catch (error) {
+          if (error instanceof Error &&
+              error.message.includes("referral binding is awaiting finality")) {
+            retryMs = 3_000;
+          }
           if (!disposed) { setPlayRoute(null); setActivation(null);
             setSponsorError(error instanceof Error ? error.message : "V4 sponsor unavailable."); }
         }
@@ -200,11 +206,12 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         if (!disposed) { setDeployment(null); setPlayRoute(null);
           setActivation(null);
           setDeploymentError(error instanceof Error ? error.message : "V4 deployment unverified."); }
+      } finally {
+        if (!disposed) timer = window.setTimeout(() => void check(), retryMs);
       }
     }
     void check();
-    const timer = window.setInterval(() => void check(), 60_000);
-    return () => { disposed = true; window.clearInterval(timer); };
+    return () => { disposed = true; if (timer !== null) window.clearTimeout(timer); };
   }, [connection, ownerText]);
 
   useEffect(() => () => {
