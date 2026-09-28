@@ -56,18 +56,19 @@ export function validateRpcRequest(value: unknown, configuredProgramId: string |
   if (body.method === "getProgramAccounts") {
     const config = record(params[1]);
     const filters = config?.filters;
-    const hasBoundedSize = Array.isArray(filters) && filters.some((entry: unknown) => {
-      const filter = record(entry);
-      return filter?.dataSize === 122 || filter?.dataSize === 186 ||
-        filter?.dataSize === 298;
-    });
-    const hasOwnerFilter = Array.isArray(filters) && filters.some((entry: unknown) => {
-      const memcmp = record(record(entry)?.memcmp);
-      return memcmp?.offset === 40 && typeof memcmp.bytes === "string" &&
+    const entries = Array.isArray(filters) ? filters.map(record) : [];
+    const hasSize = (size: number) => entries.some((entry) => entry?.dataSize === size);
+    const hasKey = (offset: number) => entries.some((entry) => {
+      const memcmp = record(entry?.memcmp);
+      return memcmp?.offset === offset && typeof memcmp.bytes === "string" &&
         /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(memcmp.bytes);
     });
-    if (!configuredProgramId || params[0] !== configuredProgramId || !hasBoundedSize || !hasOwnerFilter) {
-      throw new RpcProxyError(400, "Program account scan must be bounded to this app's owner accounts.");
+    const ownerScan = (hasSize(122) || hasSize(186) || hasSize(298)) && hasKey(40);
+    const v4AwardScan = hasSize(202) && hasKey(104) &&
+      config?.commitment === "finalized" && config.withContext === true;
+    if (!configuredProgramId || params[0] !== configuredProgramId ||
+        !(ownerScan || v4AwardScan)) {
+      throw new RpcProxyError(400, "Program account scan must be bounded to this app's owner or referrer accounts.");
     }
   }
   if (body.method === "sendTransaction") {

@@ -26,6 +26,15 @@ test("program scans require this program, known account size, and owner filter",
     { filters: [{ dataSize: 298 }, filters[1],
       { memcmp: { offset: 296, bytes: "1" } }] }] }, programId).method,
   "getProgramAccounts");
+  const v4Awards = { commitment: "finalized", withContext: true,
+    filters: [{ dataSize: 202 }, { memcmp: { offset: 104, bytes: owner } }] };
+  assert.equal(validateRpcRequest({ ...request, params: [programId, v4Awards] },
+    programId).method, "getProgramAccounts");
+  invalid(() => validateRpcRequest({ ...request, params: [programId,
+    { ...v4Awards, withContext: false }] }, programId), 400);
+  invalid(() => validateRpcRequest({ ...request, params: [programId,
+    { ...v4Awards, filters: [{ dataSize: 202 }, filters[1]] }] },
+  programId), 400);
   invalid(() => validateRpcRequest({ ...request, params: [owner, { filters }] }, programId), 400);
   invalid(() => validateRpcRequest({ ...request, params: [programId, { filters: [{ dataSize: 122 }] }] }, programId), 400);
   invalid(() => validateRpcRequest({ ...request, params: [programId, { filters: [{ dataSize: 5000 }, filters[1]] }] }, programId), 400);

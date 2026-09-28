@@ -218,9 +218,16 @@ and a production build, but has not yet been exercised with a V4 deployment
 or a wallet end to end. The V4 route has no release pins configured.
 The V4 candidate engine now carries the existing invite handle and on-chain
 binding service through cutover so `?ref=` links and wallet binding remain
-available. Its legacy activity dashboard does not measure V4 referral awards;
-the invite page needs a verified on-chain V4 campaign and award view before
-it can advertise earned referral SOL.
+available. Its legacy activity dashboard does not measure V4 referral awards.
+Behind the disabled V4 switch, the invite page now reads the exact pinned
+campaign and finalized owner/epoch accounts by referrer. It verifies canonical
+PDAs and recomputes finalized award amounts before showing settled volume,
+unpaid awards, and on-chain paid totals. The scan is bounded to 2,048 permanent
+owner/epoch records and fails closed if larger; the local RPC proxy permits
+only a finalized, referrer-filtered account scan. These totals still depend
+on one RPC's completeness and need an independent index/coverage review.
+The invite page has no claim-delivery action yet and does not merge older
+message-linked activity into V4 totals.
 The V4 Play wager currently requires an immutable on-chain referral binding.
 The panel does not yet provide a V4 wager path for a player without an invite;
 release needs a reviewed non-referral route or an explicit onboarding policy

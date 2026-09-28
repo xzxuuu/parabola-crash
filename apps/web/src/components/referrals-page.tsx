@@ -14,6 +14,8 @@ import { assertPayableReferralAccount } from "@/lib/referral-recipient";
 import { assertTransactionCluster } from "@/lib/cluster";
 import { canonicalReferralCode, capturePendingReferralFromUrl, clearPendingReferral, readPendingReferral, resolveReferralCode, type PendingReferral } from "@/lib/referral-invite";
 import { assertBindingCapability, bindReferrerInstruction, loadReferralPreviewIdl, parseBindingCapability, readFinalizedReferralBinding, REFERRAL_BINDING_ACCOUNT_BYTES, type BindingCapability, type FinalizedReferralBinding } from "@/lib/referral-onchain";
+import { loadConfiguredV4DeploymentReview } from "@/lib/v4-game-browser";
+import { readV4ReferralStats, type V4ReferralStats } from "@/lib/v4-referral-stats";
 import { configuredProgramId, PROGRAM_ID_TEXT } from "@/lib/solana-program";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 
@@ -164,6 +166,7 @@ function validDashboard(value: Record<string, unknown>, wallet: string, status: 
 }
 
 export function ReferralsPage() {
+  const v4GameEnabled = process.env.NEXT_PUBLIC_V4_GAME_ENABLED === "true";
   const { connection } = useConnection();
   const wallet = useWallet();
   const walletAddress = wallet.publicKey?.toBase58() || null;
@@ -196,6 +199,10 @@ export function ReferralsPage() {
   const [bindingConsent, setBindingConsent] = useState(false);
   const [pendingBinding, setPendingBinding] = useState<{ signature: string; lastValidBlockHeight: number } | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [v4Stats, setV4Stats] = useState<V4ReferralStats | null>(null);
+  const [v4Error, setV4Error] = useState<string | null>(null);
+  const [v4Loading, setV4Loading] = useState(false);
+  const [v4Refresh, setV4Refresh] = useState(0);
   const [signatureInput, setSignatureInput] = useState("");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string; signature?: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -208,6 +215,34 @@ export function ReferralsPage() {
     setReferrerInput(pending?.code || "");
   }, []);
   useEffect(() => { setRegistration(null); setFinalizedBinding(null); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); setPendingBinding(null); setDashboard(null); setHandle(null); setHandleInput(""); setHandleError(null); setFeedback(null); }, [walletAddress]);
+  useEffect(() => {
+    if (!v4GameEnabled || !walletAddress) {
+      setV4Stats(null); setV4Error(null); setV4Loading(false);
+      return;
+    }
+    let disposed = false;
+    let active = false;
+    const check = async () => {
+      if (active || disposed) return;
+      active = true;
+      setV4Loading(true);
+      try {
+        const deployment = await loadConfiguredV4DeploymentReview(connection);
+        const result = await readV4ReferralStats({ connection, deployment,
+          referrer: new PublicKey(walletAddress) });
+        if (!disposed) { setV4Stats(result); setV4Error(null); }
+      } catch (error) {
+        if (!disposed) { setV4Stats(null); setV4Error(error instanceof Error
+          ? error.message : "On-chain V4 awards could not be verified."); }
+      } finally {
+        active = false;
+        if (!disposed) setV4Loading(false);
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 30_000);
+    return () => { disposed = true; window.clearInterval(timer); };
+  }, [connection, walletAddress, v4GameEnabled, v4Refresh]);
   useEffect(() => {
     if (!engineUrl) { setStatus(null); setServiceError("Engine URL is not configured."); return; }
     const controller = new AbortController();
@@ -633,9 +668,9 @@ export function ReferralsPage() {
       <PrototypeNotice />
       <section className="page-heading referrals-heading">
         <div><h1>Invite<span className="heading-period">.</span></h1>
-          <p>{!status ? "Share a link. Check campaign status below." : campaignOpen ? "Share a link. Eligible settled play enters review." : "Share a link. Track play; this site's wagers have no referral payout."}</p></div>
+          <p>{v4GameEnabled ? "Share a link. Track on-chain activity." : !status ? "Share a link. Check campaign status below." : campaignOpen ? "Share a link. Eligible settled play enters review." : "Share a link. Track play; this site's wagers have no referral payout."}</p></div>
       </section>
-      {status?.enabled && <div className={`referrals-status ${campaignOpen ? "is-open" : ""}`} role="status">
+      {!v4GameEnabled && status?.enabled && <div className={`referrals-status ${campaignOpen ? "is-open" : ""}`} role="status">
         <span className="referrals-status-dot" aria-hidden="true" />
         <div><strong>{campaignOpen ? "Volume campaign open" : routeUnavailable ? "Eligible wager route unavailable" : status?.campaign || dashboard?.campaignHistory ? "Volume campaign unavailable" : bindingCapability?.enabled ? "On-chain linking available · rewards off" : "Invite tracking only"}</strong>
           <p>{campaignOpen
@@ -650,20 +685,22 @@ export function ReferralsPage() {
         <Link href="/docs#invites">How it works <ArrowUpRight size={13} /></Link>
       </div>}
       {serviceError && <div className="referrals-alert" role="alert"><span>{serviceError}</span><button type="button" onClick={() => { setServiceError(null); setStatus(null); setStatusRetry((attempt) => attempt + 1); }}>Retry</button></div>}
-      {status && !status.enabled && <div className="referrals-alert" role="status">Invite tracking is unavailable. This page is not offering a paid referral bonus.</div>}
+      {!v4GameEnabled && status && !status.enabled && <div className="referrals-alert" role="status">Invite tracking is unavailable. This page is not offering a paid referral bonus.</div>}
       {pendingInvite && <div className="referrals-pending" role="status"><Link2 size={16} /><span>Invite <strong>{pendingInvite.code}</strong> saved. Review or remove it before betting; a link alone pays nothing.</span><button type="button" onClick={() => { clearPendingReferral(); setPendingInvite(null); setReferrerInput(""); }}>Remove</button></div>}
       {feedback && <div className={"referrals-feedback " + feedback.type} role={feedback.type === "error" ? "alert" : "status"}>{feedback.type === "success" ? <Check size={16} /> : <Fingerprint size={16} />}<span>{feedback.text}{feedback.signature && <a href={`https://explorer.solana.com/tx/${feedback.signature}${(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet") === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet")}`}`} target="_blank" rel="noreferrer"> View transaction <ArrowUpRight size={13} /></a>}</span></div>}
       <div className="referrals-grid">
         <section className="panel referrals-share" aria-labelledby="share-heading">
           <h2 id="share-heading">Your link</h2>
-          <div className="referrals-link-box"><span>{inviteUrl || "Connect a wallet to get your link."}</span><button type="button" onClick={() => void copyInvite()} disabled={!enabled || !inviteUrl} aria-label="Copy invite link">{copied ? <Check size={18} /> : <Copy size={18} />}</button></div>
+          <div className="referrals-link-box"><span>{inviteUrl || "Connect a wallet to get your link."}</span><button type="button" onClick={() => void copyInvite()} disabled={(!enabled && !v4GameEnabled) || !inviteUrl} aria-label="Copy invite link">{copied ? <Check size={18} /> : <Copy size={18} />}</button></div>
           {handleError && <div className="referrals-inline-error" role="status">Handle lookup is unavailable: {handleError}. The address link still works.</div>}
           <div className="referrals-handle"><label htmlFor="referral-handle">OPTIONAL HANDLE</label><div><input id="referral-handle" autoComplete="off" spellCheck={false} maxLength={24} value={handle || handleInput} onChange={(event) => setHandleInput(event.target.value)} placeholder="joe" disabled={!!handle} /><button type="button" onClick={() => void claimHandle()} disabled={!enabled || !walletAddress || !validHandle || !!handle || busy !== null}>{busy === "handle" ? "Check wallet…" : handle ? "Claimed" : "Claim handle"}</button></div><small>Permanent · 3–24 lowercase letters, numbers, or hyphens.</small></div>
         </section>
         <section className="panel referrals-join" aria-labelledby="join-heading">
-          <h2 id="join-heading">{bindingCapability?.enabled ? "Lock an invite" : "Track an invite"}</h2>
+          <h2 id="join-heading">{bindingCapability?.enabled || v4GameEnabled ? "Lock an invite" : "Track an invite"}</h2>
           <p>{bindingCapability?.enabled
-            ? "One wallet transaction stores your permanent referrer on Solana. A separate funded campaign must open before wagers can qualify."
+            ? "One wallet transaction stores your permanent referrer on Solana. Eligible V4 wagers also require a funded campaign and an available sponsor route."
+            : v4GameEnabled
+              ? "On-chain invite binding will be available after the V4 deployment and engine are verified."
             : "A message can link Devnet activity. This does not enroll you in a payout campaign."}</p>
           <label htmlFor="referrer-address">INVITE CODE</label>
           <input id="referrer-address" autoComplete="off" spellCheck={false} value={referrerInput} onChange={(event) => { setReferrerInput(event.target.value); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); }} placeholder="joe or Solana public address" disabled={!!finalizedBinding || (!!registration && !bindingCapability?.enabled)} />
@@ -678,8 +715,8 @@ export function ReferralsPage() {
               {!pendingBinding && <button type="button" className="referrals-refresh-binding" onClick={() => void refreshBinding()} disabled={bindingLoading}>{bindingLoading ? "Checking wallet…" : "Refresh wallet binding"}</button>}
             </>}
             {bindingAvailability && <div className="referrals-inline-error" role="alert">Binding proof unavailable: {bindingAvailability} <button type="button" className="referrals-refresh-binding" onClick={() => setCapabilityRetry((value) => value + 1)}>Retry check</button></div>}
-            <small>Only a finalized on-chain binding can qualify for a later funded campaign. No campaign payout is promised.</small>
-          </> : <>
+            <small>Only a finalized on-chain binding can qualify for a funded campaign. A link or binding alone pays nothing.</small>
+          </> : v4GameEnabled ? <div className="referrals-binding-unavailable" role="status">{serviceError ? "On-chain binding needs the invite service. Retry when it reconnects." : bindingAvailability || "On-chain invite binding is unavailable."}</div> : <>
             <button className="referrals-action" type="button" onClick={() => void register()} disabled={!enabled || !bindingCapability || busy !== null || !walletAddress || !validReferrer || walletAddress === referrer || !!registration || !!dashboard?.binding}>
               {busy === "register" ? "Check wallet…" : registration || dashboard?.binding ? "Tracking linked" : "Link for activity only"}<ArrowUpRight size={17} />
             </button>
@@ -689,7 +726,21 @@ export function ReferralsPage() {
           </>}
         </section>
       </div>
-      <section className="panel referrals-activity" aria-labelledby="activity-heading">
+      {v4GameEnabled ? <section className="panel referrals-activity" aria-labelledby="activity-heading">
+        <div className="referrals-activity-head"><h2 id="activity-heading">On-chain awards</h2>
+          <button type="button" onClick={() => setV4Refresh((value) => value + 1)}
+            disabled={!walletAddress || v4Loading}>{v4Loading ? "Checking…" : "Refresh"}<ArrowRight size={16} /></button></div>
+        {!walletAddress ? <p className="referrals-empty">Connect a wallet to view awards sent to its address.</p>
+          : v4Error ? <p className="referrals-inline-error" role="alert">{v4Error}</p>
+            : !v4Stats ? <p className="referrals-empty">Checking finalized campaign accounts…</p>
+              : <><div className="referrals-stats">
+                <div><span>REFERRED WALLETS</span><strong>{v4Stats.referredWallets}</strong><small>Unique owners in this campaign.</small></div>
+                <div><span>SETTLED V4 VOLUME</span><strong>{exactSol(v4Stats.settledVolume.toString())} SOL</strong><small>Refunds do not count.</small></div>
+                <div><span>UNPAID AWARDS</span><strong>{exactSol(v4Stats.claimable.toString())} SOL</strong><small>{v4Stats.claimableAwards} finalized award{v4Stats.claimableAwards === 1 ? "" : "s"}; claim delivery is not wired here.</small></div>
+                <div><span>PAID ON-CHAIN</span><strong>{exactSol(v4Stats.paid.toString())} SOL</strong><small>{v4Stats.paidAwards} claimed award{v4Stats.paidAwards === 1 ? "" : "s"}.</small></div>
+              </div>
+              <div className="referrals-proof-note"><ShieldCheck size={17} /><p>Finalized V4 owner and epoch accounts · {v4Stats.cohortRecords} cohort records across {v4Stats.epochs} epochs · campaign {v4Stats.phase}. {v4Stats.pendingFinalizations > 0 ? `${v4Stats.pendingFinalizations} records await award finalization. ` : ""}Amounts come from a bounded RPC scan and the published on-chain award formula. They exclude the older message-linked activity tracker. <a href={`https://explorer.solana.com/address/${v4Stats.escrow.toBase58()}${(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet") === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet")}`}`} target="_blank" rel="noreferrer">View campaign</a></p></div></>}
+      </section> : <section className="panel referrals-activity" aria-labelledby="activity-heading">
         <div className="referrals-activity-head"><h2 id="activity-heading">Activity</h2>
           <button type="button" onClick={() => void loadDashboard()} disabled={!enabled || !walletAddress || busy !== null}>{busy === "dashboard" ? "Check wallet…" : "Sign to view"}<ArrowRight size={16} /></button></div>
         {dashboard ? <div className="referrals-stats">
@@ -716,7 +767,7 @@ export function ReferralsPage() {
           : "Reported bet activity uses submitted transaction proofs, can be incomplete, and is not an earnings balance."} <Link href="/docs#invites">Details</Link></p></div>
         {dashboard?.binding && <p className="referrals-own-binding">Devnet activity link: {shortAddress(dashboard.binding.referrer, 7)} at slot {dashboard.binding.registeredAtSlot}. This signed message is not a payable on-chain binding.</p>}
         <details className="referrals-recovery"><summary>Missing a bet?</summary><div className="referrals-recover"><div><span>Add a confirmed transaction signature. This cannot change the wager.</span></div><input aria-label="Confirmed bet transaction signature" value={signatureInput} onChange={(event) => setSignatureInput(event.target.value)} placeholder="Transaction signature" spellCheck={false} /><button type="button" onClick={() => void recordBet()} disabled={!enabled || busy !== null || !signatureInput.trim()}>{busy === "record" ? "Verifying…" : "Verify bet"}</button></div></details>
-      </section>
+      </section>}
     </main>
     <SiteFooter />
   </div>;

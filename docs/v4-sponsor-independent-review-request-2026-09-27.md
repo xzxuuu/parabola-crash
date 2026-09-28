@@ -109,10 +109,13 @@ header match.
 | `apps/web/src/lib/v4-game-browser.ts` | `e335f2246d9354111500ee6b75b07b4e0ded7a908ecfc22b95c3a255b7456e9b` |
 | `apps/web/src/components/dashboard.tsx` | `5fadb592c4cdf0945e214fb7f4bf6b137f643d82cf960046c8b56caa32949ced` |
 | `apps/web/src/components/v4-play-balance-panel.tsx` | `cb02fce25e49008eade6cfc303b14a4a70cafba0bb4f7f4c66edb2be5e9519ef` |
+| `apps/web/src/components/referrals-page.tsx` | `969e699214d0777efd30cefc7831a1ef3086368aa881433d939358a936ae709e` |
+| `apps/web/src/lib/v4-referral-stats.ts` | `199588385586d5811df19a208c3c692d1c80f67c1a1c86d743da6bacf924ec1b` |
+| `apps/web/src/lib/v4-referral-stats.test.ts` | `4dd58f40602f6bf10861057db999e9f6a10fc8f22a800e820181bea17f783e33` |
 | `apps/web/src/lib/http-transaction.ts` | `ac3cfcdfc1a5fa5c86a514cc3c6f355c8c0bb4f026b92585624b61f0f8ba8585` |
 | `apps/web/src/lib/http-transaction.test.ts` | `312d9f83d787aec0eda50d68276a49c86448d3407e0caa929e732ace82967f06` |
-| `apps/web/src/lib/local-rpc-proxy.ts` | `d19c847a1b77a074a467a030ab09e3120c3e9915838c639962a1f2baac606b5a` |
-| `apps/web/src/lib/local-rpc-proxy.test.ts` | `64cdc28fd8f630e366cc0fe33dfc9438007b2e68a20bd2563b9fd2cfd3a62a4b` |
+| `apps/web/src/lib/local-rpc-proxy.ts` | `a5e288766d7dcbea1f215eff769b4d3cf3a65a4b688d6056543085687ca56baa` |
+| `apps/web/src/lib/local-rpc-proxy.test.ts` | `b9d55ff31bece77fafbd08d450164b31502d12e1c7d93b8a74a5aa430f09c461` |
 | `apps/web/src/lib/v4-game-browser.test.ts` | `9aa71fde5a0e87918e954aab9750580aa553e1f6d8452076e08c10ccd38db4df` |
 | `apps/web/src/lib/engine-origin.ts` | `587095fe7e3304d8e62d23c79aa5fe569f9b03e80727f7b5f0e33a338978cc1a` |
 | `apps/web/src/lib/engine.ts` | `84ac45dda3a4bff80685643421700a491bc0f4fbd1466995af19e040bad6d5cd` |
