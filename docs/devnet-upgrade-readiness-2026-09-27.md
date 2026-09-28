@@ -15,8 +15,8 @@ The served IDL is V2. The source-only V3 referral campaign has **no paid
 Devnet rewards**, and an Invite link does not earn SOL.
 
 The deployment admin is `BF4KEcYYFJ1BuenJXSEfByXSTNawR7UffTHWCE3L6pmK`.
-At the latest finalized snapshot below, it holds **8.473789480 test SOL** after
-the earlier 2 SOL top-up and a further 3 SOL transfer. A separate 0.10 SOL transfer from the
+At the latest finalized snapshot, it holds **9.973789480 test SOL** after a
+further 1.5 SOL transfer. A separate 0.10 SOL transfer from the
 admin funded the round operator when its rent reserve gate halted new rounds;
 the engine then returned `/readyz` HTTP 200. The admin balance is public
 testnet state. No private RPC URL or signing key belongs in this document.
@@ -479,7 +479,25 @@ request or rollout approval. Requote immediately before any upgrade.
   controller, treasury policy, and migration for the existing fixed Devnet
   vault admin remain open. See the [custody migration note](v4-custody-migration.md).
 
-## Fresh read-only quote at finalized slot 504929073
+## Fresh read-only quote at finalized slot 505056376 — 28 September 2026
+
+The user's **1.500000000 Devnet SOL** transfer to the admin finalized in
+transaction `4uGHjr2euH4sQyxEawVMwpmRHGZoS95K7AHjtNsHpF1zaZLvZD5jdA5R6h5stRmTCf9713kHjYRnvPYdDKaG6WPR`
+at slot 505056196. The source was
+`68vHwqmN3kXcV915CEakAW6ejVqDPJePc7g5gK5d3C18`. The admin's finalized
+balance increased from 8.473789480 to **9.973789480 SOL**. Against the exact
+staged ELF and IDL hashes above, the read-only preflight quoted
+**9.725385720 SOL** of temporary buffer, extension, and fee funding, leaving
+**0.248403760 SOL** of headroom. `budgetReady` is true. The live program still
+has the pinned V2 ProgramData hash; the vault has no active round, unsettled
+stake, or reserved payout, but remains **unpaused**, so `quiescent` is false.
+Neither local service was listening on ports 8788 or 3000 during this check.
+No upload, pause, upgrade, or other state change was attempted. Requote at
+cutover because rent, balance, and vault state can change. Funding clears the
+previous shortage; independent review, archival operations, coordinated
+runtime/ABI integration, and a paused/drained cutover remain open.
+
+## Earlier read-only quote at finalized slot 504929073
 
 The pinned staged V4 ELF and Devnet IDL again matched their exact review
 hashes. The live program remained V2. The admin held **8.473789480 Devnet

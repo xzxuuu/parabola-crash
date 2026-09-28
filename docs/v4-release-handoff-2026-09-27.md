@@ -538,10 +538,13 @@ and LiteSVM contract evidence and exact candidate hashes are in
    IDL; rerun the read-only upgrade budget and quiescence preflight against
    the exact hashes. Pause/drain the V2 game before the coordinated program,
    engine, and web ABI change. A passing budget quote is not approval to
-   upgrade. The read-only preflight at finalized slot 504943251 still showed
-   a 1.251596240 Devnet SOL temporary funding shortfall; the user has been
-   asked for 1.5 test SOL. Recompute the rent requirement and verify the
-   transfer on-chain before any upgrade transaction.
+   upgrade. The user sent 1.5 Devnet SOL to the admin, finalized at slot
+   505056196; the read-only preflight at finalized slot 505056376 showed
+   9.973789480 SOL in the admin wallet against a 9.725385720 SOL temporary
+   requirement. The 0.248403760 SOL margin clears the earlier funding
+   shortage, but the vault remained unpaused and all independent review and
+   operations gates above remain open. Recompute the quote and verify a
+   paused, drained vault at the actual cutover.
 5. **Devnet smoke before paid routing:** with the exact deployed ProgramData
    pin, run the release-mode archival preflight, first-owner and repeat-owner
    sponsor placement, finalized receipt reconciliation, failed placement fee,
