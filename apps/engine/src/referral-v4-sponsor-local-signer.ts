@@ -11,6 +11,9 @@ import { sponsorSignableV4Cashout, type PreparedV4CashoutFee }
 import { sponsorSignableV4TransactionV1,
   type PreparedV4SponsorPlacementV1 }
   from "./referral-v4-sponsor-lifecycle.ts";
+import { sponsorSignableV4UnboundTransactionV1,
+  type PreparedV4UnboundPlacementV1 }
+  from "./v4-unbound-play-lifecycle.ts";
 import type { V4SponsorWorkerLock }
   from "./referral-v4-sponsor-worker-lock.ts";
 
@@ -121,6 +124,41 @@ export function signPreparedV4PlacementWithLocalKey(
     } catch {
       if (signed) ledger.halt("V4 local sponsor signature was not safely returned; reconcile");
       throw new Error("V4 local signer could not safely return signed bytes");
+    }
+  });
+}
+
+/** The unbound candidate uses the same sponsor custody boundary. Its
+ * capability can only be minted by a certified two-provider admission. */
+export function signPreparedV4UnboundWithLocalKey(
+  ledger: V4SponsorLedger, worker: V4SponsorWorkerLock,
+  handle: PreparedV4UnboundPlacementV1, keyPath: string): Buffer {
+  return withLocalSponsorKey(ledger, worker, keyPath, (keypair) => {
+    const raw = sponsorSignableV4UnboundTransactionV1(handle);
+    const tx = Transaction.from(raw);
+    const originalMessage = tx.serializeMessage();
+    const delegate = tx.signatures[1]?.signature;
+    if (tx.signatures.length !== 2 ||
+        tx.signatures[0]?.publicKey.toBase58() !== ledger.identity.sponsor ||
+        tx.signatures[0].signature !== null || !delegate ||
+        !tx.verifySignatures(false)) {
+      throw new Error("V4 unbound local signer candidate is not delegate-signed");
+    }
+    let signed = false;
+    try {
+      tx.partialSign(keypair);
+      signed = true;
+      const bytes = tx.serialize();
+      if (!tx.verifySignatures() ||
+          !tx.serializeMessage().equals(originalMessage) ||
+          !tx.signatures[1]?.signature?.equals(delegate)) {
+        throw new Error("V4 unbound local signer changed a reviewed transaction");
+      }
+      worker.assertExclusive(ledger.journalPath!);
+      return bytes;
+    } catch {
+      if (signed) ledger.halt("V4 unbound local signature was not safely returned; reconcile");
+      throw new Error("V4 unbound local signer could not safely return signed bytes");
     }
   });
 }

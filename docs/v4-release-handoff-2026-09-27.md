@@ -273,12 +273,21 @@ PlayBet rent balance changes, current account identity and rent payer, and the
 reviewed ProgramData on both providers. A finalized failure charges only its
 fee; absent, pruned, conflicting, or unsigned evidence retains the full
 reservation and halts where required. This receipt path remains source-only.
-Unbound archival absence recovery, exact-byte signer and sender, cashout and
-rent-close paths, and browser routing are still unintegrated. No unbound
-signer or V4 live route is enabled.
-The existing referral retry, absence, and restart worker explicitly refuse an
-unbound row, leaving its liability held until its own reviewed paths exist.
-All 395 engine tests, engine typecheck, and the 127-file review-pin check pass
+A source-only unbound lifecycle now re-quotes the exact delegate-signed
+transaction after sponsor signing, checks current account state and aggregate
+sponsor wallet commitments, and persists the sponsor signature before any
+broadcast. Its local Devnet signer uses the same owner-only key and exclusive
+worker lock as referral placement. The serial worker offers unbound placement
+and receipt-first exact-byte retry; an ambiguous send leaves one signed journal
+row and rebroadcasts only the same bytes. Focused tests cover a newly created
+referral binding, a reduced sponsor balance, changed blockhash, worker scope,
+and a timed-out first send. The referral retry entrypoint still rejects
+unbound rows. The restart recovery worker and referral absence path refuse
+unbound rows until a separately reviewed archival recovery path exists.
+Unbound archival absence recovery, cashout and rent-close paths, private
+runtime budget configuration, HTTP ingress, and browser routing remain open.
+No unbound route is enabled in the live V2 engine or V4 runtime.
+All 400 engine tests, engine typecheck, and the 128-file review-pin check pass
 for this source snapshot.
 An owner-signed cashout fallback is also source-only. It checks the reviewed
 IDL, Devnet genesis, full deployed ProgramData bytes, and the round, bet, and

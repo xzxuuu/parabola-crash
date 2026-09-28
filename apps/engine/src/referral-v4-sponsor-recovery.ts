@@ -75,7 +75,7 @@ export class V4SponsorRecovery {
         return { kind: "ready" };
       }
       if (row.kind === "placement" && row.route_kind !== "referral") {
-        throw new Error("V4 unbound placement recovery has no reviewed sender or absence path");
+        throw new Error("V4 unbound placement restart recovery lacks a reviewed absence path");
       }
       if (mode === "receipt" && row.status === "reserved_unsigned") {
         return { kind: "needs_absence", family: row.kind, key: row.key };

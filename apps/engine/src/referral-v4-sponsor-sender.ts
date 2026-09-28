@@ -1,6 +1,6 @@
 import { Transaction } from "@solana/web3.js";
 import { V4SponsorLedger } from "./referral-v4-sponsor-ledger.ts";
-import { reviewExactV4SponsorRetryV1,
+import { reviewExactV4SponsorRetryV1, reviewExactV4UnboundRetryV1,
   type V4SponsorLifecycleRpcs } from "./referral-v4-sponsor-lifecycle.ts";
 import { requireV4SponsorExclusive, type V4SponsorWorkerLock }
   from "./referral-v4-sponsor-worker-lock.ts";
@@ -33,12 +33,15 @@ function base58(bytes: Uint8Array): string {
 /** Receipt-first review returns only journaled signed bytes. Even on a send
  * timeout the full reservation remains held; a later call rechecks finality,
  * code pin, and blockhash before rebroadcasting the exact same signature. */
-export async function sendPersistedV4SponsorPlacementV1(
+async function sendPersistedV4PlacementV1(
   ledger: V4SponsorLedger, intentKey: string, rpcs: V4SponsorLifecycleRpcs,
   transport: V4SponsorSendTransport, nowMs?: number,
-  worker?: V4SponsorWorkerLock): Promise<V4SponsorSendResult> {
+  worker?: V4SponsorWorkerLock,
+  routeKind: "referral" | "unbound" = "referral"): Promise<V4SponsorSendResult> {
   requireV4SponsorExclusive(ledger, worker);
-  const reviewed = await reviewExactV4SponsorRetryV1(ledger, intentKey, rpcs, nowMs);
+  const reviewed = await (routeKind === "unbound"
+    ? reviewExactV4UnboundRetryV1(ledger, intentKey, rpcs, nowMs)
+    : reviewExactV4SponsorRetryV1(ledger, intentKey, rpcs, nowMs));
   if (reviewed.kind !== "exact_retry") {
     return Object.freeze({ kind: reviewed.kind, intentKey });
   }
@@ -69,4 +72,22 @@ export async function sendPersistedV4SponsorPlacementV1(
     // or release rent; the exact signed intent remains in the journal.
     return Object.freeze({ kind: "submission_unknown", intentKey, signature: expected });
   }
+}
+
+export function sendPersistedV4SponsorPlacementV1(
+  ledger: V4SponsorLedger, intentKey: string, rpcs: V4SponsorLifecycleRpcs,
+  transport: V4SponsorSendTransport, nowMs?: number,
+  worker?: V4SponsorWorkerLock): Promise<V4SponsorSendResult> {
+  return sendPersistedV4PlacementV1(ledger, intentKey, rpcs, transport,
+    nowMs, worker, "referral");
+}
+
+/** Source-only unbound sender. The shared receipt checker validates the
+ * PlayBet ABI; this sends only the same durably saved bytes on every retry. */
+export function sendPersistedV4UnboundPlacementV1(
+  ledger: V4SponsorLedger, intentKey: string, rpcs: V4SponsorLifecycleRpcs,
+  transport: V4SponsorSendTransport, nowMs?: number,
+  worker?: V4SponsorWorkerLock): Promise<V4SponsorSendResult> {
+  return sendPersistedV4PlacementV1(ledger, intentKey, rpcs, transport,
+    nowMs, worker, "unbound");
 }

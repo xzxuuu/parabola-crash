@@ -261,13 +261,14 @@ export async function reconcileV4SponsorPlacementV1(ledger: V4SponsorLedger,
 /** Receipt-first retry review. Only originally persisted signed bytes can be
  * returned. The caller must never manufacture a fresh blockhash after an
  * uncertain broadcast. This function does not broadcast. */
-export async function reviewExactV4SponsorRetryV1(ledger: V4SponsorLedger,
+async function reviewExactV4PlacementRetryV1(ledger: V4SponsorLedger,
   key: string, rpcs: V4SponsorLifecycleRpcs,
-  nowMs?: number): Promise<V4SponsorRetryReviewV1> {
+  nowMs: number | undefined,
+  routeKind: "referral" | "unbound"): Promise<V4SponsorRetryReviewV1> {
   const route = ledger.db.prepare(`SELECT route_kind FROM v4_sponsor_intents
     WHERE intent_key = ?`).get(key) as { route_kind: string } | undefined;
-  if (!route || route.route_kind !== "referral") {
-    fail("referral retry cannot broadcast an unbound placement");
+  if (!route || route.route_kind !== routeKind) {
+    fail(`${routeKind} retry cannot broadcast a different placement route`);
   }
   const result = await reconcileV4SponsorPlacementV1(ledger, key, rpcs);
   if (result.kind !== "pending") return Object.freeze({ version: 1 as const,
@@ -337,4 +338,18 @@ export async function reviewExactV4SponsorRetryV1(ledger: V4SponsorLedger,
     }
     return fail("exact retry is unavailable; journal remains halted");
   }
+}
+
+export function reviewExactV4SponsorRetryV1(ledger: V4SponsorLedger,
+  key: string, rpcs: V4SponsorLifecycleRpcs,
+  nowMs?: number): Promise<V4SponsorRetryReviewV1> {
+  return reviewExactV4PlacementRetryV1(ledger, key, rpcs, nowMs, "referral");
+}
+
+/** Source-only unbound retry: receipt first, then current code and blockhash.
+ * It can return only the originally persisted bytes and signature. */
+export function reviewExactV4UnboundRetryV1(ledger: V4SponsorLedger,
+  key: string, rpcs: V4SponsorLifecycleRpcs,
+  nowMs?: number): Promise<V4SponsorRetryReviewV1> {
+  return reviewExactV4PlacementRetryV1(ledger, key, rpcs, nowMs, "unbound");
 }

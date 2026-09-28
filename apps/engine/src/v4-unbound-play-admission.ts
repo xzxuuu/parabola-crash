@@ -5,7 +5,8 @@ import { assertVerifiedV4UnboundQuote,
 
 /** Source-only admission boundary. A quote is minted after two independent
  * RPCs check the absent referral binding, exact message, code, and rents.
- * No unbound signer, sender, or receipt recovery is exposed here. */
+ * This boundary has no key or transport; later lifecycle stages separately
+ * persist a signature and check receipts before any retry. */
 export function reserveVerifiedV4UnboundPlacement(ledger: V4SponsorLedger,
   verified: VerifiedV4UnboundQuote,
   nowMs = Date.now()): V4SponsorAdmission {

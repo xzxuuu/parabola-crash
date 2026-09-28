@@ -4,9 +4,13 @@ import type { V4SponsorPlacementExpected, V4SponsorPlacementPins }
 import { prepareV4SponsorPlacementV1, persistSignedV4SponsorPlacementV1,
   reconcileV4SponsorPlacementV1, type V4SponsorLifecycleRpcs }
   from "./referral-v4-sponsor-lifecycle.ts";
+import { prepareV4UnboundPlacementV1, persistSignedV4UnboundPlacementV1 }
+  from "./v4-unbound-play-lifecycle.ts";
+import type { V4UnboundQuoteReview } from "./v4-unbound-play-quote.ts";
+import type { V4UnboundPlacementExpected } from "./v4-unbound-play-placement.ts";
 import { reserveVerifiedV4CloseFee, reconcileV4SponsorClose }
   from "./referral-v4-close-proof.ts";
-import { sendPersistedV4SponsorPlacementV1,
+import { sendPersistedV4SponsorPlacementV1, sendPersistedV4UnboundPlacementV1,
   type V4SponsorSendTransport } from "./referral-v4-sponsor-sender.ts";
 import { sendPersistedV4SponsorCloseV1, type V4CloseRetryRpc }
   from "./referral-v4-close-retry.ts";
@@ -22,7 +26,7 @@ import { reconcileV4SponsorCashout }
   from "./referral-v4-cashout-proof.ts";
 import type { V4CashoutExpected }
   from "./referral-v4-cashout-inspector.ts";
-import { signPreparedV4PlacementWithLocalKey,
+import { signPreparedV4PlacementWithLocalKey, signPreparedV4UnboundWithLocalKey,
   signReservedV4CloseWithLocalKey, signClaimedV4CashoutWithLocalKey }
   from "./referral-v4-sponsor-local-signer.ts";
 import { proveV4SponsorPlacementAbsent, resolveProvenAbsentV4SponsorPlacement,
@@ -105,6 +109,32 @@ export class V4SponsorSerialWorker {
 
   retryPlacement(intentKey: string) {
     return this.exclusive(() => sendPersistedV4SponsorPlacementV1(this.ledger,
+      intentKey, this.placementRpcs, this.guardedTransport, Date.now(), this.lock));
+  }
+
+  /** Ordinary PlayBet sponsorship stays inside the same exclusive queue.
+   * The route is source-only until its recovery and browser gates are ready. */
+  placeUnbound(raw: Uint8Array, pins: V4SponsorPlacementPins,
+    expected: V4UnboundPlacementExpected, review: V4UnboundQuoteReview) {
+    return this.exclusive(async () => {
+      const handle = await prepareV4UnboundPlacementV1(this.ledger, raw,
+        pins, expected, review, this.placementRpcs, Date.now());
+      let bytes: Buffer;
+      try {
+        bytes = signPreparedV4UnboundWithLocalKey(this.ledger,
+          this.lock, handle, this.keyPath);
+      } catch {
+        this.ledger.halt("V4 unbound signer unavailable after reservation; reconcile");
+        throw new Error("V4 unbound placement could not be safely signed");
+      }
+      await persistSignedV4UnboundPlacementV1(handle, bytes, Date.now());
+      return sendPersistedV4UnboundPlacementV1(this.ledger, handle.intentKey,
+        this.placementRpcs, this.guardedTransport, Date.now(), this.lock);
+    });
+  }
+
+  retryUnboundPlacement(intentKey: string) {
+    return this.exclusive(() => sendPersistedV4UnboundPlacementV1(this.ledger,
       intentKey, this.placementRpcs, this.guardedTransport, Date.now(), this.lock));
   }
 

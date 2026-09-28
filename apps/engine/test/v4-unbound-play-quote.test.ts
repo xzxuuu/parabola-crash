@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { Keypair, PublicKey, SystemProgram, Transaction,
   TransactionInstruction, type AccountInfo, type Connection }
@@ -12,6 +14,19 @@ import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN }
   from "../src/referral-v4-sponsor-ledger.ts";
 import { reserveVerifiedV4UnboundPlacement }
   from "../src/v4-unbound-play-admission.ts";
+import { prepareV4UnboundPlacementV1,
+  persistSignedV4UnboundPlacementV1, sponsorSignableV4UnboundTransactionV1 }
+  from "../src/v4-unbound-play-lifecycle.ts";
+import { reviewExactV4UnboundRetryV1, type V4SponsorLifecycleRpc }
+  from "../src/referral-v4-sponsor-lifecycle.ts";
+import { sendPersistedV4UnboundPlacementV1 }
+  from "../src/referral-v4-sponsor-sender.ts";
+import { V4SponsorWorkerLock }
+  from "../src/referral-v4-sponsor-worker-lock.ts";
+import { V4SponsorSerialWorker }
+  from "../src/referral-v4-sponsor-serial-worker.ts";
+import { signPreparedV4UnboundWithLocalKey }
+  from "../src/referral-v4-sponsor-local-signer.ts";
 
 type Account = AccountInfo<Buffer> | null;
 const program = new PublicKey(DEVNET_PROGRAM_ID);
@@ -118,21 +133,25 @@ function fixture() {
     review: { roundStartSlot: 130n, roundEndSlot: 250n,
       seedCommitment: seed } };
 }
-type Rpc = Parameters<typeof quoteV4UnboundPlacement>[4][number];
+type Rpc = V4SponsorLifecycleRpc;
 let serial = 0;
 function rpc(f: ReturnType<typeof fixture>, changes: {
   accountIndex?: number; value?: Account; genesis?: string;
   fee?: number | null; rent?: number; currentSlot?: number;
   blockhash?: string; slot?: number; endpoint?: string;
 } = {}): Rpc {
-  const accounts = f.accounts.slice();
-  if (changes.accountIndex !== undefined) {
-    accounts[changes.accountIndex] = changes.value ?? null;
-  }
+  const accountsNow = () => {
+    const accounts = f.accounts.slice();
+    if (changes.accountIndex !== undefined) {
+      accounts[changes.accountIndex] = changes.value ?? null;
+    }
+    return accounts;
+  };
   return {
     rpcEndpoint: changes.endpoint ?? `https://unbound-${++serial}.example/rpc`,
     getGenesisHash: async () => changes.genesis ?? DEVNET_GENESIS_HASH,
     getMultipleAccountsInfoAndContext: async (keys: PublicKey[]) => {
+      const accounts = accountsNow();
       if (keys.length === 2) return { context: { slot: 90 },
         value: accounts.slice(0, 2) };
       assert.deepEqual(keys.map((key) => key.toBase58()),
@@ -154,7 +173,43 @@ function rpc(f: ReturnType<typeof fixture>, changes: {
     getBlock: async () => ({ blockhash: floorHash,
       previousBlockhash: parentHash, parentSlot: 88,
       blockHeight: 89 }),
+    getTransaction: async () => null,
+    getSignatureStatuses: async () => ({ context: { slot: 100 },
+      value: [null] }),
+    getAccountInfoAndContext: async (key: PublicKey,
+      config: string | { commitment?: string }) => ({
+      context: { slot: config === "finalized" ||
+        typeof config === "object" && config.commitment === "finalized"
+        ? 90 : 100 },
+      value: key.equals(program) ? accountsNow()[0] :
+        key.equals(dataAddress) ? accountsNow()[1] : null,
+    }),
   } as unknown as Rpc;
+}
+
+function makeLedger(f: ReturnType<typeof fixture>, path = ":memory:") {
+  return new V4SponsorLedger(path, {
+    genesisHash: DEVNET_GENESIS_HASH, programId: program.toBase58(),
+    programDataSha256: f.pins.programDataSha256,
+    sponsor: sponsor.publicKey.toBase58(),
+  }, {
+    rollingDayPermanentLamports: 100_000n,
+    outstandingPlayBetRentLamports: 3_000_000n,
+    minimumWalletReserveLamports: 1_000_000n,
+    uniqueOwnersPerEpoch: 10, uniqueOwnersPerReferrerEpoch: 10,
+    ownerActionsPerWindow: 3, referrerActionsPerWindow: 3,
+    globalActionsPerWindow: 10, actionWindowMs: 60_000,
+    campaigns: { [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 100_000n } },
+  });
+}
+const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function base58(bytes: Uint8Array): string {
+  let number = BigInt(`0x${Buffer.from(bytes).toString("hex")}`);
+  let value = "";
+  while (number > 0n) { value = alphabet[Number(number % 58n)] + value; number /= 58n; }
+  let zeros = 0;
+  while (zeros < bytes.length && bytes[zeros] === 0) zeros++;
+  return "1".repeat(zeros) + value;
 }
 
 test("unbound quote matches V4 code, accounts, fees, rent, and floor on two providers", async () => {
@@ -206,6 +261,175 @@ test("only a certified exact unbound quote enters the shared sponsor journal", a
     assert.throws(() => reserveVerifiedV4UnboundPlacement(ledger, quote, 1_000_002),
       /did not come/);
   } finally { ledger.close(); }
+});
+
+test("unbound lifecycle persists one signature and retries only its saved bytes", async () => {
+  const f = fixture();
+  const providers = [rpc(f), rpc(f)] as const;
+  const ledger = makeLedger(f);
+  try {
+    const handle = await prepareV4UnboundPlacementV1(ledger, f.raw,
+      f.pins, f.expected, f.review, providers, 1_000_000);
+    assert.throws(() => sponsorSignableV4UnboundTransactionV1({ ...handle }),
+      /unavailable/);
+    const signable = sponsorSignableV4UnboundTransactionV1(handle);
+    signable[0] ^= 1;
+    assert.deepEqual(sponsorSignableV4UnboundTransactionV1(handle), f.raw);
+    await assert.rejects(prepareV4UnboundPlacementV1(ledger, f.raw,
+      f.pins, f.expected, f.review, providers, 1_000_001), /already have/);
+    const tx = Transaction.from(f.raw);
+    tx.partialSign(sponsor);
+    const bytes = tx.serialize();
+    const persisted = await persistSignedV4UnboundPlacementV1(handle,
+      bytes, 1_000_001);
+    assert.equal(persisted.messageSha256, handle.messageSha256);
+    assert.throws(() => sponsorSignableV4UnboundTransactionV1(handle),
+      /unavailable/);
+    const reviewed = await reviewExactV4UnboundRetryV1(ledger,
+      handle.intentKey, providers, 1_000_002);
+    assert.equal(reviewed.kind, "exact_retry");
+    if (reviewed.kind !== "exact_retry") throw new Error("unexpected retry");
+    assert.deepEqual(reviewed.signedTransaction, bytes);
+    const sent: Buffer[] = [];
+    let attempt = 0;
+    const transport = { async sendRawTransaction(raw: Uint8Array) {
+      sent.push(Buffer.from(raw));
+      if (attempt++ === 0) throw new Error("RPC accepted but timed out");
+      return base58(tx.signature!);
+    } };
+    const first = await sendPersistedV4UnboundPlacementV1(ledger,
+      handle.intentKey, providers, transport, 1_000_003);
+    assert.equal(first.kind, "submission_unknown");
+    assert.equal(ledger.snapshot(1_000_003).pendingIntentCount, 1);
+    const second = await sendPersistedV4UnboundPlacementV1(ledger,
+      handle.intentKey, providers, transport, 1_000_004);
+    assert.equal(second.kind, "submitted");
+    assert.deepEqual(sent, [bytes, bytes]);
+  } finally { ledger.close(); }
+});
+
+test("unbound signer halts if binding appears or fresh wallet balance is short", async () => {
+  for (const mutation of ["binding", "balance"] as const) {
+    const f = fixture();
+    const providers = [rpc(f), rpc(f)] as const;
+    const ledger = makeLedger(f);
+    try {
+      const handle = await prepareV4UnboundPlacementV1(ledger, f.raw,
+        f.pins, f.expected, f.review, providers, 1_000_000);
+      const tx = Transaction.from(f.raw);
+      tx.partialSign(sponsor);
+      if (mutation === "binding") {
+        f.accounts[7] = anchored("ReferralBinding", 81,
+          pda("referral_binding", owner.toBuffer())[1]);
+      } else {
+        f.accounts[8] = { ...f.accounts[8]!, lamports: 3_000_000 };
+      }
+      await assert.rejects(persistSignedV4UnboundPlacementV1(handle,
+        tx.serialize(), 1_000_001), /journal halted/);
+      assert.match(ledger.haltReason() ?? "", /not safely persisted/);
+      assert.equal(ledger.snapshot(1_000_001).pendingIntentCount, 1);
+      const row = ledger.db.prepare(`SELECT status FROM v4_sponsor_intents
+        WHERE intent_key=?`).get(handle.intentKey) as { status: string };
+      assert.equal(row.status, "reserved_unsigned");
+    } finally { ledger.close(); }
+  }
+});
+
+test("unbound lifecycle rejects a second blockhash after sponsor signing", async () => {
+  const f = fixture();
+  const providers = [rpc(f), rpc(f)] as const;
+  const ledger = makeLedger(f);
+  try {
+    const handle = await prepareV4UnboundPlacementV1(ledger, f.raw,
+      f.pins, f.expected, f.review, providers, 1_000_000);
+    const tx = Transaction.from(f.raw);
+    tx.recentBlockhash = Keypair.generate().publicKey.toBase58();
+    tx.sign(delegate, sponsor);
+    await assert.rejects(persistSignedV4UnboundPlacementV1(handle,
+      tx.serialize(), 1_000_001), /journal halted/);
+    assert.equal(ledger.snapshot(1_000_001).pendingIntentCount, 1);
+    assert.match(ledger.haltReason() ?? "", /not safely persisted/);
+  } finally { ledger.close(); }
+});
+
+test("exclusive local worker signs, journals, then sends the same unbound bytes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "v4-unbound-worker-"));
+  chmodSync(dir, 0o700);
+  const journalPath = join(dir, "sponsor.sqlite");
+  const keyPath = join(dir, "sponsor.json");
+  writeFileSync(keyPath, JSON.stringify([...sponsor.secretKey]), { mode: 0o600 });
+  const f = fixture();
+  let ledger: V4SponsorLedger | null = null;
+  let lock: V4SponsorWorkerLock | null = null;
+  try {
+    ledger = makeLedger(f, journalPath);
+    lock = V4SponsorWorkerLock.acquire(journalPath);
+    const providers = [rpc(f), rpc(f)] as const;
+    const handle = await prepareV4UnboundPlacementV1(ledger, f.raw,
+      f.pins, f.expected, f.review, providers, 1_000_000);
+    assert.throws(() => signPreparedV4UnboundWithLocalKey(
+      ledger!, lock!, handle, keyPath), /active exclusive operation/);
+    await lock.runExclusive(journalPath, async () => {
+      const bytes = signPreparedV4UnboundWithLocalKey(ledger!, lock!,
+        handle, keyPath);
+      await persistSignedV4UnboundPlacementV1(handle, bytes, 1_000_001);
+      const result = await sendPersistedV4UnboundPlacementV1(ledger!,
+        handle.intentKey, providers, { async sendRawTransaction(raw) {
+          const row = ledger!.db.prepare(`SELECT status,signed_transaction
+            FROM v4_sponsor_intents WHERE intent_key=?`).get(handle.intentKey) as
+            { status: string; signed_transaction: Uint8Array };
+          assert.equal(row.status, "signed");
+          assert.deepEqual(Buffer.from(row.signed_transaction), Buffer.from(raw));
+          return base58(Transaction.from(Buffer.from(raw)).signature!);
+        } }, 1_000_002, lock!);
+      assert.equal(result.kind, "submitted");
+    });
+  } finally {
+    lock?.close(); ledger?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("serial worker keeps an ambiguous unbound send on one signature", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "v4-unbound-serial-"));
+  chmodSync(dir, 0o700);
+  const journalPath = join(dir, "sponsor.sqlite");
+  const keyPath = join(dir, "sponsor.json");
+  writeFileSync(keyPath, JSON.stringify([...sponsor.secretKey]), { mode: 0o600 });
+  const f = fixture();
+  let ledger: V4SponsorLedger | null = null;
+  let lock: V4SponsorWorkerLock | null = null;
+  try {
+    ledger = makeLedger(f, journalPath);
+    lock = V4SponsorWorkerLock.acquire(journalPath);
+    const providers = [rpc(f), rpc(f)] as const;
+    const sent: Buffer[] = [];
+    let attempt = 0;
+    const transport = { async sendRawTransaction(raw: Uint8Array) {
+      sent.push(Buffer.from(raw));
+      if (attempt++ === 0) throw new Error("uncertain first broadcast");
+      return base58(Transaction.from(Buffer.from(raw)).signature!);
+    } };
+    const worker = new V4SponsorSerialWorker(ledger, lock, keyPath,
+      providers, providers as unknown as
+        ConstructorParameters<typeof V4SponsorSerialWorker>[4],
+      providers as unknown as
+        ConstructorParameters<typeof V4SponsorSerialWorker>[5], transport);
+    const first = await worker.placeUnbound(f.raw, f.pins, f.expected, f.review);
+    assert.equal(first.kind, "submission_unknown");
+    assert.equal(ledger.snapshot().pendingIntentCount, 1);
+    const second = await worker.retryUnboundPlacement(first.intentKey);
+    assert.equal(second.kind, "submitted");
+    assert.deepEqual(sent, [sent[0], sent[0]]);
+    const row = ledger.db.prepare(`SELECT status,signed_transaction
+      FROM v4_sponsor_intents WHERE intent_key=?`).get(first.intentKey) as
+      { status: string; signed_transaction: Uint8Array };
+    assert.equal(row.status, "signed");
+    assert.deepEqual(Buffer.from(row.signed_transaction), sent[0]);
+  } finally {
+    lock?.close(); ledger?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("unbound quote rejects an existing bet or referral binding", async () => {

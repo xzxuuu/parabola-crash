@@ -247,12 +247,12 @@ test("referral exact-byte retry cannot broadcast an unbound placement", async ()
   try {
     const { key } = placed(journal);
     await assert.rejects(reviewExactV4SponsorRetryV1(journal, key,
-      [] as unknown as V4SponsorLifecycleRpcs), /cannot broadcast an unbound placement/);
+      [] as unknown as V4SponsorLifecycleRpcs), /cannot broadcast a different placement route/);
     assert.equal(journal.snapshot(1_000_002).pendingIntentCount, 1);
   } finally { journal.close(); }
 });
 
-test("restart recovery keeps an unbound row halted until its own sender exists", async () => {
+test("restart recovery keeps an unbound row halted pending archival review", async () => {
   const journal = ledger();
   try {
     placed(journal);
@@ -260,7 +260,7 @@ test("restart recovery keeps an unbound row halted until its own sender exists",
     const recovery = new V4SponsorRecovery(journal,
       {} as V4SponsorSerialWorker, {} as V4SponsorWorkerLock,
       [] as unknown as ConstructorParameters<typeof V4SponsorRecovery>[3]);
-    await assert.rejects(recovery.runOnce("receipt"), /no reviewed sender or absence path/);
+    await assert.rejects(recovery.runOnce("receipt"), /lacks a reviewed absence path/);
     assert.equal(journal.haltReason(), V4_RESTART_HALT);
     assert.equal(journal.snapshot(1_000_002).pendingIntentCount, 1);
   } finally { journal.close(); }
