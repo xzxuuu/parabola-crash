@@ -571,10 +571,13 @@ latency drill yet.
   the same archive returned nonzero and left its SHA-256 unchanged.
 - A source-only [one-command backup wrapper](referral-v4-sponsor-backup.md)
   now chooses a new encrypted archive name and checks the existing local
-  backup, restore, retention, and live-code cycle. Its three focused tests passed.
+  backup, restore, retention, and live-code cycle. Its five focused tests passed.
   The restore comparison includes placement, close, and cashout absence counts
   and transcript block counts. The wrapper also verifies the final encrypted
   archive against the publisher's SHA-256 digest after the restore drill.
+  An exclusive archive-directory lock prevents overlapping runs and remains
+  for manual inspection after a forced exit; a failed child releases it after
+  closing. This has not been exercised with a live V4 sponsor journal.
   A disposable empty journal pinned to current V2 ProgramData passed the real
   local wrapper against the configured Devnet providers. No V4 production
   journal, schedule, alert routing, or off-host copy was created.

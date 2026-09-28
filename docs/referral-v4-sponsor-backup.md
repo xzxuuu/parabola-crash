@@ -82,6 +82,12 @@ reports a nonzero exit if any check fails. Its JSON includes the archive path
 when an encrypted file was already published, even if a later check failed;
 preserve and inspect that file. The wrapper hashes the final encrypted file
 again after the restore drill and requires it to match the publisher's digest.
+An exclusive `.v4-sponsor-backup-cycle.lock` directory prevents overlapping
+runs in the same archive directory. It contains an owner-only `owner.json`
+with the process ID and start time. A normal run removes the lock after its
+child exits. A terminated run leaves it in place; inspect that process and any
+published archive before manually removing a stale lock. Never remove a lock
+while its process or child is still running.
 A disposable empty journal pinned to the live
 V2 ProgramData passed this full local cycle against the configured Devnet RPCs
 on 27 September 2026. That proves the wrapper and local restore path, not V4

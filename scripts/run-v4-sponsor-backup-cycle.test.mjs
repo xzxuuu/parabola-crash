@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { matchesV4ArchiveDigest, newV4ArchivePath, summarizeV4Cycle }
+import { acquireV4BackupCycleLock, matchesV4ArchiveDigest,
+  newV4ArchivePath, summarizeV4Cycle }
   from './run-v4-sponsor-backup-cycle.mjs';
 
 const archive = '/private/v4/v4-sponsor-20260927T212000.000Z-0102030405060708.pbe';
@@ -21,6 +23,42 @@ test('scheduled V4 backup chooses a unique new archive name', () => {
     Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8])), archive);
   assert.throws(() => newV4ArchivePath('relative', new Date(),
     new Uint8Array(8)), /destination is invalid/);
+});
+
+test('scheduled V4 backup excludes overlapping runs and leaves a crash lock for review', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'v4-cycle-lock-'));
+  const lock = join(directory, '.v4-sponsor-backup-cycle.lock');
+  try {
+    const release = acquireV4BackupCycleLock(directory, 1234,
+      new Date('2026-09-27T21:20:00.000Z'));
+    assert.deepEqual(JSON.parse(readFileSync(join(lock, 'owner.json'), 'utf8')),
+      { pid: 1234, startedAt: '2026-09-27T21:20:00.000Z' });
+    assert.throws(() => acquireV4BackupCycleLock(directory), /EEXIST/);
+    const secondProcess = spawnSync(process.execPath, [
+      new URL('./run-v4-sponsor-backup-cycle.mjs', import.meta.url).pathname,
+      join(directory, 'missing.sqlite'), directory, join(directory, 'missing.key'),
+    ], { encoding: 'utf8', timeout: 10_000 });
+    assert.equal(secondProcess.status, 1);
+    assert.equal(secondProcess.stdout, '', 'overlap must not start a child cycle');
+    assert.equal(existsSync(lock), true);
+    release();
+    assert.equal(existsSync(lock), false);
+    acquireV4BackupCycleLock(directory)();
+    assert.equal(existsSync(lock), false);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('failed V4 backup child exits unhealthy and releases its cycle lock', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'v4-cycle-failure-'));
+  try {
+    const run = spawnSync(process.execPath, [
+      new URL('./run-v4-sponsor-backup-cycle.mjs', import.meta.url).pathname,
+      join(directory, 'missing.sqlite'), directory, join(directory, 'missing.key'),
+    ], { encoding: 'utf8', timeout: 10_000 });
+    assert.equal(run.status, 1);
+    assert.equal(JSON.parse(run.stdout).healthy, false);
+    assert.equal(existsSync(join(directory, '.v4-sponsor-backup-cycle.lock')), false);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test('scheduled V4 backup detects an archive changed after publication', async () => {

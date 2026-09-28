@@ -3,7 +3,8 @@
  * restore, retention, and live-code checks to the checked local cycle. */
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, lstatSync, realpathSync } from 'node:fs';
+import { createReadStream, lstatSync, mkdirSync, realpathSync,
+  rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -27,6 +28,27 @@ export async function matchesV4ArchiveDigest(path, expectedSha256) {
     for await (const chunk of createReadStream(path)) digest.update(chunk);
     return digest.digest('hex') === expectedSha256;
   } catch { return false; }
+}
+
+/** A crashed run leaves its lock behind for operator inspection. Removing it
+ * automatically could let a second process overlap a still-running backup. */
+export function acquireV4BackupCycleLock(directory, pid = process.pid,
+  startedAt = new Date()) {
+  if (!isAbsolute(directory) || !Number.isSafeInteger(pid) || pid <= 0 ||
+      Number.isNaN(startedAt.getTime())) {
+    throw new Error('V4 backup lock inputs are invalid');
+  }
+  const lock = join(directory, '.v4-sponsor-backup-cycle.lock');
+  mkdirSync(lock, { mode: 0o700 });
+  const marker = join(lock, 'owner.json');
+  try {
+    writeFileSync(marker, `${JSON.stringify({ pid,
+      startedAt: startedAt.toISOString() })}\n`, { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    rmdirSync(lock);
+    throw error;
+  }
+  return () => { unlinkSync(marker); rmdirSync(lock); };
 }
 
 export function summarizeV4Cycle(code, report, archivePath, archivePresent,
@@ -62,34 +84,40 @@ async function main() {
       (parent.mode & 0o077) !== 0) {
     throw new Error('V4 backup archive directory must be private');
   }
-  // macOS exposes /var through /private/var. Use the physical directory for
-  // archive publication while still refusing a symlink as the final input.
-  const archivePath = newV4ArchivePath(realpathSync(directory));
-  const result = await new Promise((done) => {
-    const child = spawn(process.execPath, ['--experimental-strip-types',
-      join(root, 'scripts/run-v4-sponsor-local-cycle.mjs'), journal,
-      archivePath, key], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'],
-      signal: AbortSignal.timeout(180_000) });
-    let output = '';
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => {
-      output += chunk;
-      if (output.length > 32_768) child.kill();
+  const releaseLock = acquireV4BackupCycleLock(realpathSync(directory));
+  try {
+    // macOS exposes /var through /private/var. Use the physical directory for
+    // archive publication while still refusing a symlink as the final input.
+    const archivePath = newV4ArchivePath(realpathSync(directory));
+    const result = await new Promise((done) => {
+      const child = spawn(process.execPath, ['--experimental-strip-types',
+        join(root, 'scripts/run-v4-sponsor-local-cycle.mjs'), journal,
+        archivePath, key], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'],
+        signal: AbortSignal.timeout(180_000) });
+      let output = '';
+      let childFailed = false;
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        output += chunk;
+        if (output.length > 32_768) child.kill();
+      });
+      // A timeout emits an error before the child closes. Hold the lock until
+      // close so another cycle cannot start while that child still runs.
+      child.on('error', () => { childFailed = true; });
+      child.on('close', (code) => done({ code: childFailed ? null : code, output }));
     });
-    child.on('error', () => done({ code: null, output: '' }));
-    child.on('close', (code) => done({ code, output }));
-  });
-  let report = null;
-  try { report = JSON.parse(result.output); } catch { /* Fail closed. */ }
-  let archivePresent = false;
-  try { archivePresent = lstatSync(archivePath).isFile(); }
-  catch { /* No archive was published. */ }
-  const archiveDigestMatched = archivePresent &&
-    await matchesV4ArchiveDigest(archivePath, report?.backup?.encryptedSha256);
-  const summary = summarizeV4Cycle(result.code, report,
-    archivePath, archivePresent, archiveDigestMatched);
-  process.stdout.write(`${JSON.stringify(summary)}\n`);
-  if (!summary.healthy) process.exitCode = 1;
+    let report = null;
+    try { report = JSON.parse(result.output); } catch { /* Fail closed. */ }
+    let archivePresent = false;
+    try { archivePresent = lstatSync(archivePath).isFile(); }
+    catch { /* No archive was published. */ }
+    const archiveDigestMatched = archivePresent &&
+      await matchesV4ArchiveDigest(archivePath, report?.backup?.encryptedSha256);
+    const summary = summarizeV4Cycle(result.code, report,
+      archivePath, archivePresent, archiveDigestMatched);
+    process.stdout.write(`${JSON.stringify(summary)}\n`);
+    if (!summary.healthy) process.exitCode = 1;
+  } finally { releaseLock(); }
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

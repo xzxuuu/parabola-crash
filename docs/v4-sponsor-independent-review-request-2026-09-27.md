@@ -165,8 +165,8 @@ header match.
 | `scripts/monitor-v4-sponsor-retention.mjs` | `a2324e0706ff9e7269761558bad65bf2d961f17a5d1b2eddadc075270d7f231b` |
 | `scripts/preflight-v4-sponsor-archive.mjs` | `72fed9bba7f9094af5b17a47f7c13f34b1011b26059be7c9c4681fab46e623bd` |
 | `scripts/run-v4-sponsor-local-cycle.mjs` | `4ec298337968890f9922f294e583f0c4271b345b6134e4a00bcbd1e9cb28d2b5` |
-| `scripts/run-v4-sponsor-backup-cycle.mjs` | `29eedb0b228e8e1c1d4b2bc4d81ed44f6d2b20b7bb0fc62601516ad218e28b65` |
-| `scripts/run-v4-sponsor-backup-cycle.test.mjs` | `00c4bb6a04974d4294bba2d0b0a493c7a7380b57f2da5a821e8681fa98baa131` |
+| `scripts/run-v4-sponsor-backup-cycle.mjs` | `399c74f22d1dad1b351dc4feb64f95e12794c4db08f7befe6728e857e41d7f0e` |
+| `scripts/run-v4-sponsor-backup-cycle.test.mjs` | `0524cb7e4c3749636d32ac0819cec20d95bd56f42618c2d50a34684685c00771` |
 | `scripts/check-v4-review-pins.mjs` | `3b5996188c2bb09ab8fef8e5896a52d9e5d969e9e9a1fc14359551073342ca00` |
 | `scripts/smoke-v4-sponsor-close-absence.mjs` | `640b765d242879b60993de5c48a64d5c7e0d61678b0a3c86c7e2f27f08224fc2` |
 | `scripts/verify-v4-review-bundle.mjs` | `9477aa4a693f4f41c37bfa022886b5f0551305cdffe285c14dabba8fd92c7d88` |
