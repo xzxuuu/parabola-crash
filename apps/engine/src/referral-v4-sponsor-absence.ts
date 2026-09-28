@@ -229,9 +229,26 @@ export async function sameFinalizedBlock(slot: number,
   // providers must return their full parsed contents or absence fails closed.
   const config = { commitment: "finalized", maxSupportedTransactionVersion: 1,
     transactionDetails: "full", rewards: false } as const;
-  const [one, two] = await Promise.all([
-    primary.getParsedBlock(slot, config), audit.getParsedBlock(slot, config),
-  ]);
+  let pair: [unknown, unknown] | null = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const reads = await Promise.allSettled([
+      primary.getParsedBlock(slot, config), audit.getParsedBlock(slot, config),
+    ]);
+    if (reads[0].status === "fulfilled" && reads[1].status === "fulfilled") {
+      pair = [reads[0].value, reads[1].value];
+      break;
+    }
+    if (process.env.V4_ABSENCE_DIAGNOSTIC === "1") {
+      process.stderr.write(`V4 absence block transport retry: slot ${slot}, ` +
+        `attempt ${attempt + 1}, failed provider ` +
+        `${reads.map((entry, index) => entry.status === "rejected" ? index + 1 : null)
+          .filter(Boolean).join(",")}\n`);
+    }
+    if (attempt === 4) throw new Error("dual finalized block transport unavailable");
+    await new Promise((resolve) => setTimeout(resolve,
+      [2_000, 5_000, 10_000, 20_000][attempt]));
+  }
+  const [one, two] = pair!;
   const left = checkedBlock(slot, one as unknown as ParsedBlockResponse | null, programId, sponsor);
   const right = checkedBlock(slot, two as unknown as ParsedBlockResponse | null, programId, sponsor);
   if (left.digest !== right.digest) fail(`finalized block ${slot} differs between providers`);
@@ -308,6 +325,7 @@ async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
   }
   // Prevent a still-live process from signing or admitting while reads run.
   ledger.halt("V4 sponsor absence proof in progress; pending intent remains held");
+  let providerStage = "identity";
   try {
     if (ledger.identity.genesisHash !== DEVNET_GENESIS_HASH ||
         ledger.identity.programId !== DEVNET_PROGRAM_ID ||
@@ -334,6 +352,7 @@ async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
     const providers = [primary, audit] as const;
     const genesis = await Promise.all(providers.map((rpc) => rpc.getGenesisHash()));
     if (genesis.some((value) => value !== DEVNET_GENESIS_HASH)) fail("archival RPC genesis differs");
+    providerStage = "deployment pin";
     const deploymentSlot = await pinnedProgramData(primary, audit, ledger, observedSlot);
     const hasFloor = original.finalized_floor_slot !== null;
     const floorSlot = hasFloor ? safeNumber(decimal(original.finalized_floor_slot!,
@@ -348,6 +367,7 @@ async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
     }
     const from = floorSlot + 1;
     if (!Number.isSafeInteger(from)) fail("activation slot exceeds safe integer range");
+    providerStage = "archival heads";
     const [heads, firstAvailable] = await Promise.all([
       Promise.all(providers.map((rpc) => rpc.getSlot("finalized"))),
       Promise.all(providers.map((rpc) => rpc.getFirstAvailableBlock())),
@@ -357,10 +377,20 @@ async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
     }
     // `getBlocks` includes both endpoints. Keep the saved floor anchor plus at
     // most MAX_FORWARD_SLOTS subsequent slots within this bounded read.
-    const end = Math.min(heads[0]!, heads[1]!, floorSlot + MAX_FORWARD_SLOTS);
+    // The terminal is just beyond the saved hash expiry. Avoid requesting
+    // hundreds of unrelated near-tip slots, where otherwise independent
+    // finalized providers can briefly report different produced-slot lists.
+    // A short or skipped interval still fails closed below.
+    const estimated = floorHeight === null ? BigInt(MAX_FORWARD_SLOTS) :
+      (lastValid - BigInt(floorHeight) + 1n) * 2n;
+    const horizon = floorHeight === null ? MAX_FORWARD_SLOTS :
+      Number(estimated > BigInt(MAX_FORWARD_SLOTS)
+        ? BigInt(MAX_FORWARD_SLOTS) : estimated < 256n ? 256n : estimated);
+    const end = Math.min(heads[0]!, heads[1]!, floorSlot + horizon);
     if (end < from || firstAvailable.some((value) => value > floorSlot)) {
       fail("complete pre-inclusion anchor and finalized interval are unavailable");
     }
+    providerStage = "produced block lists";
     const [anchors, otherAnchors, produced, otherProduced] = await Promise.all([
       primary.getBlocks(floorSlot, floorSlot, "finalized"),
       audit.getBlocks(floorSlot, floorSlot, "finalized"),
@@ -374,6 +404,7 @@ async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
         JSON.stringify(produced) !== JSON.stringify(otherProduced)) {
       fail("dual finalized produced-slot coverage or pre-inclusion anchor differs");
     }
+    providerStage = "anchor block";
     const anchor = await sameFinalizedBlock(anchors.at(-1)!, primary, audit,
       ledger.identity.programId, ledger.identity.sponsor);
     if (floorHeight !== null && (anchor.blockHeight !== floorHeight ||
@@ -409,6 +440,11 @@ async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
         `${hasFloor ? "journal_finalized" : "deployment"}:` +
         `${from}:${lastValid}:${originalDigest}:${anchor.slot}:${anchor.digest}\n`);
     for (const slot of produced) {
+      // The archival proof is deliberately offline. Pace complete parsed
+      // blocks so provider rate limits cannot turn a valid interval into a
+      // partially checked transcript.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      providerStage = `full block ${slot}`;
       const block = await sameFinalizedBlock(slot, primary, audit,
         ledger.identity.programId, ledger.identity.sponsor);
       if (block.parentSlot !== previous.slot ||
@@ -424,9 +460,11 @@ async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
     }
     const finalBlock = terminal as CheckedBlock | null;
     if (!finalBlock) fail("bounded finalized blocks do not reach blockhash expiry");
+    providerStage = "final deployment pin";
     if (await pinnedProgramData(primary, audit, ledger, observedSlot) !== deploymentSlot) {
       fail("ProgramData deployment changed during absence proof");
     }
+    providerStage = "final genesis";
     const finalGenesis = await Promise.all(providers.map((rpc) => rpc.getGenesisHash()));
     if (finalGenesis.some((value) => value !== DEVNET_GENESIS_HASH)) {
       fail("archival RPC genesis changed during absence proof");
@@ -460,7 +498,13 @@ async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
   } catch (error) {
     // Keep the journal halted. Never expose provider URL credentials in errors.
     if (error instanceof V4SponsorAbsenceError) throw error;
-    throw new V4SponsorAbsenceError("V4 sponsor absence: archival RPC or journal proof unavailable");
+    if (process.env.V4_ABSENCE_DIAGNOSTIC === "1" && error instanceof Error) {
+      const frame = error.stack?.split("\n").find((line) =>
+        line.includes("referral-v4-sponsor-absence.ts")) ?? "";
+      process.stderr.write(`V4 absence diagnostic: ${error.name} at ${frame.trim()}\n`);
+    }
+    throw new V4SponsorAbsenceError(
+      `V4 sponsor absence: archival RPC or journal proof unavailable at ${providerStage}`);
   }
 }
 

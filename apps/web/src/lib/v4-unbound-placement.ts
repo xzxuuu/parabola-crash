@@ -6,6 +6,7 @@ import { decodePlaySessionGrant, playAccountPda, playBetPda,
   playSessionPda, type InMemoryPlaySession }
   from "./play-session.ts";
 import type { V4RouteReview } from "./referral-v4-route-preflight.ts";
+import { readFreshV4ProcessedSnapshot } from "./v4-processed-snapshot.ts";
 
 type Rpc = Pick<Connection, "getGenesisHash" |
   "getMultipleAccountsInfoAndContext" | "getSlot" | "getLatestBlockhash">;
@@ -121,39 +122,36 @@ export async function prepareV4UnboundPlacement(input: {
     session.owner.toBytes())[0];
   const loaderData = PublicKey.findProgramAddressSync([program.toBytes()],
     LOADER)[0];
-  const [genesis, snapshot, tip, blockhash] = await Promise.all([
+  const [genesis, fresh, blockhash] = await Promise.all([
     connection.getGenesisHash(),
-    connection.getMultipleAccountsInfoAndContext([
-      program, loaderData, vaultAddress, roundAddress, playAddress,
+    readFreshV4ProcessedSnapshot(connection, [
+      program, vaultAddress, roundAddress, playAddress,
       sessionAddress, playBet, binding,
-    ], "processed"),
-    connection.getSlot("processed"),
+    ], 2),
     connection.getLatestBlockhash("processed"),
   ]);
+  const { snapshot, tip } = fresh;
   if (genesis !== review.genesisHash ||
       !Number.isSafeInteger(snapshot.context.slot) ||
       !Number.isSafeInteger(tip) || tip < snapshot.context.slot ||
       tip - snapshot.context.slot > 2 ||
-      snapshot.value.length !== 8 || snapshot.value[6] !== null ||
-      snapshot.value[7] !== null ||
+      snapshot.value.length !== 7 || snapshot.value[5] !== null ||
+      snapshot.value[6] !== null ||
       !Number.isSafeInteger(blockhash.lastValidBlockHeight) ||
       blockhash.lastValidBlockHeight <= 0) {
     throw new Error("V4 unbound account snapshot is stale or ineligible.");
   }
-  const [programInfo, dataInfo, vaultInfo, roundInfo, playInfo,
+  const [programInfo, vaultInfo, roundInfo, playInfo,
     sessionInfo] = snapshot.value;
+  // loadV4DeploymentReview already checked the full finalized ProgramData
+  // hash. The sponsor repeats that pin against two RPCs before signing.
+  // Keep this processed batch small enough to remain fresh during betting.
   if (!programInfo || !programInfo.executable ||
       !programInfo.owner.equals(LOADER) ||
       programInfo.data.length !== 36 ||
       programInfo.data.readUInt32LE(0) !== 2 ||
-      !key(programInfo.data, 4).equals(loaderData) ||
-      !dataInfo || dataInfo.executable ||
-      !dataInfo.owner.equals(LOADER) ||
-      dataInfo.data.length <= 45 ||
-      dataInfo.data.readUInt32LE(0) !== 3 ||
-      u64(dataInfo.data, 4) > BigInt(snapshot.context.slot) ||
-      await digest(dataInfo.data) !== review.reviewedProgramDataSha256) {
-    throw new Error("V4 unbound deployed ProgramData changed.");
+      !key(programInfo.data, 4).equals(loaderData)) {
+    throw new Error("V4 unbound program link changed.");
   }
   const vault = await checked(vaultInfo, program, "Vault", 198, vaultBump);
   const roundData = await checked(roundInfo, program, "Round", 191,

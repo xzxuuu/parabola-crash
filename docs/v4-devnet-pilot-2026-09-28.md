@@ -40,6 +40,41 @@ Operational alerts should distinguish that intentional pause from RPC, lease,
 and settlement failures; a supervised service and alert policy remain to be
 built.
 
+## Play Balance smoke and recovery
+
+A disposable Devnet wallet authorized a Play Balance session and prepared
+several 0.01 SOL unbound wager candidates. No tested candidate reached an
+on-chain `PlayBet`. The first failures exposed two timing errors: a 1.3 MB
+ProgramData read was included in a two-slot processed account snapshot, and
+the sponsor required two independent RPCs to report the same *latest*
+blockhash. The click path now uses a small processed batch after activation
+has checked the full deployment, while the sponsor checks the full pinned
+ProgramData on both RPCs and validates the *signed* blockhash on both.
+
+Two later candidates reached an unsigned sponsor reservation. The sponsor
+signed locally, but its second full quote failed before signed bytes were
+journaled. Neither transaction was broadcast. Each reservation was released
+only after the original blockhash expired and both archival providers
+supplied a complete checked absence transcript. The retained proofs cover
+151 and 153 finalized blocks respectively; both intents are `proven_absent`
+and the journal halt was cleared. The recovery scan needed paced full-block
+reads and transport retries because the primary RPC returned intermittent
+429 errors. The current lifecycle now journals the exact sponsor signature
+immediately after local signing. The existing sender performs a separate
+receipt, code-pin, and blockhash review before any broadcast. If that review
+fails, the signed bytes remain available for exact-signature recovery.
+A fresh encrypted local backup then passed restore, transcript replay,
+retention, and live-code checks with both absence proofs included.
+
+During the long first archival scan, an empty round timed out and was
+refunded. After settlement completed, the admin rotated a newly provisioned
+encrypted seed chain on-chain in transaction
+`3CU1rpR8tkeNSwjJdDExa1Q1JjkxZQSdAWmXCixUkfi6wq9jYJgLWzyFhqRab7165j2y5th9htdHHnzhArrZzzD6`.
+The site build serves `/game`, `/vault`, and `/fairness` locally. **A V4
+PlayBet, sponsored cashout, and automatic settlement have not yet passed an
+end-to-end Devnet test.** The pilot must remain supervised, with paid routing
+off, until the RPC pair can sustain normal round work and the full smoke passes.
+
 ## Remaining gates
 
 - Complete a wallet-driven Devnet Play Balance placement, cashout, settlement,

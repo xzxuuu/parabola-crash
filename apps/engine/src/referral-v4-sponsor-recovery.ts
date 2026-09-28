@@ -4,10 +4,14 @@ import type { V4SponsorSerialWorker }
   from "./referral-v4-sponsor-serial-worker.ts";
 import type { V4SponsorWorkerLock }
   from "./referral-v4-sponsor-worker-lock.ts";
+import { V4_UNBOUND_RETRY_HALT }
+  from "./referral-v4-sponsor-lifecycle.ts";
 import type { Connection } from "@solana/web3.js";
 
 export const V4_RESTART_HALT =
   "unfinalized placement, close, or cashout intent after restart; reconcile on chain";
+export const V4_UNBOUND_PERSISTENCE_HALT =
+  "V4 unbound signed candidate was not safely persisted; reconcile";
 type Kind = "placement" | "cashout" | "close";
 const ABSENCE_HALT: Record<Kind, string> = {
   placement: "V4 sponsor absence proof in progress; pending intent remains held",
@@ -16,6 +20,8 @@ const ABSENCE_HALT: Record<Kind, string> = {
 };
 export function isV4RecoverableHalt(reason: string | null): boolean {
   return reason === V4_RESTART_HALT ||
+    reason === V4_UNBOUND_PERSISTENCE_HALT ||
+    reason === V4_UNBOUND_RETRY_HALT ||
     Object.values(ABSENCE_HALT).includes(reason ?? "");
 }
 type Pending = { kind: Kind; key: string; status: "signed" | "reserved_unsigned";

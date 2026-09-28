@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { V4SponsorRecovery, V4_RESTART_HALT }
+import { V4SponsorRecovery, V4_RESTART_HALT,
+  V4_UNBOUND_PERSISTENCE_HALT }
   from "../src/referral-v4-sponsor-recovery.ts";
+import { V4_UNBOUND_RETRY_HALT }
+  from "../src/referral-v4-sponsor-lifecycle.ts";
 import type { V4SponsorLedger }
   from "../src/referral-v4-sponsor-ledger.ts";
 import type { V4SponsorSerialWorker }
@@ -105,6 +108,27 @@ test("unsigned restart liability needs an archival proof and never reaches signe
   assert.deepEqual(f.state.calls, []);
   assert.equal((await f.recovery.runOnce("absence")).kind, "resolved");
   assert.deepEqual(f.state.calls, ["prove absence", "clear"]);
+});
+
+test("unbound post-sign persistence halt requires checked absence and never retries unsigned bytes", async () => {
+  const f = fixture("reserved_unsigned", { unbound: true,
+    halt: V4_UNBOUND_PERSISTENCE_HALT });
+  assert.deepEqual(await f.recovery.runOnce("receipt"), {
+    kind: "needs_absence", family: "placement", key: "close-1" });
+  assert.deepEqual(f.state.calls, []);
+  assert.deepEqual(await f.recovery.runOnce("absence"), {
+    kind: "resolved", family: "placement", key: "close-1",
+    outcome: "proven_absent" });
+  assert.deepEqual(f.state.calls, ["prove unbound absence", "clear"]);
+});
+
+test("signed unbound sender evidence halt can recover only its saved bytes", async () => {
+  const f = fixture("signed", { unbound: true,
+    halt: V4_UNBOUND_RETRY_HALT });
+  assert.deepEqual(await f.recovery.runOnce("receipt"), {
+    kind: "resolved", family: "placement", key: "close-1",
+    outcome: "finalized_success" });
+  assert.deepEqual(f.state.calls, ["retry unbound saved bytes", "clear"]);
 });
 
 test("expired saved close uses archival absence and a prior manual halt cannot be cleared", async () => {

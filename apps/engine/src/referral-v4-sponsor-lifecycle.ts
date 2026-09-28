@@ -11,6 +11,9 @@ import { V4SponsorLedger, v4SponsorIntentKey,
 import { reconcileV4SponsorPlacement, type V4SponsorReceiptResult,
   type V4SponsorReceiptRpc } from "./referral-v4-sponsor-receipt.ts";
 
+export const V4_UNBOUND_RETRY_HALT =
+  "V4 unbound saved-byte retry evidence is incomplete; reconcile";
+
 /** Source-only coordination boundary. It never holds a sponsor key, signs,
  * sends, or imports the live V2 relay. The production caller must construct
  * these providers from trusted server configuration, not browser arguments. */
@@ -334,7 +337,8 @@ async function reviewExactV4PlacementRetryV1(ledger: V4SponsorLedger,
     const reason = ledger.haltReason();
     if (reason === null || reason ===
         "unfinalized placement or close intent after restart; reconcile on chain") {
-      ledger.halt("V4 signed retry evidence is incomplete; manual reconciliation required");
+      ledger.halt(routeKind === "unbound" ? V4_UNBOUND_RETRY_HALT :
+        "V4 signed retry evidence is incomplete; manual reconciliation required");
     }
     return fail("exact retry is unavailable; journal remains halted");
   }

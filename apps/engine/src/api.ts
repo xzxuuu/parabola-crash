@@ -585,6 +585,13 @@ export class EngineApi {
           json(response, 400, { error: error.message });
           return;
         }
+        // The quote emits bounded, credential-free policy reasons. Keep the
+        // HTTP response generic while retaining an operator-side diagnostic.
+        if (error instanceof Error &&
+            error.message.startsWith("V4 unbound dual-RPC quote:") &&
+            error.message.length < 200) {
+          process.stderr.write(`${error.message}\n`);
+        }
         let attempt: V4PlacementAttemptStatus | null = null;
         try { attempt = placement.status(owner, roundId); }
         catch { /* journal status may be unavailable during recovery */ }

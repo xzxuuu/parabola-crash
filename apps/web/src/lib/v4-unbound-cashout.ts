@@ -7,14 +7,13 @@ import { decodePlaySessionGrant, playSessionPda,
 import type { V4RouteReview } from "./referral-v4-route-preflight.ts";
 import { inspectV4UnboundPositionSnapshot }
   from "./v4-unbound-position.ts";
+import { readFreshV4ProcessedSnapshot } from "./v4-processed-snapshot.ts";
 
 type CashoutRpc = Pick<Connection, "getGenesisHash" |
   "getMultipleAccountsInfoAndContext" | "getSlot" |
   "getBlockHeight" | "getLatestBlockhash">;
 const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const U64_MAX = 0xffff_ffff_ffff_ffffn;
-const u64 = (data: Uint8Array, offset: number) =>
-  Buffer.from(data).readBigUInt64LE(offset);
 async function sha256(bytes: Uint8Array): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes));
   return Buffer.from(hash).toString("hex");
@@ -76,15 +75,15 @@ export async function prepareV4UnboundSponsoredCashout(input: {
   const sessionAddress = playSessionPda(program, session.owner);
   const programDataAddress = PublicKey.findProgramAddressSync([
     program.toBytes()], LOADER)[0];
-  const [genesis, snapshot, tip, blockHeight, latest] = await Promise.all([
+  const [genesis, fresh, blockHeight, latest] = await Promise.all([
     connection.getGenesisHash(),
-    connection.getMultipleAccountsInfoAndContext([
-      program, programDataAddress, round, playBet, sessionAddress,
-    ], { commitment: "processed" }),
-    connection.getSlot("processed"),
+    readFreshV4ProcessedSnapshot(connection, [
+      program, round, playBet, sessionAddress,
+    ], 3),
     connection.getBlockHeight("processed"),
     connection.getLatestBlockhash("processed"),
   ]);
+  const { snapshot, tip } = fresh;
   const bank = snapshot.context.slot;
   if (genesis !== review.genesisHash ||
       !Number.isSafeInteger(bank) || bank < 0 ||
@@ -92,23 +91,20 @@ export async function prepareV4UnboundSponsoredCashout(input: {
       !Number.isSafeInteger(blockHeight) || blockHeight < 0 ||
       !Number.isSafeInteger(latest.lastValidBlockHeight) ||
       latest.lastValidBlockHeight <= blockHeight + 20 ||
-      snapshot.value.length !== 5) {
+      snapshot.value.length !== 4) {
     throw new Error("V4 unbound cashout account bank or blockhash is stale.");
   }
-  const [programInfo, dataInfo, roundInfo, betInfo, sessionInfo] = snapshot.value;
+  const [programInfo, roundInfo, betInfo, sessionInfo] = snapshot.value;
+  // The activation reviewed the finalized ProgramData hash, and the ticket
+  // sponsor checks it again on two RPCs before signing. Keep the live account
+  // batch limited to the small accounts needed for a current slot quote.
   if (!programInfo || !programInfo.executable ||
       !programInfo.owner.equals(LOADER) ||
       programInfo.data.length !== 36 ||
       programInfo.data.readUInt32LE(0) !== 2 ||
       !programInfo.data.subarray(4, 36).equals(
-        programDataAddress.toBuffer()) ||
-      !dataInfo || dataInfo.executable ||
-      !dataInfo.owner.equals(LOADER) ||
-      dataInfo.data.length <= 45 ||
-      dataInfo.data.readUInt32LE(0) !== 3 ||
-      u64(dataInfo.data, 4) > BigInt(bank) ||
-      await sha256(dataInfo.data) !== review.reviewedProgramDataSha256) {
-    throw new Error("V4 unbound cashout ProgramData changed.");
+        programDataAddress.toBuffer())) {
+    throw new Error("V4 unbound cashout program link changed.");
   }
   const position = await inspectV4UnboundPositionSnapshot({
     programId: program, owner: session.owner, roundId,

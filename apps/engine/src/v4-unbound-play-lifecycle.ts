@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { quoteV4UnboundPlacement,
+  assertVerifiedV4UnboundQuote,
   type V4UnboundQuoteReview, type VerifiedV4UnboundQuote }
   from "./v4-unbound-play-quote.ts";
 import type { V4UnboundPlacementExpected }
@@ -22,9 +23,7 @@ export type PersistedV4UnboundPlacementV1 = Readonly<{
 }>;
 type State = {
   ledger: V4SponsorLedger; raw: Buffer; message: Buffer;
-  pins: V4SponsorPlacementPins; expected: V4UnboundPlacementExpected;
-  review: V4UnboundQuoteReview; rpcs: V4SponsorLifecycleRpcs;
-  first: VerifiedV4UnboundQuote; persisted: boolean;
+  first: VerifiedV4UnboundQuote; reviewedAtMs: number; persisted: boolean;
 };
 const prepared = new WeakMap<PreparedV4UnboundPlacementV1, State>();
 const hash = (bytes: Uint8Array) =>
@@ -46,40 +45,6 @@ function snapshot(raw: Uint8Array, pins: V4SponsorPlacementPins,
       delegate: new PublicKey(expected.delegate.toBuffer()) },
     review: { ...review, seedCommitment: Buffer.from(review.seedCommitment) },
   };
-}
-
-function assertSameQuote(first: VerifiedV4UnboundQuote,
-  fresh: VerifiedV4UnboundQuote): void {
-  if (hash(first.inspected.message) !== first.messageSha256 ||
-      first.messageSha256 !== fresh.messageSha256 ||
-      hash(fresh.inspected.message) !== fresh.messageSha256) {
-    fail("fresh quote changed the exact inspected message");
-  }
-  for (const name of ["genesisHash", "programId", "programDataSha256",
-    "idlSha256", "recentBlockhash", "sponsor", "owner", "delegate",
-    "round", "playBet", "stake", "maxCashoutBps",
-    "maximumFeeLamports"] as const) {
-    if (first.inspected[name] !== fresh.inspected[name]) {
-      fail(`fresh quote changed reserved ${name}`);
-    }
-  }
-  for (const name of ["lastValidBlockHeight", "quotedNetworkFeeLamports",
-    "playBetRentLamports"] as const) {
-    if (first[name] !== fresh[name]) {
-      fail(`fresh quote changed reserved ${name}`);
-    }
-  }
-  const oldFloor = first.finalizedFloor;
-  const newFloor = fresh.finalizedFloor;
-  if (newFloor.finalizedFloorSlot < oldFloor.finalizedFloorSlot ||
-      newFloor.finalizedFloorBlockHeight < oldFloor.finalizedFloorBlockHeight ||
-      (newFloor.finalizedFloorSlot === oldFloor.finalizedFloorSlot &&
-        (newFloor.finalizedFloorBlockHeight !== oldFloor.finalizedFloorBlockHeight ||
-         newFloor.finalizedFloorBlockhash !== oldFloor.finalizedFloorBlockhash)) ||
-      (newFloor.finalizedFloorSlot > oldFloor.finalizedFloorSlot &&
-        newFloor.finalizedFloorBlockHeight <= oldFloor.finalizedFloorBlockHeight)) {
-    fail("fresh finalized floor regressed or changed at the original slot");
-  }
 }
 
 /** Source-only. The in-process handle is minted only after a certified quote
@@ -109,8 +74,7 @@ export async function prepareV4UnboundPlacementV1(ledger: V4SponsorLedger,
     messageSha256: admitted.messageSha256 });
   prepared.set(handle, { ledger, raw: copied.raw,
     message: Buffer.from(first.inspected.message),
-    pins: copied.pins, expected: copied.expected, review: copied.review,
-    rpcs: providers, first, persisted: false });
+    first, reviewedAtMs: Date.now(), persisted: false });
   return handle;
 }
 
@@ -123,8 +87,10 @@ export function sponsorSignableV4UnboundTransactionV1(
   return Buffer.from(state.raw);
 }
 
-/** Re-quote after the sponsor signs. Persist exactly those bytes before any
- * send. A signature that cannot be safely journaled halts the whole wallet. */
+/** Persist exact signed bytes before any further network read. The first quote
+ * was dual-provider and the worker signs immediately after it; the sender
+ * independently rechecks receipt, code, and blockhash before broadcasting.
+ * A failed sender read thus leaves a recoverable signed journal entry. */
 export async function persistSignedV4UnboundPlacementV1(
   handle: PreparedV4UnboundPlacementV1, signedBytes: Uint8Array,
   nowMs = Date.now()): Promise<PersistedV4UnboundPlacementV1> {
@@ -146,19 +112,21 @@ export async function persistSignedV4UnboundPlacementV1(
         !tx.serializeMessage().equals(state.message)) {
       fail("signed transaction changed inspected bytes or signatures");
     }
-    const fresh = await quoteV4UnboundPlacement(state.raw, state.pins,
-      state.expected, state.review, state.rpcs);
-    assertSameQuote(state.first, fresh);
+    assertVerifiedV4UnboundQuote(state.first);
+    if (Date.now() < state.reviewedAtMs ||
+        Date.now() - state.reviewedAtMs > 5_000) {
+      fail("certified quote expired before local signature persistence");
+    }
     ledger.db.exec("BEGIN IMMEDIATE");
     let signatureHex: string;
     try {
       const commitment = ledger.pendingWalletCommitmentLamports();
-      if (fresh.observedSponsorBalanceLamports <
+      if (state.first.observedSponsorBalanceLamports <
           commitment + ledger.limits.minimumWalletReserveLamports) {
-        fail("fresh sponsor balance cannot cover pending commitments and reserve");
+        fail("certified sponsor balance cannot cover pending commitments and reserve");
       }
       const admitted = ledger.recordSigned(handle.intentKey, copy, {
-        observedBlockHeight: fresh.observedBlockHeight, nowMs,
+        observedBlockHeight: state.first.observedBlockHeight, nowMs,
       });
       const verifiedSignatureHex = admitted.signatureHex;
       if (!verifiedSignatureHex) return fail("persisted sponsor signature is missing");
@@ -176,7 +144,12 @@ export async function persistSignedV4UnboundPlacementV1(
     state.persisted = true;
     return Object.freeze({ version: 1 as const, intentKey: handle.intentKey,
       messageSha256: handle.messageSha256, signatureHex });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message.length < 200 &&
+        (error.message.startsWith("V4 unbound dual-RPC quote:") ||
+         error.message.startsWith("V4 unbound lifecycle:"))) {
+      process.stderr.write(`${error.message}\n`);
+    }
     ledger.halt("V4 unbound signed candidate was not safely persisted; reconcile");
     return fail("signed candidate could not be safely persisted; journal halted");
   }

@@ -42,6 +42,10 @@ const sha256 = (data: Uint8Array) =>
 const fail = (reason: string): never => {
   throw new Error(`V4 unbound dual-RPC quote: ${reason}`);
 };
+async function evidence<T>(stage: string, pending: Promise<T>): Promise<T> {
+  try { return await pending; }
+  catch { return fail(`provider evidence is unavailable at ${stage}`); }
+}
 const pda = (program: PublicKey, seed: string, ...parts: Uint8Array[]) =>
   PublicKey.findProgramAddressSync([Buffer.from(seed), ...parts], program);
 const u64 = (data: Uint8Array, at: number) =>
@@ -126,15 +130,16 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const owner = new PublicKey(inspected.owner);
   const delegate = new PublicKey(inspected.delegate);
   const sponsor = new PublicKey(inspected.sponsor);
-  const genesis = await Promise.all(providers.map((rpc) => rpc.getGenesisHash()));
+  const genesis = await evidence("genesis", Promise.all(providers.map((rpc) =>
+    rpc.getGenesisHash())));
   if (genesis.some((value) => value !== DEVNET_GENESIS_HASH)) {
     fail("provider genesis differs from Devnet");
   }
   const [programData] = PublicKey.findProgramAddressSync(
     [program.toBytes()], LOADER);
-  const finalized = await Promise.all(providers.map((rpc) =>
+  const finalized = await evidence("finalized deployment", Promise.all(providers.map((rpc) =>
     rpc.getMultipleAccountsInfoAndContext([program, programData],
-      "finalized")));
+      "finalized"))));
   const finalSlots = finalized.map((value) =>
     amount(value.context.slot, "finalized context"));
   finalized.forEach((value, index) => {
@@ -155,29 +160,44 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const [playBetAddress] = pda(program, "play_bet",
     roundAddress.toBytes(), owner.toBytes());
   const [bindingAddress] = pda(program, "referral_binding", owner.toBytes());
-  const keys = [program, programData, vaultAddress, roundAddress,
+  // The full binary was verified above at finalized on both providers.
+  // Re-fetching its 1.3 MB account with the changing wager accounts makes
+  // the processed snapshot too slow to admit a live round. Keep the loader
+  // pointer in the fast batch and compare it to the finalized pin.
+  const keys = [program, vaultAddress, roundAddress,
     playAddress, sessionAddress, playBetAddress, bindingAddress, sponsor];
   const minFinal = finalSlots[0]! > finalSlots[1]!
     ? finalSlots[0]! : finalSlots[1]!;
-  const snapshots = await Promise.all(providers.map((rpc) =>
-    rpc.getMultipleAccountsInfoAndContext(keys, {
-      commitment: "processed", minContextSlot: Number(minFinal) })));
+  let snapshots: Awaited<ReturnType<Rpc["getMultipleAccountsInfoAndContext"]>>[] = [];
+  let coherent = false;
+  let snapshotFloor = Number(minFinal);
+  // Independent processed nodes can be a slot apart while an operator opens
+  // a round. Retry a small, exact account batch; never merge differing banks.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    snapshots = await evidence("processed accounts", Promise.all(providers.map((rpc) =>
+      rpc.getMultipleAccountsInfoAndContext(keys, {
+        commitment: "processed", minContextSlot: snapshotFloor }))));
+    const slots = snapshots.map((value) =>
+      amount(value.context.slot, "processed context"));
+    coherent = snapshots.every((value) => value.value.length === keys.length) &&
+      slots.every((value) => value >= minFinal) &&
+      (slots[0]! > slots[1]! ? slots[0]! - slots[1]! : slots[1]! - slots[0]!) <= 2n &&
+      keys.every((_, index) => sameAccount(
+        snapshots[0]!.value[index] ?? null, snapshots[1]!.value[index] ?? null));
+    if (coherent) break;
+    snapshotFloor = Number(slots[0]! > slots[1]! ? slots[0] : slots[1]);
+  }
   const snapshotsSlots = snapshots.map((value) =>
     amount(value.context.slot, "processed context"));
-  if (snapshots.some((value) => value.value.length !== keys.length) ||
-      snapshotsSlots.some((value) => value < minFinal) ||
-      (snapshotsSlots[0]! > snapshotsSlots[1]!
-        ? snapshotsSlots[0]! - snapshotsSlots[1]!
-        : snapshotsSlots[1]! - snapshotsSlots[0]!) > 2n ||
-      keys.some((_, index) => !sameAccount(
-        snapshots[0].value[index] ?? null,
-        snapshots[1].value[index] ?? null))) {
+  if (!coherent) {
     fail("processed provider snapshots disagree or are stale");
   }
-  snapshots.forEach((value, index) => checkProgram(
-    value.value[0] ?? null, value.value[1] ?? null, programData,
-    inspected.programDataSha256, snapshotsSlots[index]!));
-  const [,, vaultInfo, roundInfo, playInfo, sessionInfo,
+  snapshots.forEach((value) => {
+    if (!sameAccount(value.value[0] ?? null, finalized[0].value[0] ?? null)) {
+      fail("processed Program loader pointer differs from finalized pin");
+    }
+  });
+  const [, vaultInfo, roundInfo, playInfo, sessionInfo,
     betInfo, bindingInfo, sponsorInfo] = snapshots[0].value;
   const vault = checked(vaultInfo ?? null, program, "Vault", 198,
     vaultBump);
@@ -190,10 +210,10 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   if (betInfo || bindingInfo) {
     fail("PlayBet exists or the wallet already has a referral binding");
   }
-  const rentValues = await Promise.all(providers.flatMap((rpc) => [
+  const rentValues = await evidence("rent", Promise.all(providers.flatMap((rpc) => [
     rpc.getMinimumBalanceForRentExemption(198, "processed"),
     rpc.getMinimumBalanceForRentExemption(186, "processed"),
-  ]));
+  ])));
   const rentVault = amount(rentValues[0]!, "vault rent");
   const rentBet = amount(rentValues[1]!, "PlayBet rent");
   if (rentVault !== amount(rentValues[2]!, "vault rent") ||
@@ -234,8 +254,8 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       u64(session, 96) + inspected.stake > u64(session, 88)) {
     fail("Play Balance or session cannot authorize the wager");
   }
-  const fees = await Promise.all(providers.map((rpc) =>
-    rpc.getFeeForMessage(Message.from(message), "processed")));
+  const fees = await evidence("message fee", Promise.all(providers.map((rpc) =>
+    rpc.getFeeForMessage(Message.from(message), "processed"))));
   const feeSlots = fees.map((value) => amount(value.context.slot,
     "fee context"));
   if (fees.some((value, index) => value.value === null ||
@@ -247,32 +267,31 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   if (fee === 0n || fee > inspected.maximumFeeLamports) {
     fail("network fee exceeds the inspected cap");
   }
-  const blockhashes = await Promise.all(providers.map((rpc) =>
+  const blockhashes = await evidence("latest blockhash", Promise.all(providers.map((rpc) =>
     rpc.getLatestBlockhashAndContext({ commitment: "processed",
-      minContextSlot: Number(minFinal) })));
+      minContextSlot: Number(minFinal) }))));
   const blockSlots = blockhashes.map((value) =>
     amount(value.context.slot, "blockhash context"));
   if (blockhashes.some((value, index) =>
       blockSlots[index]! < snapshotsSlots[index]! ||
-      value.value.blockhash !== inspected.recentBlockhash) ||
-      blockhashes[0].value.lastValidBlockHeight !==
-        blockhashes[1].value.lastValidBlockHeight) {
-    fail("message blockhash is not current on both providers");
+      !Number.isSafeInteger(value.value.lastValidBlockHeight) ||
+      value.value.lastValidBlockHeight <= 0)) {
+    fail("latest blockhash context is stale or invalid");
   }
-  const validity = await Promise.all(providers.map((rpc) =>
+  const validity = await evidence("signed blockhash validity", Promise.all(providers.map((rpc) =>
     rpc.isBlockhashValid(inspected.recentBlockhash, {
-      commitment: "processed", minContextSlot: Number(minFinal) })));
+      commitment: "processed", minContextSlot: Number(minFinal) }))));
   const validitySlots = validity.map((value) =>
     amount(value.context.slot, "blockhash validity context"));
   if (validity.some((value, index) => !value.value ||
       validitySlots[index]! < snapshotsSlots[index]!)) {
     fail("blockhash validity providers disagree");
   }
-  const [slotA, slotB, heightA, heightB] = await Promise.all([
+  const [slotA, slotB, heightA, heightB] = await evidence("processed tip", Promise.all([
     providers[0].getSlot("processed"), providers[1].getSlot("processed"),
     providers[0].getBlockHeight("processed"),
     providers[1].getBlockHeight("processed"),
-  ]);
+  ]));
   const currentSlots = [amount(slotA, "current slot"),
     amount(slotB, "current slot")];
   const currentHeights = [amount(heightA, "current block height"),
@@ -292,15 +311,29 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
     ? currentSlots[0]! : currentSlots[1]!;
   const observedBlockHeight = currentHeights[0]! > currentHeights[1]!
     ? currentHeights[0]! : currentHeights[1]!;
-  const lastValidBlockHeight = amount(
-    blockhashes[0].value.lastValidBlockHeight, "last valid block height");
+  // Independent processed RPCs need not have the same *latest* hash. Both
+  // verified the signed hash as valid above. Their newer hashes provide a
+  // conservative expiry upper bound for the journal's absence proof: using
+  // the greater height delays recovery, never permits an early retry.
+  const lastValidBlockHeight = amount(Math.max(
+    blockhashes[0].value.lastValidBlockHeight,
+    blockhashes[1].value.lastValidBlockHeight), "last valid block height");
   if (observedSlot + lead >= roundStart ||
       observedSlot > u64(session, 72) ||
       observedBlockHeight + heightLead >= lastValidBlockHeight) {
     fail("wager or blockhash is too near its cutoff");
   }
-  const finalizedFloor = await pairedFinalizedFloor(providers,
-    observedSlot, observedBlockHeight, minFinal);
+  let finalizedFloor: FinalizedFloor | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      finalizedFloor = await pairedFinalizedFloor(providers,
+        observedSlot, observedBlockHeight, minFinal);
+      break;
+    } catch {
+      if (attempt === 2) fail("provider evidence is unavailable at finalized floor");
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
   if (!sponsorInfo || sponsorInfo.executable ||
       !sponsorInfo.owner.equals(SystemProgram.programId) ||
       sponsorInfo.data.length !== 0) {
@@ -313,7 +346,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const result: VerifiedV4UnboundQuote = Object.freeze({
     inspected: Object.freeze({ ...inspected, message }), messageSha256,
     observedSlot, observedBlockHeight, lastValidBlockHeight,
-    finalizedFloor, quotedNetworkFeeLamports: fee,
+    finalizedFloor: finalizedFloor!, quotedNetworkFeeLamports: fee,
     playBetRentLamports: rentBet,
     observedSponsorBalanceLamports: sponsorBalance,
   });
