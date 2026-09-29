@@ -38,6 +38,7 @@ import { prepareV4OwnerCashout } from "@/lib/v4-owner-cashout";
 import { toAtomic, toBN } from "@/lib/solana-program";
 import { decideOneShotBetQueue, type OneShotBetQueue }
   from "@/lib/v4-bet-queue";
+import { chooseV4CashoutAction } from "@/lib/v4-cashout-action";
 import { V4BetModule, V4FundsModule, V4WithdrawModule }
   from "./v4-play-modules";
 import styles from "./play-balance-panel.module.css";
@@ -171,10 +172,16 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     ? (observed !== null && observed > BigInt(position.observedSlot)
       ? observed.toString() : position.observedSlot.toString())
     : observedSlot;
-  const windowClosed = Boolean(positionWindow &&
-    cashoutWindowPhase(positionWindow, cashoutObservedSlot) === "closed");
-  const flightOpen = Boolean(positionWindow &&
-    cashoutWindowPhase(positionWindow, cashoutObservedSlot) === "open");
+  const cashoutPhase = positionWindow
+    ? cashoutWindowPhase(positionWindow, cashoutObservedSlot) : "unknown";
+  const windowClosed = cashoutPhase === "closed";
+  const flightOpen = cashoutPhase === "open";
+  const currentFlow = Boolean(flowRef.current && position?.kind === "present" &&
+    flowRoundRef.current === position.roundId &&
+    position.route === (flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
+      ? "unbound" : "referral"));
+  const cashoutAction = chooseV4CashoutAction({ flightOpen,
+    currentFlow, ticketState });
   const sessionDelegateMatches = Boolean(sessionRef.current && grant?.active &&
     grant.delegate.equals(sessionRef.current.delegate));
   const sessionExpired = Boolean(grant?.active && observed !== null &&
@@ -794,12 +801,13 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
 
   useEffect(() => {
     if (!queuedBet) return;
+    const termsMatch = stake === queuedBet.stakeLamports &&
+      capBps === queuedBet.capBps;
     const decision = decideOneShotBetQueue({ queue: queuedBet,
       nowMs: Date.now(), active,
       currentRoundId: round ? BigInt(round.id) : null,
       phase: round?.phase ?? null, canPlace, clickSlotsLeft: betClickSlotsLeft,
-      termsMatch: stake === queuedBet.stakeLamports &&
-        capBps === queuedBet.capBps });
+      termsMatch });
     if (decision === "submit") {
       // Clear first; a reconnect or extra state tick cannot place twice.
       setQueuedBet(null);
@@ -807,7 +815,9 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     } else if (decision === "cancel") {
       setQueuedBet(null);
       setNotice({ tone: "error", message:
-        "The next round was not ready in time. No bet was sent." });
+        !active ? "Queued bet canceled when you switched play modes. No wager was sent."
+          : !termsMatch ? "Bet amount or limit changed. Queue canceled; no wager was sent."
+            : "The next round closed before a safe bet could be sent. No wager was sent." });
     }
   }, [queuedBet, active, round, canPlace, betClickSlotsLeft, stake, capBps]);
 
@@ -850,9 +860,10 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         {position?.kind === "missing" && flowRef.current && <small>The last placement is unresolved. A missing account alone does not prove that the bet failed; sponsor journal and archive evidence are needed.</small>}
         {position?.kind === "present" && <><small>{formatSol(position.stake, 3)} SOL · {formatMultiplier(position.maxCashoutBps, 4)} cap · {position.route === "referral" ? "invite" : "standard"}{journalKind && flowRoundRef.current === position.roundId && flowRoute === position.route ? ` · sponsor ${journalKind}` : ""}</small>
           {openPosition && <>{positionWindow && <div className={styles.cutoff}>Last eligible cashout slot <strong>{positionWindow.lastSlot}</strong>{windowClosed ? " · window closed" : ""}</div>}
-            {flowRef.current && flowRoundRef.current === position.roundId && flowRoute === position.route &&
-            <button type="button" className={styles.cashout} disabled={!!busy || !flightOpen || ticketState !== "ready"} onClick={() => void cashout()}>{ticketState === "ready" ? flightOpen ? "Cash out · no wallet popup" : "Cashout ready · flight opens soon" : ticketState === "clicked" ? "Cashout sent · check chain" : ticketState === "expired" ? "Retrying cashout ticket…" : "Preparing cashout…"}<ArrowUpRight size={16} /></button>}
-            <button type="button" className={flowRef.current ? styles.textButton : styles.cashout} disabled={!!busy || !flightOpen} onClick={() => void ownerCashout()}>{flowRef.current ? "Use wallet approval instead" : "Cash out · approve in wallet"}</button><small>Execution slot sets the quote. Network delay can miss the cap. If both paths race, one transaction can fail and still cost a fee.</small></>}
+            <button type="button" className={styles.cashout} disabled={!!busy || cashoutAction === "closed" || cashoutAction === "pending"} onClick={() => void (cashoutAction === "session" ? cashout() : ownerCashout())}>{cashoutAction === "session" ? "Cash out · no wallet popup" : cashoutAction === "wallet" ? "Cash out · approve in wallet" : cashoutAction === "pending" ? "Checking cashout request" : windowClosed ? "Cashout window closed" : cashoutPhase === "before" ? "Cashout opens during flight" : "Checking cashout window…"}<ArrowUpRight size={16} /></button>
+            {cashoutAction === "wallet" && currentFlow && <small>The popup-free ticket is not ready. This route asks Phantom to approve a cashout transaction.</small>}
+            {cashoutAction === "pending" && <details className={styles.cashoutRecovery}><summary>Need wallet backup?</summary><p>The earlier click may still land. A wallet request can race it and cost a fee even if rejected.</p><button type="button" className={styles.textButton} disabled={!!busy || !flightOpen} onClick={() => void ownerCashout()}>Request with wallet approval</button></details>}
+            <small>Execution slot sets the quote. Network delay can miss the limit.</small></>}
           <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}&bet=${encodeURIComponent(position.address.toBase58())}`}>Verify payout <ArrowUpRight size={13} /></Link><a href={`https://explorer.solana.com/address/${position.address.toBase58()}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet account <ArrowUpRight size={13} /></a></>}
       </div>}
       {owner && <details className={`${styles.module} ${styles.pastBets}`}><summary>Find a past bet</summary><label htmlFor="v4-find-round">Round number</label><div className={styles.inputRow}><input id="v4-find-round" type="text" inputMode="numeric" value={manualRound} onChange={(event) => setManualRound(event.target.value)} placeholder="Round #" /><button type="button" onClick={() => void refresh(true)} disabled={!!busy}>Find</button></div></details>}

@@ -98,6 +98,10 @@
 .position select { display: block; width: 100%; min-height: 38px; margin-top: 6px; padding: 0 10px; border: 1px solid #695577; border-radius: 5px; background: #171326; color: #f3eaf8; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .position select:focus-visible { outline: 2px solid #88dfea; outline-offset: 2px; }
 .position a { display: inline-flex; align-items: center; gap: 4px; width: fit-content; color: #9fdee8; font-size: 12px; text-decoration: none; }
+.cashoutRecovery { padding: 9px 10px; border: 1px solid #66556d; border-radius: 5px; color: #c9b4d4; font-size: 11px; }
+.cashoutRecovery summary { cursor: pointer; font-weight: 700; }
+.cashoutRecovery p { margin: 8px 0 0; line-height: 1.45; }
+.cashoutRecovery .textButton { margin-top: 8px; }
 .notice, .error { padding: 10px 11px; border: 1px solid #696079; border-radius: 5px; background: #262139; color: #e9ddf4; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .notice { position: sticky; top: 12px; z-index: 4; order: -2; box-shadow: 0 9px 22px #100c1d88; }
 .notice a { display: inline-flex; align-items: center; gap: 3px; color: #a2e2e9; text-decoration: none; }
