@@ -104,6 +104,7 @@ export function normalizeBankrollMetrics(raw: unknown): BankrollMetricsResponse 
     (house.newestIncludedRoundId !== null && (typeof house.newestIncludedRoundId !== "string" || !/^\d+$/.test(house.newestIncludedRoundId))) ||
     (house.oldestIncludedRoundId !== null && (typeof house.oldestIncludedRoundId !== "string" || !/^\d+$/.test(house.oldestIncludedRoundId))) ||
     !Array.isArray(house.rounds) || typeof house.allHistory !== "boolean" ||
+    (house.reason !== undefined && (typeof house.reason !== "string" || house.reason.length === 0)) ||
     (house.truncatedReason !== undefined && (typeof house.truncatedReason !== "string" || house.truncatedReason.length === 0)) ||
     (house.netToSharesLamports !== null && (typeof house.netToSharesLamports !== "string" || !/^-?\d+$/.test(house.netToSharesLamports))) ||
     [house.playerStakesLamports, house.playerPayoutsLamports, house.protocolFeesLamports, house.operatorBondSlashedLamports]

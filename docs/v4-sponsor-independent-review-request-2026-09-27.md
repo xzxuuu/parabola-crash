@@ -7,12 +7,13 @@ status below is historical: the pinned V4 program is now deployed for an
 unaudited Devnet test-SOL pilot. Standard unbound Play Balance is configured;
 paid referral routing and awards remain disabled. The real Phantom cashout
 reliability gate and off-host backup custody remain open. Read the
-[current development check](v4-development-check-2026-09-29.md) and
+[current preparation check](v4-preparation-check-2026-09-30.md),
+[read-scope and expiry follow-up](v4-read-scope-and-expiry-review-2026-09-30.md), and
 [pilot evidence](v4-devnet-pilot-2026-09-28.md) for the current boundaries.
 An external reviewer must inspect the exact source and binary before any paid
 route is enabled. New source changes require new hashes and retesting.
 
-The source pin table was refreshed on 29 September 2026 for the current
+The source pin table was refreshed on 30 September 2026 for the current
 internal engineering handoff, including changes made after the original
 packet. It identifies review inputs; it does not certify that an external
 reviewer has approved them. The immutable contract candidate bundle and its
@@ -161,10 +162,10 @@ header match.
 | `apps/web/src/lib/v4-game-browser.ts` | `4f120d0d76ce3848db5ec5bbe8aca4380385dfbcb96a13a129440d2561748d06` |
 | `apps/web/src/components/dashboard.tsx` | `44be848e5a03449bf495159d47591ca40970238e83f093b98eb958a86bfaec70` |
 | `apps/web/src/components/v4-play-balance-panel.tsx` | `3873f60e27121cd90a2933a2fd2fe804f16c9ba1ed2520a2243cfba6e77c6f07` |
-| `apps/web/src/components/fairness-verifier.tsx` | `56c4080dad520e2b6c8378fc2be4b2427245238c7101a82a95f9c61fec89d50a` |
+| `apps/web/src/components/fairness-verifier.tsx` | `ffa40d60206f496af159c7257c49c8a414aff2129b7eeffbce4993f5469edf0b` |
 | `apps/web/src/components/play-balance-panel.module.css` | `d77622ad0099f1aad5aa217cb21e2110784cb45c37f8a8ef8f9998527b935f3c` |
 | `apps/web/src/app/vaporwave.css` | `fb4d14da92b6b7d66dd3d58cb01efe12f0599c9b542a3db2a4e131a84a028483` |
-| `apps/web/src/components/referrals-page.tsx` | `aca2c8040a5fdd32283aa6ff95a794e06b22394f11acdb3a8597a31e66e67980` |
+| `apps/web/src/components/referrals-page.tsx` | `e8e6285eaaa0ba214142d0ea9b735dc3ad03f5292ec3c0db7503275ad2f82941` |
 | `apps/web/src/lib/v4-referral-stats.ts` | `6d1ddae457e1e8f8702964fd5efbeacf079773c15598bdc8366b790af5cc4395` |
 | `apps/web/src/lib/v4-referral-stats.test.ts` | `c436644f4add414ca27e812645947a64422db84c5466a9adefffdab308661390` |
 | `apps/web/src/lib/v4-referral-claim.ts` | `0f1762c126537f596dba82555626a7e1711be5244bb4d5fc32de9854ebd7a9d2` |
@@ -219,7 +220,7 @@ header match.
 | `apps/engine/test/referral-v4-sponsor-receipt.test.ts` | `aef2df6b874d88045f8bf95e128915c8b9b0e20dd89e9e19e2d71bc5608fdf55` |
 | `apps/web/src/app/docs/docs.module.css` | `3459a97717b6cd1ed74a877ce28ce261f8850d8918e71768673e0867acca884a` |
 | `apps/web/src/app/providers.tsx` | `58315722423f611c411ec1d8cd6e789450f34ddc2a59b10b2cbe59a40199d90f` |
-| `apps/web/src/components/bankroll-metrics-panel.tsx` | `b69e2d796f2b2ad76a37cb2f05a67deb369600b7d624334be4d882a87e0c5929` |
+| `apps/web/src/components/bankroll-metrics-panel.tsx` | `f49f7b0f730c6fc1d323cab712a157ecb7665f418bd32ba6c6fa7dc06f61eefd` |
 | `apps/web/src/components/docs-page.tsx` | `d541a1f62f2a4b01cae18e1af1315f87da9accbe2010bfe95543a87a442bb01c` |
 | `apps/web/src/lib/game-leave-guard.ts` | `8b40e394a07526b07939614d57a0701118ebc24ec5638a2351a615b747716868` |
 | `apps/web/src/components/page-controls.module.css` | `2de9d226322201b05d05b247f786b71fc26b2c0b04619b35356dedd373440b32` |
@@ -232,7 +233,18 @@ header match.
 | `apps/web/src/lib/referral-handle-claim.ts` | `8101bd47c51f7a96173944763a8ebf7102e856bd2d853341f39b596ee45d3c7c` |
 | `apps/web/src/lib/referral-service-read.test.ts` | `61a957179228f71e9e8fefc339ede1cf6dfd8668fdfc2a9caa396e5307061a0e` |
 | `apps/web/src/lib/referral-service-read.ts` | `c009518f7c6f3e4dda983b449c55757283097f1be37e3f54043a10980ca4d13d` |
-| `scripts/probe-v4-cashout-rpc.mjs` | `aae92b4983039c2a7d6bb2e1936e9f26b8dcff4b4960d8fb285faa367a5285c2` |
+| `scripts/probe-v4-cashout-rpc.mjs` | `a48218bb481430d523a4440fe1ff61627e2cfee8c88d1765a15bb38f16128623` |
+| `apps/web/src/components/site-chrome.tsx` | `2d8e0a9b97c49460f821c49123c39edf3e7a32decd8b832fa79150ccf5dde58a` |
+| `apps/web/src/lib/bankroll-metrics.test.ts` | `3796c1ebba02067e8477dd39e4c43b56f30027370e3299dd78d65a7d3bd75d01` |
+| `apps/web/src/lib/bankroll-metrics.ts` | `9872b50cc7b134570660c1d5b97ad4eab63cfb01eb442a71e13807665a694df6` |
+| `apps/web/src/lib/crash-program-read-scope.test.ts` | `489b395fe2f3cfd8b3ac0f98307a292d8393bfb8a4a72eb8e43c79ad2924e557` |
+| `apps/web/src/lib/crash-program-read-scope.ts` | `feaef57be67001cdd40664eb4533e177af501c62fd935fdd21fd69df8bab9c99` |
+| `apps/web/src/lib/referral-handle-read.test.ts` | `ede640ff8e43ce1163ac7adaa999e02b27b90860b294125708dc7c4562059768` |
+| `apps/web/src/lib/referral-handle-read.ts` | `671ab3bfb8975105f5afd3165790cfb322b4391c686f3efa4b810ab68c98222f` |
+| `apps/web/src/lib/use-crash-program.ts` | `e3f29bce8dcf562d31d65715ab5dea2e54ed21dde86a37660a9c7f62eef425b5` |
+| `apps/web/src/lib/verifier-ui.test.ts` | `31000166a6ba34f27f2ff212df56c774c85eed3a44f55f4f31cff8c8fb97d045` |
+| `apps/web/src/lib/verifier-ui.ts` | `d2ed86796e0ed7632f914b29c98fd50b0e869a53fb34cc213ff3af230f0a06c2` |
+
 
 ## Questions for the independent reviewer
 

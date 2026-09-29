@@ -14,9 +14,18 @@ export function verificationModeFromSearch(search: string): VerificationMode {
 /** Async RPC responses may arrive out of order; only the last request may paint. */
 export class LatestVerificationRequest {
   private revision = 0;
-  begin(): number { return ++this.revision; }
-  isCurrent(revision: number): boolean { return revision === this.revision; }
+  private scope: unknown;
+  begin(scope?: unknown): number { this.scope = scope; return ++this.revision; }
+  isCurrent(revision: number, scope?: unknown): boolean {
+    return revision === this.revision && scope === this.scope;
+  }
   invalidate(): void { this.revision += 1; }
+}
+
+/** Hide old values during render, before a changed route or RPC effect runs. */
+export function verificationStateForScope<T>(snapshot: { scope: unknown; value: T },
+  scope: unknown): T | null {
+  return snapshot.scope === scope ? snapshot.value : null;
 }
 
 export async function copyVerificationText(

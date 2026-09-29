@@ -30,6 +30,8 @@ test("unavailable historical earnings cannot be normalized into a zero profit", 
   assert.equal(unavailable.house.netToSharesLamports, null);
   assert.equal(houseCoverageLabel(unavailable.house), "VERIFICATION UNAVAILABLE");
   assert.throws(() => normalizeBankrollMetrics({ ...base, house: { ...base.house, netToSharesLamports: "0" } }), /invalid|unavailable/);
+  assert.throws(() => normalizeBankrollMetrics({ ...base, house: { ...base.house, reason: { message: "provider detail" } } }), /invalid/);
+  assert.throws(() => normalizeBankrollMetrics({ ...base, house: { ...base.house, reason: "" } }), /invalid/);
 });
 
 test("verified house range must be contiguous and honest about lifetime coverage", () => {

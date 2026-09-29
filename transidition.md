@@ -16,6 +16,9 @@ service state before assuming the local site or engine is running.
 The preparation, wallet-scope, and read-only timing pass completed on 30
 September is recorded in
 [`docs/v4-preparation-check-2026-09-30.md`](docs/v4-preparation-check-2026-09-30.md).
+The subsequent code/read-only continuation, including read-scope corrections
+and the original-hash expiry evidence review, is recorded in
+[`docs/v4-read-scope-and-expiry-review-2026-09-30.md`](docs/v4-read-scope-and-expiry-review-2026-09-30.md).
 
 ## Start here
 

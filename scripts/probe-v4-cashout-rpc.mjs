@@ -91,6 +91,12 @@ try {
       Number.isSafeInteger(entry.value.lastValidBlockHeight) &&
       entry.value.lastValidBlockHeight > 0 &&
       typeof entry.value.blockhash === 'string'), 'blockhash evidence invalid');
+    // This is feasibility evidence for a future original-hash witness. It
+    // does not certify a caller's hash or authorize a production quote.
+    record.hashPairMatched = hashes.value[0].value.blockhash ===
+      hashes.value[1].value.blockhash &&
+      hashes.value[0].value.lastValidBlockHeight ===
+      hashes.value[1].value.lastValidBlockHeight;
     const processed = await timed('processed tips', () => Promise.all(rpcs.map(
       async (rpc) => {
         const [slot, height] = await Promise.all([
@@ -147,6 +153,7 @@ try {
     'accountSkew', 'processedSkew', 'heightSkew', 'finalizedSkew'];
   process.stdout.write(`${JSON.stringify({ readOnly: true, samples: rounds,
     scope: 'synthetic fresh-hash reads; excludes signed intent, receipt, fee, browser and inclusion',
+    matchingHashExpiryPairs: samples.filter((sample) => sample.hashPairMatched).length,
     tipGatePasses: samples.filter((sample) => sample.tipGatePassed).length,
     validityGatePasses: samples.filter((sample) => sample.validityGatePassed).length,
     genesisMs: genesis.ms,

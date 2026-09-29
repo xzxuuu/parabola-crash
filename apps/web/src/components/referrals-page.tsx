@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { Idl } from "@coral-xyz/anchor";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -17,8 +17,10 @@ import { readV4ReferralStats, type V4ReferralStats } from "@/lib/v4-referral-sta
 import { prepareV4ReferralClaim } from "@/lib/v4-referral-claim";
 import { readReviewedV4ReferralBinding } from "@/lib/v4-invite-binding";
 import { configuredProgramId, PROGRAM_ID_TEXT } from "@/lib/solana-program";
-import { copyVerificationText } from "@/lib/verifier-ui";
+import { copyVerificationText, LatestVerificationRequest, verificationStateForScope } from "@/lib/verifier-ui";
 import { claimReferralHandle, ReferralHandleRequest } from "@/lib/referral-handle-claim";
+import { handleForReadScope, ReferralHandleReads,
+  type ReferralHandleSnapshot } from "@/lib/referral-handle-read";
 import { readReferralService } from "@/lib/referral-service-read";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 import styles from "./page-controls.module.css";
@@ -96,9 +98,21 @@ export function ReferralsPage() {
   const [origin, setOrigin] = useState("");
   const [referrerInput, setReferrerInput] = useState("");
   const [pendingInvite, setPendingInvite] = useState<PendingReferral | null>(null);
-  const [handle, setHandle] = useState<string | null>(null);
+  const readScope = useMemo(() => ({ owner: walletAddress, adapter: walletAdapter,
+    connection, network, programId: PROGRAM_ID_TEXT, serviceUrl: engineUrl || null }),
+  [walletAddress, walletAdapter, connection, network]);
+  const readScopeRef = useRef(readScope);
+  readScopeRef.current = readScope;
+  const [handleSnapshot, setHandleSnapshot] = useState<ReferralHandleSnapshot | null>(null);
+  const [claimedHandle, setClaimedHandle] = useState<{ scope: typeof readScope; value: string } | null>(null);
+  const handle = (claimedHandle ? verificationStateForScope(claimedHandle, readScope) : null)
+    || handleForReadScope(handleSnapshot, readScope);
+  const handleReads = useRef(new ReferralHandleReads());
+  const [handleReadRetry, setHandleReadRetry] = useState(0);
   const [handleInput, setHandleInput] = useState("");
-  const [handleError, setHandleError] = useState<string | null>(null);
+  const [handleErrorSnapshot, setHandleErrorSnapshot] = useState<{ scope: typeof readScope; value: string } | null>(null);
+  const handleError = handleErrorSnapshot ? verificationStateForScope(handleErrorSnapshot, readScope) : null;
+  const setHandleError = (value: string | null) => setHandleErrorSnapshot(value === null ? null : { scope: readScope, value });
   const [status, setStatus] = useState<PilotStatus | null>(null);
   const [serviceError, setServiceError] = useState<string | null>(null);
   const [statusChecking, setStatusChecking] = useState(true);
@@ -113,25 +127,32 @@ export function ReferralsPage() {
   const [bindingIdl, setBindingIdl] = useState<Idl | null>(null);
   const [bindingAvailability, setBindingAvailability] = useState("Checking on-chain invite deployment…");
   const [capabilityRetry, setCapabilityRetry] = useState(0);
-  const [finalizedBinding, setFinalizedBinding] = useState<FinalizedReferralBinding | null>(null);
+  const [bindingSnapshot, setBindingSnapshot] = useState<{ scope: typeof readScope; value: FinalizedReferralBinding } | null>(null);
+  const finalizedBinding = bindingSnapshot ? verificationStateForScope(bindingSnapshot, readScope) : null;
+  const setFinalizedBinding = (value: FinalizedReferralBinding | null) => setBindingSnapshot(value === null ? null : { scope: readScope, value });
   const [bindingReadState, setBindingReadState] = useState<"idle" | "checking" | "verified" | "error">("idle");
-  const [bindingReadWallet, setBindingReadWallet] = useState<string | null>(null);
+  const [bindingReadScope, setBindingReadScope] = useState<typeof readScope | null>(null);
+  const bindingRequests = useRef(new LatestVerificationRequest());
   const [bindingReadError, setBindingReadError] = useState<string | null>(null);
   const [bindingRefresh, setBindingRefresh] = useState(0);
   const [reviewedInvite, setReviewedInvite] = useState<{ code: string; wallet: string } | null>(null);
   const [bindingRentLamports, setBindingRentLamports] = useState<number | null>(null);
   const [bindingConsent, setBindingConsent] = useState(false);
   const [pendingBinding, setPendingBinding] = useState<{ signature: string; lastValidBlockHeight: number } | null>(null);
-  const [v4Stats, setV4Stats] = useState<V4ReferralStats | null>(null);
-  const [v4Error, setV4Error] = useState<string | null>(null);
+  const [v4Snapshot, setV4Snapshot] = useState<{ scope: typeof readScope;
+    value: { stats: V4ReferralStats | null; error: string | null } } | null>(null);
+  const v4View = v4Snapshot ? verificationStateForScope(v4Snapshot, readScope) : null;
+  const v4Stats = v4View?.stats ?? null;
+  const v4Error = v4View?.error ?? null;
   const [v4Loading, setV4Loading] = useState(false);
   const [v4Refresh, setV4Refresh] = useState(0);
   const [claimingAward, setClaimingAward] = useState<string | null>(null);
   const [pendingAwardClaim, setPendingAwardClaim] = useState<{
     address: string; signature: string } | null>(null);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string; signature?: string } | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<{ scope: string;
+    value: { copied: boolean; failed: boolean } } | null>(null);
+  const copyRequest = useRef(new LatestVerificationRequest());
   const handleScopeRef = useRef({ owner: walletAddress, adapter: walletAdapter,
     connection, network, programId: PROGRAM_ID_TEXT, origin });
   handleScopeRef.current = { owner: walletAddress, adapter: walletAdapter,
@@ -144,16 +165,16 @@ export function ReferralsPage() {
     setPendingInvite(pending);
     setReferrerInput(pending?.code || "");
   }, []);
-  useEffect(() => { setFinalizedBinding(null); setBindingReadState("idle"); setBindingReadWallet(null); setBindingReadError(null); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); setPendingBinding(null); setFeedback(null); setPendingAwardClaim(null); }, [walletAddress]);
+  useEffect(() => { setFinalizedBinding(null); setBindingReadState("idle"); setBindingReadScope(null); setBindingReadError(null); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); setPendingBinding(null); setFeedback(null); setPendingAwardClaim(null); }, [walletAddress]);
   useEffect(() => {
     handleRequests.current.invalidate();
-    setHandle(null); setHandleInput(""); setHandleError(null);
+    setClaimedHandle(null); setHandleSnapshot(null); setHandleInput(""); setHandleError(null);
     setBusy((action) => action === "handle" ? null : action);
     return () => { handleRequests.current.invalidate(); };
   }, [walletAddress, walletAdapter, connection, network, origin]);
   useEffect(() => {
     if (!v4GameEnabled || !walletAddress) {
-      setV4Stats(null); setV4Error(null); setV4Loading(false);
+      setV4Snapshot(null); setV4Loading(false);
       return;
     }
     let disposed = false;
@@ -167,14 +188,14 @@ export function ReferralsPage() {
         const result = await readV4ReferralStats({ connection, deployment,
           referrer: new PublicKey(walletAddress) });
         if (!disposed) {
-          setV4Stats(result); setV4Error(null);
+          setV4Snapshot({ scope: readScope, value: { stats: result, error: null } });
           setPendingAwardClaim((pending) => pending &&
             !result.payableAwards.some((award) => award.address.toBase58() === pending.address)
             ? null : pending);
         }
       } catch (error) {
-        if (!disposed) { setV4Stats(null); setV4Error(error instanceof Error
-          ? error.message : "On-chain V4 awards could not be verified."); }
+        if (!disposed) setV4Snapshot({ scope: readScope, value: { stats: null,
+          error: error instanceof Error ? error.message : "On-chain V4 awards could not be verified." } });
       } finally {
         active = false;
         if (!disposed) setV4Loading(false);
@@ -183,7 +204,7 @@ export function ReferralsPage() {
     void check();
     const timer = window.setInterval(() => void check(), 30_000);
     return () => { disposed = true; window.clearInterval(timer); };
-  }, [connection, walletAddress, v4GameEnabled, v4Refresh]);
+  }, [readScope, v4GameEnabled, v4Refresh]);
   useEffect(() => {
     if (!engineUrl) { setStatus(null); setServiceError("Invite service is unavailable."); setStatusChecking(false); return; }
     const controller = new AbortController();
@@ -226,26 +247,27 @@ export function ReferralsPage() {
 
   useEffect(() => {
     if (!status?.enabled || !walletAddress || !engineUrl) {
-      setHandle(null);
+      handleReads.current.invalidate();
+      setHandleSnapshot(null);
       setHandleError(null);
       return;
     }
-    const controller = new AbortController();
+    const reads = handleReads.current;
+    let disposed = false;
     void (async () => {
       try {
-        const response = await fetch(engineUrl + "/api/referrals/handle?wallet=" + encodeURIComponent(walletAddress), { cache: "no-store", signal: controller.signal });
-        const value = await responseJson(response);
-        if (value.wallet !== walletAddress || (value.handle !== null &&
-          (typeof value.handle !== "string" || canonicalReferralCode(value.handle) !== value.handle))) {
-          throw new Error("Handle lookup did not match this wallet.");
+        const snapshot = await reads.refresh(readScope, async (signal) => responseJson(
+          await fetch(engineUrl + "/api/referrals/handle?wallet=" + encodeURIComponent(walletAddress),
+            { cache: "no-store", signal })));
+        if (!disposed && snapshot && reads.isCurrent(snapshot) && readScopeRef.current === readScope) {
+          setHandleSnapshot(snapshot); setHandleError(null);
         }
-        if (!controller.signal.aborted) { setHandle(value.handle as string | null); setHandleError(null); }
       } catch (error) {
-        if (!controller.signal.aborted) setHandleError(error instanceof Error ? error.message : "Could not check your handle.");
+        if (!disposed && readScopeRef.current === readScope) setHandleError(error instanceof Error ? error.message : "Could not check your handle.");
       }
     })();
-    return () => controller.abort();
-  }, [status?.enabled, walletAddress, walletAdapter, connection]);
+    return () => { disposed = true; reads.invalidate(); };
+  }, [status?.enabled, readScope, handleReadRetry]);
 
   useEffect(() => {
     if (!status?.enabled || !engineUrl) {
@@ -294,36 +316,37 @@ export function ReferralsPage() {
     if (!v4GameEnabled || !walletAddress) {
       setFinalizedBinding(null);
       setBindingReadState("idle");
-      setBindingReadWallet(null);
+      setBindingReadScope(null);
       setBindingReadError(null);
       return;
     }
     let cancelled = false;
-    setBindingReadWallet(walletAddress);
+    const request = bindingRequests.current.begin(readScope);
+    setBindingReadScope(readScope);
     setBindingReadState("checking");
     setBindingReadError(null);
     void readReviewedV4ReferralBinding(connection, new PublicKey(walletAddress))
       .then((binding) => {
-        if (!cancelled) {
+        if (!cancelled && bindingRequests.current.isCurrent(request, readScopeRef.current)) {
           setFinalizedBinding(binding);
           setBindingReadState("verified");
         }
       })
       .catch((error) => {
-        if (!cancelled) {
+        if (!cancelled && bindingRequests.current.isCurrent(request, readScopeRef.current)) {
           setFinalizedBinding(null);
           setBindingReadError(error instanceof Error ? error.message : "Could not verify your on-chain invite.");
           setBindingReadState("error");
         }
       });
-    return () => { cancelled = true; };
-  }, [v4GameEnabled, connection, walletAddress, bindingRefresh]);
+    return () => { cancelled = true; bindingRequests.current.invalidate(); };
+  }, [v4GameEnabled, readScope, bindingRefresh]);
 
   useEffect(() => {
     if (!finalizedBinding || !pendingInvite) return;
     let cancelled = false;
     void resolveReferralCode(pendingInvite.code).then((resolved) => {
-      if (cancelled) return;
+      if (cancelled || readScopeRef.current !== readScope) return;
       if (resolved.wallet === finalizedBinding.referrer) {
         clearPendingReferral();
         setPendingInvite(null);
@@ -332,20 +355,28 @@ export function ReferralsPage() {
       }
     }).catch(() => { /* The on-chain binding remains authoritative even if handle lookup fails. */ });
     return () => { cancelled = true; };
-  }, [finalizedBinding, pendingInvite]);
+  }, [finalizedBinding, pendingInvite, readScope]);
 
   const enabled = status?.enabled === true && !serviceError;
   const inviteCode = handle || walletAddress;
   const invitePath = inviteCode ? "/?ref=" + inviteCode : "";
   const inviteUrl = origin && invitePath ? origin + invitePath : "";
+  const inviteUrlRef = useRef(inviteUrl);
+  inviteUrlRef.current = inviteUrl;
+  const copyView = copyFeedback ? verificationStateForScope(copyFeedback, inviteUrl) : null;
+  const copied = copyView?.copied ?? false;
+  const copyFailed = copyView?.failed ?? false;
   const referrer = referrerInput.trim();
   const validReferrer = canonicalReferralCode(referrer) !== null;
   const requestedHandle = handleInput.trim().toLowerCase();
   const validHandle = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(requestedHandle) && requestedHandle.length >= 3 && requestedHandle.length <= 24;
-  const walletBindingReadState = bindingReadWallet === walletAddress ? bindingReadState : "idle";
+  const walletBindingReadState = bindingReadScope === readScope ? bindingReadState : "idle";
   const onchainReady = Boolean(enabled && bindingCapability?.enabled && bindingIdl &&
     programId && !bindingAvailability && walletBindingReadState === "verified" && !finalizedBinding);
-  useEffect(() => { setCopied(false); setCopyFailed(false); }, [inviteUrl]);
+  useEffect(() => {
+    copyRequest.current.invalidate(); setCopyFeedback(null);
+    return () => { copyRequest.current.invalidate(); };
+  }, [inviteUrl]);
 
   async function reviewInvite() {
     if (!enabled || busy || !validReferrer) return;
@@ -377,12 +408,13 @@ export function ReferralsPage() {
 
   async function refreshBinding() {
     if (!v4GameEnabled || !walletAddress || walletBindingReadState === "checking") return;
-    setBindingReadWallet(walletAddress);
+    const request = bindingRequests.current.begin(readScope);
+    setBindingReadScope(readScope);
     setBindingReadState("checking");
     setBindingReadError(null);
     try {
       const binding = await readReviewedV4ReferralBinding(connection, new PublicKey(walletAddress));
-      if (walletContextRef.current !== walletAddress) return;
+      if (!bindingRequests.current.isCurrent(request, readScopeRef.current)) return;
       setFinalizedBinding(binding);
       setBindingReadState("verified");
       if (binding) {
@@ -397,6 +429,7 @@ export function ReferralsPage() {
           connection.getSignatureStatuses([pendingBinding.signature], { searchTransactionHistory: true }),
           connection.getBlockHeight("finalized"),
         ]);
+        if (!bindingRequests.current.isCurrent(request, readScopeRef.current)) return;
         const item = statuses.value[0];
         if (item?.err) {
           setPendingBinding(null);
@@ -411,7 +444,7 @@ export function ReferralsPage() {
         }
       }
     } catch (error) {
-      if (walletContextRef.current !== walletAddress) return;
+      if (!bindingRequests.current.isCurrent(request, readScopeRef.current)) return;
       setBindingReadError(error instanceof Error ? error.message : "Could not verify your on-chain invite.");
       setBindingReadState("error");
       setFeedback({ type: "error", text: "Could not read finalized binding yet. Please refresh before trying again." });
@@ -539,6 +572,7 @@ export function ReferralsPage() {
     let request;
     try { request = handleRequests.current.begin(); }
     catch { return; }
+    handleReads.current.invalidate();
     setBusy("handle");
     setFeedback(null);
     try {
@@ -555,20 +589,29 @@ export function ReferralsPage() {
         })),
       });
       if (!handleRequests.current.isCurrent(request)) return;
-      setHandle(claimed);
+      handleReads.current.invalidate();
+      setClaimedHandle({ scope: readScope, value: claimed });
       window.dispatchEvent(new Event("parabola:handle-change"));
       setFeedback({ type: "success", text: "Handle claimed. Your shorter invite link is ready to share." });
     } catch (error) {
       if (handleRequests.current.isCurrent(request)) setFeedback({ type: "error", text: error instanceof Error ? error.message : "Could not claim this handle." });
-    } finally { if (handleRequests.current.finish(request)) setBusy((action) => action === "handle" ? null : action); }
+    } finally { if (handleRequests.current.finish(request)) {
+      setBusy((action) => action === "handle" ? null : action);
+      setHandleReadRetry((attempt) => attempt + 1);
+    } }
   }
 
   async function copyInvite() {
     if (!inviteUrl) return;
+    const request = copyRequest.current.begin(inviteUrl);
     const ok = await copyVerificationText(navigator.clipboard, inviteUrl);
-    setCopied(ok);
-    setCopyFailed(!ok);
-    if (ok) window.setTimeout(() => setCopied(false), 1800);
+    if (!copyRequest.current.isCurrent(request, inviteUrlRef.current)) return;
+    setCopyFeedback({ scope: inviteUrl, value: { copied: ok, failed: !ok } });
+    if (ok) window.setTimeout(() => {
+      if (copyRequest.current.isCurrent(request, inviteUrlRef.current)) {
+        setCopyFeedback({ scope: inviteUrl, value: { copied: false, failed: false } });
+      }
+    }, 1800);
   }
 
   return <div className="site-frame">
@@ -588,7 +631,7 @@ export function ReferralsPage() {
           <div className="referrals-link-box"><span>{inviteUrl || "Connect a wallet to get your link."}</span><button type="button" onClick={() => void copyInvite()} disabled={!inviteUrl} aria-label="Copy invite link">{copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}</button></div>
           <span className={copyFailed ? styles.manualCopyHint : styles.status} role="status">{copied ? "Invite link copied." : copyFailed ? "Clipboard unavailable. Select and copy your link below." : ""}</span>
           {copyFailed && <textarea className={styles.manualCopy} readOnly aria-label="Invite link for manual copy" value={inviteUrl} onFocus={(event) => event.currentTarget.select()} />}
-          {handleError && <div className="referrals-inline-error" role="status">Handle lookup is unavailable: {handleError}. The address link still works.</div>}
+          {handleError && <div className="referrals-inline-error" role="status">Handle lookup is unavailable: {handleError}. {handle ? "The saved handle link still works." : "The address link still works."}</div>}
           <form className="referrals-handle" onSubmit={(event) => { event.preventDefault(); if (enabled && walletAddress && wallet.signMessage && validHandle && !handle && !busy) void claimHandle(); }}><label htmlFor="referral-handle">OPTIONAL HANDLE</label><div><input id="referral-handle" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="referral-handle-hint" maxLength={24} value={handle || handleInput} onChange={(event) => setHandleInput(event.target.value)} placeholder="joe" disabled={!!handle || busy !== null} /><button type="submit" disabled={!enabled || !walletAddress || !wallet.signMessage || !validHandle || !!handle || busy !== null}>{busy === "handle" ? "Check wallet…" : handle ? "Claimed" : "Claim handle"}</button></div><small id="referral-handle-hint">Permanent · 3–24 characters; start with a letter. Lowercase letters, numbers, and single hyphens.{walletAddress && !wallet.signMessage ? " This wallet cannot sign the required message." : ""}</small></form>
           {(serviceError || statusChecking && !status) && <div className="referrals-inline-error" role="status">{statusChecking ? "Checking invite service…" : "Handle service unavailable."} {walletAddress ? "Your wallet-address link still works." : "Connect a wallet to use an address link."} <button type="button" disabled={statusChecking} onClick={() => setStatusRetry((attempt) => attempt + 1)}>{statusChecking ? "Checking…" : "Retry"}</button></div>}
         </section>

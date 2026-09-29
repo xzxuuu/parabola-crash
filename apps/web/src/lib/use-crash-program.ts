@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Program } from "@coral-xyz/anchor";
 import { useAnchorWallet, type WalletContextState } from "@solana/wallet-adapter-react";
 import { PublicKey, SystemProgram, type Connection } from "@solana/web3.js";
@@ -13,6 +13,20 @@ import { isBetAlreadySettledError } from "./claim-error";
 import { normalizeDecodedVault } from "./decoded-accounts";
 import { quoteVaultDeposit, quoteVaultWithdrawal, type VaultQuoteInputs } from "./vault-quote";
 import { verifySettledPayout } from "./settlement-receipt";
+import { CrashProgramReadRequests, crashProgramValueForScope, isCrashProgramReadScopeCurrent, updateCrashProgramReadSnapshot,
+  type CrashProgramReadScope, type CrashProgramReadSnapshot } from "./crash-program-read-scope";
+
+type WalletReadValues = {
+  walletLamports: string | null;
+  positionShares: string | null;
+  vaultUnsettledStakes: string | null;
+  vaultQuoteInputs: VaultQuoteInputs | null;
+  vaultQuoteError: string | null;
+};
+const emptyWalletReads: WalletReadValues = {
+  walletLamports: null, positionShares: null, vaultUnsettledStakes: null,
+  vaultQuoteInputs: null, vaultQuoteError: null,
+};
 
 export type ActiveBet = {
   address: string;
@@ -101,16 +115,12 @@ export function useCrashProgram({ connection, wallet, roundId, enableVaultQuotes
   const anchorWallet = useAnchorWallet();
   const [program, setProgram] = useState<Program | null>(null);
   const [ready, setReady] = useState(false);
-  const [boundOwner, setBoundOwner] = useState<string | null>(null);
+  const [boundScope, setBoundScope] = useState<CrashProgramReadScope | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [walletLamports, setWalletLamports] = useState<string | null>(null);
-  const [positionShares, setPositionShares] = useState<string | null>(null);
-  const [vaultUnsettledStakes, setVaultUnsettledStakes] = useState<string | null>(null);
-  const [vaultQuoteInputs, setVaultQuoteInputs] = useState<VaultQuoteInputs | null>(null);
-  const [vaultQuoteError, setVaultQuoteError] = useState<string | null>(null);
+  const [walletReads, setWalletReads] = useState<CrashProgramReadSnapshot<WalletReadValues> | null>(null);
   const [vaultAbiReady, setVaultAbiReady] = useState(false);
-  const vaultRent = useRef<bigint | null>(null);
+  const vaultRent = useRef<CrashProgramReadSnapshot<bigint> | null>(null);
   const [activeBets, setActiveBets] = useState<ActiveBet[]>([]);
   const [recoveredBets, setRecoveredBets] = useState<Array<{ owner: string; bet: ActiveBet }>>([]);
   const [settledReceipts, setSettledReceipts] = useState<SettledBetReceipt[]>([]);
@@ -122,12 +132,27 @@ export function useCrashProgram({ connection, wallet, roundId, enableVaultQuotes
   const [betOwner, setBetOwner] = useState<string | null>(null);
   const [betQueryError, setBetQueryError] = useState<string | null>(null);
   const [chainSlot, setChainSlot] = useState<string | null>(null);
-  const refreshEpoch = useRef(0);
+  const refreshRequests = useRef(new CrashProgramReadRequests());
   const pendingRef = useRef(false);
-  const owner = wallet.publicKey;
+  const owner = wallet.connected ? wallet.publicKey : null;
   const programId = configuredProgramId();
   const ownerText = owner?.toBase58() || null;
-  const readyForOwner = ready && boundOwner === ownerText;
+  const adapter = wallet.wallet?.adapter;
+  const rpcEndpoint = connection.rpcEndpoint;
+  const readScope = useMemo<CrashProgramReadScope>(() => ({ owner: ownerText, adapter,
+    connection, rpcEndpoint, programId: programId?.toBase58() || null, anchorWallet }),
+  [ownerText, adapter, connection, rpcEndpoint, programId?.toBase58(), anchorWallet]);
+  const readScopeRef = useRef(readScope);
+  readScopeRef.current = readScope;
+  const readyForOwner = ready && isCrashProgramReadScopeCurrent(boundScope, readScope);
+  const { walletLamports, positionShares, vaultUnsettledStakes, vaultQuoteInputs, vaultQuoteError } =
+    crashProgramValueForScope(walletReads, readScope) || emptyWalletReads;
+  const publishWalletReads = useCallback((scope: CrashProgramReadScope, update: Partial<WalletReadValues>,
+    current: () => boolean) => {
+    setWalletReads((previous) => current() ? updateCrashProgramReadSnapshot(previous, scope,
+      readScopeRef.current, emptyWalletReads, update) : previous);
+  }, []);
+  useEffect(() => () => refreshRequests.current.invalidate(), [readScope]);
   const scannedBets = betOwner === ownerText ? activeBets : [];
   const visibleBets = [...scannedBets, ...recoveredBets.filter((item) => item.owner === ownerText &&
     !scannedBets.some((bet) => bet.address === item.bet.address)).map((item) => item.bet)];
@@ -163,12 +188,14 @@ export function useCrashProgram({ connection, wallet, roundId, enableVaultQuotes
   useEffect(() => {
     let cancelled = false;
     setReady(false);
-    setBoundOwner(null);
+    setBoundScope(null);
     setProgram(null);
     setVaultAbiReady(false);
     if (!PROGRAM_ID_TEXT) { setError("Program not configured. Set NEXT_PUBLIC_PROGRAM_ID after deployment."); return; }
     if (!programId) { setError("NEXT_PUBLIC_PROGRAM_ID is not a valid Solana address."); return; }
-    if (!anchorWallet) { setError("Connect a wallet to transact on-chain."); return; }
+    if (!anchorWallet || !isCrashProgramReadScopeCurrent(readScope, readScopeRef.current)) {
+      setError("Connect a wallet to transact on-chain."); return;
+    }
     (async () => {
       try {
         // Cluster identity is checked before accepting any program or vault account.
@@ -182,62 +209,78 @@ export function useCrashProgram({ connection, wallet, roundId, enableVaultQuotes
         ]);
         if (!programAccount?.executable) throw new Error("Configured program is not deployed or executable on this RPC network.");
         if (!vaultAccount || !vaultAccount.owner.equals(programId)) throw new Error("Vault is not initialized for the configured program.");
-        if (!cancelled) {
+        if (!cancelled && isCrashProgramReadScopeCurrent(readScope, readScopeRef.current)) {
           const deposit = client.idl.instructions.find((item) => item.name === "deposit");
           const withdraw = client.idl.instructions.find((item) => item.name === "withdraw");
           setVaultAbiReady(deposit?.args.length === 2 && withdraw?.args.length === 2);
-          setProgram(client); setBoundOwner(anchorWallet.publicKey.toBase58()); setReady(true); setError(null);
+          setProgram(client); setBoundScope(readScope); setReady(true); setError(null);
         }
       } catch (cause) {
-        if (!cancelled) { setReady(false); setError(cause instanceof Error ? cause.message : "Program connection failed."); }
+        if (!cancelled && isCrashProgramReadScopeCurrent(readScope, readScopeRef.current)) {
+          setReady(false); setError(cause instanceof Error ? cause.message : "Program connection failed.");
+        }
       }
     })();
     return () => { cancelled = true; };
-  }, [anchorWallet, connection, programId?.toBase58()]);
+  }, [readScope]);
 
   const readVaultQuoteInputs = useCallback(async (): Promise<VaultQuoteInputs> => {
     if (!program || !programId) throw new Error("Vault program is unavailable.");
     const account = await connection.getAccountInfo(vaultPda(programId), "confirmed");
     if (!account || !account.owner.equals(programId)) throw new Error("Vault account is unavailable on this network.");
     const decoded = normalizeDecodedVault(program.coder.accounts.decode("vault", account.data) as Record<string, unknown>);
-    if (vaultRent.current === null) {
-      vaultRent.current = BigInt(await connection.getMinimumBalanceForRentExemption(account.data.length, "confirmed"));
+    let rentReserve = crashProgramValueForScope(vaultRent.current, readScope);
+    if (rentReserve === null) {
+      rentReserve = BigInt(await connection.getMinimumBalanceForRentExemption(account.data.length, "confirmed"));
+      if (isCrashProgramReadScopeCurrent(readScope, readScopeRef.current)) {
+        vaultRent.current = { scope: readScope, value: rentReserve };
+      }
     }
     return {
-      lamports: BigInt(account.lamports), rentReserve: vaultRent.current,
+      lamports: BigInt(account.lamports), rentReserve,
       unsettledStakes: BigInt(decoded.unsettledStakes), accruedFees: BigInt(decoded.accruedFees),
       operatorBond: BigInt(decoded.operatorBond), totalShares: BigInt(decoded.totalShares),
     };
-  }, [connection, program, programId?.toBase58()]);
+  }, [connection, program, programId?.toBase58(), readScope]);
 
   const refresh = useCallback(async () => {
-    const epoch = ++refreshEpoch.current;
-    const current = () => epoch === refreshEpoch.current;
-    if (!owner) { setWalletLamports(null); setPositionShares(null); setVaultUnsettledStakes(null); setVaultQuoteInputs(null); setVaultQuoteError(null); setActiveBets([]); setBetOwner(null); setBetQueryError(null); return; }
+    // Old receipt callbacks may still call their captured refresh. They must not
+    // cancel a newer scope's read by advancing its shared refresh generation.
+    if (readScope !== readScopeRef.current) return;
+    if (!owner) { setActiveBets([]); setBetOwner(null); setBetQueryError(null); return; }
+    const request = refreshRequests.current.begin(readScope, () => readScopeRef.current);
+    if (!request) return;
+    const current = request.isCurrent;
     try {
       const balance = await connection.getBalance(owner, "confirmed");
-      if (current()) setWalletLamports(String(balance));
-    } catch { if (current()) setWalletLamports(null); }
+      if (current()) publishWalletReads(readScope, { walletLamports: String(balance) }, current);
+    } catch { if (current()) publishWalletReads(readScope, { walletLamports: null }, current); }
     if (!current()) return;
-    if (!program || !programId) { setPositionShares(null); setVaultUnsettledStakes(null); setVaultQuoteInputs(null); setActiveBets([]); setBetOwner(owner.toBase58()); return; }
+    // A new scope may render while React still retains the previous client.
+    // Program-derived reads wait for initialization in this exact scope.
+    if (!program || !programId || boundScope !== readScope) {
+      publishWalletReads(readScope, { positionShares: null, vaultUnsettledStakes: null,
+        vaultQuoteInputs: null, vaultQuoteError: null }, current);
+      setActiveBets([]); setBetOwner(owner.toBase58()); return;
+    }
     try {
       const position = await accountAccessor(program, "position").fetchNullable(positionPda(programId, owner));
-      if (current()) setPositionShares(position ? bnString(position.shares) : "0");
-    } catch { if (current()) setPositionShares(null); }
+      if (current()) publishWalletReads(readScope, { positionShares: position ? bnString(position.shares) : "0" }, current);
+    } catch { if (current()) publishWalletReads(readScope, { positionShares: null }, current); }
     if (!current()) return;
     try {
       const vault = await accountAccessor(program, "vault").fetchNullable(vaultPda(programId));
-      if (current()) setVaultUnsettledStakes(vault ? bnString(vault.unsettledStakes) : null);
-    } catch { if (current()) setVaultUnsettledStakes(null); }
+      if (current()) publishWalletReads(readScope, { vaultUnsettledStakes: vault ? bnString(vault.unsettledStakes) : null }, current);
+    } catch { if (current()) publishWalletReads(readScope, { vaultUnsettledStakes: null }, current); }
     if (!current()) return;
     if (enableVaultQuotes) {
       try {
         const quoteInputs = await readVaultQuoteInputs();
-        if (current()) { setVaultQuoteInputs(quoteInputs); setVaultQuoteError(null); }
+        if (current()) publishWalletReads(readScope, { vaultQuoteInputs: quoteInputs, vaultQuoteError: null }, current);
       } catch (cause) {
         if (current()) {
-          setVaultQuoteInputs(null);
-          setVaultQuoteError(cause instanceof Error ? cause.message : "Could not quote the vault from Solana.");
+          publishWalletReads(readScope, { vaultQuoteInputs: null,
+            vaultQuoteError: cause instanceof Error ? cause.message : "Could not quote the vault from Solana." }, current);
         }
       }
     }
@@ -287,7 +330,8 @@ export function useCrashProgram({ connection, wallet, roundId, enableVaultQuotes
         setBetQueryError(cause instanceof Error ? cause.message : "Could not read on-chain bets. Refresh to retry.");
       }
     }
-  }, [connection, owner, program, programId?.toBase58(), roundId, enableVaultQuotes, readVaultQuoteInputs]);
+  }, [connection, owner, program, programId?.toBase58(), roundId, enableVaultQuotes, readVaultQuoteInputs,
+    boundScope, readScope, publishWalletReads]);
 
   const watchSubmission = useCallback((item: WalletSubmission) => {
     if (watchedSignatures.current.has(item.signature)) return;
@@ -464,7 +508,8 @@ export function useCrashProgram({ connection, wallet, roundId, enableVaultQuotes
   }, [connection, hasOpenBet]);
 
   async function transact<T>(action: () => Promise<T>): Promise<T> {
-    if (!readyForOwner || !program || !programId || !owner) throw new Error(error || "Connect a wallet and configure the program.");
+    if (!readyForOwner || !isCrashProgramReadScopeCurrent(boundScope, readScopeRef.current) ||
+        !program || !programId || !owner) throw new Error(error || "Connect a wallet and configure the program.");
     if (pendingRef.current) throw new Error("Another wallet transaction is still pending.");
     pendingRef.current = true;
     setPending(true);
@@ -665,7 +710,7 @@ export function useCrashProgram({ connection, wallet, roundId, enableVaultQuotes
   }
 
   return { ready: readyForOwner, error, pending, walletLamports, positionShares, vaultUnsettledStakes,
-    vaultQuoteInputs, vaultQuoteError, vaultAbiReady,
+    vaultQuoteInputs, vaultQuoteError, vaultAbiReady: readyForOwner && vaultAbiReady,
     activeBets: visibleBets, activeBet: visibleBets.find((bet) => bet.roundId === roundId) || null,
     settledReceipts: visibleSettledReceipts,
     submissions: visibleSubmissions, pendingBetRoundIds, pendingCashoutAddresses,

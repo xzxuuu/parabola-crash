@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight, CircleHelp, Menu, X } from "lucide-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { engineUrl } from "@/lib/engine";
+import { handleForReadScope, ReferralHandleReads,
+  type ReferralHandleSnapshot } from "@/lib/referral-handle-read";
 
 const routes = [
   { href: "/", label: "Home" },
@@ -19,13 +21,17 @@ const routes = [
 
 export function SiteHeader({ live = false }: { live?: boolean }) {
   const path = usePathname();
-  const { publicKey, connected } = useWallet();
+  const { publicKey, connected, wallet } = useWallet();
   const walletAddress = connected ? publicKey?.toBase58() || null : null;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const navigation = useRef<HTMLElement>(null);
-  const [handle, setHandle] = useState<string | null>(null);
+  const [handleSnapshot, setHandleSnapshot] = useState<ReferralHandleSnapshot | null>(null);
   const network = process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet";
+  const handleScope = useMemo(() => Object.freeze({ owner: walletAddress,
+    serviceUrl: engineUrl || null, adapter: wallet?.adapter, network }),
+  [walletAddress, wallet?.adapter, network]);
+  const handle = handleForReadScope(handleSnapshot, handleScope);
 
   useEffect(() => { setMenuOpen(false); }, [path]);
   useEffect(() => {
@@ -55,23 +61,24 @@ export function SiteHeader({ live = false }: { live?: boolean }) {
   }, [menuOpen]);
 
   useEffect(() => {
-    setHandle(null);
-    if (!walletAddress || !engineUrl) return;
-    const controller = new AbortController();
+    setHandleSnapshot(null);
+    if (!handleScope.owner || !handleScope.serviceUrl) return;
+    const reads = new ReferralHandleReads();
     const refresh = () => {
-      void fetch(engineUrl + "/api/referrals/handle?wallet=" + encodeURIComponent(walletAddress), { cache: "no-store", signal: controller.signal })
-        .then((response) => response.ok ? response.json() : null)
-        .then((value: { wallet?: string; handle?: string | null } | null) => {
-          if (!controller.signal.aborted && value?.wallet === walletAddress &&
-            typeof value.handle === "string" && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value.handle)) {
-            setHandle(value.handle);
-          }
-        }).catch(() => {});
+      void reads.refresh(handleScope, async (signal) => {
+        const response = await fetch(handleScope.serviceUrl +
+          "/api/referrals/handle?wallet=" + encodeURIComponent(handleScope.owner!),
+        { cache: "no-store", signal });
+        if (!response.ok) throw new Error("Handle lookup is unavailable.");
+        return await response.json();
+      }).then((snapshot) => {
+        if (snapshot && reads.isCurrent(snapshot)) setHandleSnapshot(snapshot);
+      }).catch(() => {});
     };
     refresh();
     window.addEventListener("parabola:handle-change", refresh);
-    return () => { controller.abort(); window.removeEventListener("parabola:handle-change", refresh); };
-  }, [walletAddress]);
+    return () => { reads.invalidate(); window.removeEventListener("parabola:handle-change", refresh); };
+  }, [handleScope]);
 
   return (
     <header className="site-header">

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, Check, CircleAlert, Copy, Hash, LockKeyhole, Search, ShieldCheck } from "lucide-react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
@@ -15,7 +16,8 @@ import { playBetPda } from "@/lib/play-session";
 import { portableFairnessProofJson } from "@/lib/portable-fairness-proof";
 import { readV4BetProof } from "@/lib/v4-bet-proof";
 import { copyVerificationText, LatestVerificationRequest,
-  roundProofState, verificationModeFromSearch, type VerificationMode } from "@/lib/verifier-ui";
+  roundProofState, verificationModeFromSearch, verificationStateForScope,
+  type VerificationMode } from "@/lib/verifier-ui";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 import styles from "./page-controls.module.css";
 
@@ -78,48 +80,67 @@ function CopyProof({ value }: { value: string }) {
   }}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? "Copied" : copyFailed ? "Copy unavailable" : "Copy proof JSON"}</button><span className={styles.status} role="status">{copied ? "Proof JSON copied." : copyFailed ? "Clipboard unavailable. Select and copy the proof JSON below." : ""}</span>{copyFailed && <textarea className="proof-manual-copy" readOnly aria-label="Proof JSON for manual copy" value={value} onFocus={(event) => event.currentTarget.select()} />}</>;
 }
 
-export function FairnessVerifier() {
+function FairnessVerifierContent() {
   const { connection } = useConnection();
+  const search = useSearchParams().toString();
   const { rounds, connectionStatus, state } = useEngine();
   const live = connectionStatus === "live" && state?.status === "ok";
   const [roundId, setRoundId] = useState("");
   const [mode, setMode] = useState<VerificationMode>("round");
-  const [proof, setProof] = useState<Proof | null>(null);
+  const [roundProof, setProof] = useState<Proof | null>(null);
   const [betAddress, setBetAddress] = useState("");
-  const [betProof, setBetProof] = useState<BetProof | null>(null);
-  const [working, setWorking] = useState(false);
-  const [betWorking, setBetWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [betError, setBetError] = useState<string | null>(null);
+  const [betPayoutProof, setBetProof] = useState<BetProof | null>(null);
+  const [roundWorking, setWorking] = useState(false);
+  const [betPayoutWorking, setBetWorking] = useState(false);
+  const [roundError, setError] = useState<string | null>(null);
+  const [betPayoutError, setBetError] = useState<string | null>(null);
   const latestLoaded = useRef(false);
   const roundRequest = useRef(new LatestVerificationRequest());
   const betRequest = useRef(new LatestVerificationRequest());
   const programId = configuredProgramId();
   const network = process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet";
   const explorerSuffix = network === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(network)}`;
+  const programAddress = programId?.toBase58() ?? null;
+  const readScope = useMemo(() => ({ connection, search, network, programAddress }),
+    [connection, search, network, programAddress]);
+  const readScopeRef = useRef(readScope);
+  readScopeRef.current = readScope;
+  const [roundScope, setRoundScope] = useState<typeof readScope | null>(null);
+  const [betScope, setBetScope] = useState<typeof readScope | null>(null);
+  const proof = verificationStateForScope({ scope: roundScope, value: roundProof }, readScope);
+  const betProof = verificationStateForScope({ scope: betScope, value: betPayoutProof }, readScope);
+  const working = verificationStateForScope({ scope: roundScope, value: roundWorking }, readScope) ?? false;
+  const betWorking = verificationStateForScope({ scope: betScope, value: betPayoutWorking }, readScope) ?? false;
+  const error = verificationStateForScope({ scope: roundScope, value: roundError }, readScope);
+  const betError = verificationStateForScope({ scope: betScope, value: betPayoutError }, readScope);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setMode(verificationModeFromSearch(window.location.search));
+    roundRequest.current.invalidate(); betRequest.current.invalidate();
+    setProof(null); setBetProof(null); setError(null); setBetError(null);
+    setWorking(false); setBetWorking(false); setRoundId(""); setBetAddress("");
+    latestLoaded.current = false;
+    const params = new URLSearchParams(search);
+    const requestedMode = verificationModeFromSearch(search);
+    setMode(requestedMode);
     const requested = params.get("round");
     if (requested && /^\d+$/.test(requested)) {
       setRoundId(requested);
-      void verify(requested);
+      if (requestedMode === "round") void verify(requested);
     }
     const requestedBet = params.get("bet");
     if (requestedBet) {
       setBetAddress(requestedBet);
-      void verifyBet(requestedBet);
+      if (requestedMode === "bet") void verifyBet(requestedBet);
     }
-  }, []);
+  }, [readScope]);
   useEffect(() => () => {
     roundRequest.current.invalidate();
     betRequest.current.invalidate();
   }, []);
   useEffect(() => {
     if (!latestLoaded.current && !roundId &&
-        !new URLSearchParams(window.location.search).has("round") &&
-        verificationModeFromSearch(window.location.search) === "round") {
+        !new URLSearchParams(search).has("round") &&
+        verificationModeFromSearch(search) === "round") {
       const latest = rounds.find((round) => round.phase === "revealed");
       if (latest) {
         latestLoaded.current = true;
@@ -127,10 +148,11 @@ export function FairnessVerifier() {
         void verify(latest.id);
       }
     }
-  }, [rounds, roundId]);
+  }, [rounds, roundId, readScope]);
 
   async function verify(selectedRoundId = roundId) {
-    const request = roundRequest.current.begin();
+    const request = roundRequest.current.begin(readScope);
+    setRoundScope(readScope);
     setProof(null);
     setError(null);
     setWorking(false);
@@ -162,7 +184,7 @@ export function FairnessVerifier() {
           inputs: { roundId: selectedRoundId, roundState: "cancelled", commitment },
           check: { roundState: "cancelled", crashMathAvailable: false },
         });
-        if (roundRequest.current.isCurrent(request)) setProof({
+        if (roundRequest.current.isCurrent(request, readScopeRef.current)) setProof({
           kind: "cancelled", roundId: selectedRoundId,
           address: address.toBase58(), commitment, portableProof,
         });
@@ -182,17 +204,18 @@ export function FairnessVerifier() {
           computedCommitment: verification.computedCommitment,
           digest: verification.digest, errors: verification.errors },
       });
-      if (roundRequest.current.isCurrent(request)) setProof({ kind: "revealed", roundId: selectedRoundId,
+      if (roundRequest.current.isCurrent(request, readScopeRef.current)) setProof({ kind: "revealed", roundId: selectedRoundId,
         address: address.toBase58(), commitment, seed, slotHash, crashBps,
         verification, portableProof });
     } catch (cause) {
-      if (roundRequest.current.isCurrent(request)) setError(
+      if (roundRequest.current.isCurrent(request, readScopeRef.current)) setError(
         cause instanceof Error ? cause.message : "Verification failed.");
-    } finally { if (roundRequest.current.isCurrent(request)) setWorking(false); }
+    } finally { if (roundRequest.current.isCurrent(request, readScopeRef.current)) setWorking(false); }
   }
 
   async function verifyBet(selectedBetAddress = betAddress) {
-    const request = betRequest.current.begin();
+    const request = betRequest.current.begin(readScope);
+    setBetScope(readScope);
     setBetProof(null);
     setBetError(null);
     setBetWorking(false);
@@ -210,7 +233,7 @@ export function FairnessVerifier() {
           process.env.NEXT_PUBLIC_V4_GAME_ENABLED === "true" &&
             betInfo.data.length === 186) {
         const result = await verifyV4Bet(address);
-        if (betRequest.current.isCurrent(request)) setBetProof(result);
+        if (betRequest.current.isCurrent(request, readScopeRef.current)) setBetProof(result);
         return;
       }
       const coder = new BorshAccountsCoder(await loadProgramIdl());
@@ -273,7 +296,7 @@ export function FairnessVerifier() {
           computedCrashBps: roundVerification?.computedCrashBps ?? null,
           digest: roundVerification?.digest ?? null, errors },
       });
-      if (betRequest.current.isCurrent(request)) setBetProof({ address: address.toBase58(),
+      if (betRequest.current.isCurrent(request, readScopeRef.current)) setBetProof({ address: address.toBase58(),
         roundAddress: roundAddress.toBase58(), betType: isPlayBet ? "Play balance bet" : "Wallet bet",
         roundId, player: player.toBase58(), stakeLamports, requestedBps, payoutLamports,
         expectedPayoutLamports: settlement.expectedPayoutLamports,
@@ -282,9 +305,9 @@ export function FairnessVerifier() {
         seed: roundState === "revealed" ? hex(round.revealedSeed) : null,
         slotHash: roundState === "revealed" ? hex(round.entropyHash) : null,
         digest: roundVerification?.digest ?? null });
-    } catch (cause) { if (betRequest.current.isCurrent(request)) setBetError(
+    } catch (cause) { if (betRequest.current.isCurrent(request, readScopeRef.current)) setBetError(
       cause instanceof Error ? cause.message : "Bet verification failed."); }
-    finally { if (betRequest.current.isCurrent(request)) setBetWorking(false); }
+    finally { if (betRequest.current.isCurrent(request, readScopeRef.current)) setBetWorking(false); }
   }
 
   async function verifyV4Bet(address: PublicKey): Promise<BetProof> {
@@ -422,4 +445,8 @@ export function FairnessVerifier() {
     </main>
     <SiteFooter />
   </div>;
+}
+
+export function FairnessVerifier() {
+  return <Suspense fallback={<div className="site-frame verifier-page"><SiteHeader /><main id="main-content" tabIndex={-1} className="verifier-main"><PrototypeNotice /><div className="verifier-hero"><h1>Verify<span className="heading-period">.</span></h1><p role="status">Loading the account verifier…</p></div></main><SiteFooter /></div>}><FairnessVerifierContent /></Suspense>;
 }

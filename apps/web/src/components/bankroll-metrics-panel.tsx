@@ -84,7 +84,9 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
       </div>
       <span className={styles.status} role="status">{unavailable
         ? "Bankroll performance verification is unavailable."
-        : metrics ? "Bankroll account check completed." : "Checking bankroll accounts…"}</span>
+        : metrics ? complete ? "Bankroll account check completed."
+          : "Share accounts checked; settled game history is unavailable."
+          : "Checking bankroll accounts…"}</span>
       <div className="bankroll-performance-grid">
         <div className="bankroll-metric">
           <div className="bankroll-metric-label"><span>SETTLED GAME NET</span><Activity size={17} aria-hidden="true" /></div>
@@ -92,9 +94,11 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
           <span className="bankroll-metric-period">{complete ? windowLabel : metrics || unavailable ? "VERIFICATION UNAVAILABLE" : "VERIFYING ACCOUNTS"}</span>
           <p>{complete
             ? roundCount === 0
-              ? "No settled rounds."
+              ? metrics.house.allHistory ? "No settled rounds."
+                : `No verified settled rounds in this window. ${historyScope}`
               : `Games ${formatSignedSol(gameNet, 6)} · bond ${formatSignedSol(bondSlash, 6)}. ${historyScope}`
-            : metrics?.house.reason || (unavailable ? unavailableReason || "Account data unavailable." : "Checking settled bets…")}</p>
+            : metrics ? metrics.house.reason || "Settled game history could not be verified."
+              : unavailable ? unavailableReason || "Account data unavailable." : "Checking settled bets…"}</p>
         </div>
         <div className="bankroll-metric">
           <div className="bankroll-metric-label"><span>SHARE VALUE CHANGE</span><TrendingUp size={17} aria-hidden="true" /></div>
