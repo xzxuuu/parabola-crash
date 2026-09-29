@@ -118,6 +118,7 @@ body { background: var(--bg); color: var(--text); font-family: "Avenir Next", Av
 .graph-footer { border-top-color: #3b3455; background: #161326; }
 .copy-button { color: #9ddce6; }
 .copy-button:hover, .text-button { color: var(--cyan); }
+.commitment-copy-fallback { width: min(36ch, 45vw); min-width: 0; padding: 4px 6px; border: 1px solid #5a5078; border-radius: 4px; background: #110f1f; color: #e9e2fb; font: inherit; }
 .bet-panel { background: #191529; }
 .bet-prep-state { margin: 2px 0 15px; color: #bfb5d1; font-size: 12px; line-height: 1.5; }
 .bet-prep-details { border-top: 1px solid #4b3e60; padding-top: 13px; }
@@ -271,6 +272,9 @@ body { background: var(--bg); color: var(--text); font-family: "Avenir Next", Av
 .proof-verdict.failed { border-color: #985671; background: #42283a; }
 .proof-verdict.failed .proof-verdict-icon { background: #70415e; color: #ffbecf; }
 .proof-verdict.failed strong { color: #ffd6e1; }
+.proof-verdict.cancelled { border-color: #7a6696; background: #2b223f; }
+.proof-verdict.cancelled .proof-verdict-icon { background: #49365f; color: #d9b9ff; }
+.proof-verdict.cancelled strong { color: #eadbff; }
 .proof-comparison > div { border-color: #575277; background: #211f3b; }
 .proof-comparison span, .proof-field > span { color: #aaa1c2; }
 .proof-comparison strong { color: var(--cyan); }

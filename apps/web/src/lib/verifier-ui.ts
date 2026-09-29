@@ -1,5 +1,12 @@
 export type VerificationMode = "round" | "bet";
 
+export function roundProofState(state: number, entropyCaptured: boolean):
+  "revealed" | "cancelled" | "pending" {
+  if (state === 2) return "cancelled";
+  if (state === 1 && entropyCaptured) return "revealed";
+  return "pending";
+}
+
 export function verificationModeFromSearch(search: string): VerificationMode {
   return new URLSearchParams(search).get("bet")?.trim() ? "bet" : "round";
 }

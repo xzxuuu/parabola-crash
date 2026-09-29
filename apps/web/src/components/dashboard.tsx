@@ -81,22 +81,30 @@ function CashoutDeadline({ window, capBps, observedSlot, source, compact = false
 
 function CopyButton({ value }: { value?: string }) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  useEffect(() => { setCopied(false); setCopyFailed(false); }, [value]);
   if (!value) return null;
-  return (
+  return (<>
     <button
       type="button"
       className="copy-button"
-      title="Copy to clipboard"
-      aria-label="Copy to clipboard"
+      title={copyFailed ? "Copy unavailable" : "Copy to clipboard"}
+      aria-label={copyFailed ? "Copy unavailable. Select the full commitment below." : "Copy to clipboard"}
       onClick={async () => {
-        await navigator.clipboard.writeText(value);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1800);
+        try {
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+          setCopyFailed(false);
+          setTimeout(() => setCopied(false), 1800);
+        } catch {
+          setCopyFailed(true);
+        }
       }}
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}
     </button>
-  );
+    {copyFailed && <input className="commitment-copy-fallback" readOnly aria-label="Commitment for manual copy" value={value} onFocus={(event) => event.currentTarget.select()} />}
+  </>);
 }
 
 function StatCard({ label, value, detail, icon: Icon, accent }: {

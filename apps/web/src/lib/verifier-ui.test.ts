@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { copyVerificationText, LatestVerificationRequest,
-  verificationModeFromSearch } from "./verifier-ui.ts";
+  roundProofState, verificationModeFromSearch } from "./verifier-ui.ts";
+
+test("cancelled rounds remain inspectable without claiming a revealed crash", () => {
+  assert.equal(roundProofState(2, false), "cancelled");
+  assert.equal(roundProofState(2, true), "cancelled");
+  assert.equal(roundProofState(1, true), "revealed");
+  assert.equal(roundProofState(1, false), "pending");
+  assert.equal(roundProofState(0, false), "pending");
+});
 
 test("bet deep links select bet verification while ordinary links select rounds", () => {
   assert.equal(verificationModeFromSearch("?round=24"), "round");
