@@ -622,16 +622,28 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       rememberRound(current.review, owner, roundId);
       const result = await flow.place();
       placementObserved = true;
-      setJournalKind(result.kind);
-      setNotice(result.kind === "processing"
-        ? { tone: "info", message: "Sponsor checking the bet. Watch this round's on-chain position." }
-        : result.kind === "submitted"
-        ? { tone: "info", message: "Bet submitted. Checking the on-chain position." }
-        : result.kind === "submission_unknown"
-          ? { tone: "error", message: "Bet submission is uncertain. The signed attempt will not be repeated; check this round on-chain." }
-          : result.kind === "finalized_failure"
-            ? { tone: "error", message: "Bet failed on-chain. Checking the position and sponsor journal." }
-            : { tone: "info", message: "Bet finalized. Checking the on-chain position." });
+      if (result.kind === "rejected") {
+        flow.dispose();
+        if (flowRef.current === flow) {
+          flowRef.current = null;
+          flowRoundRef.current = null;
+        }
+        setJournalKind("none");
+        setPositionChoice("auto");
+        setNotice({ tone: "error", message:
+          "Betting closed before the sponsor signed. No bet was sent; try the next round." });
+      } else {
+        setJournalKind(result.kind);
+        setNotice(result.kind === "processing"
+          ? { tone: "info", message: "Sponsor checking the bet. Watch this round's on-chain position." }
+          : result.kind === "submitted"
+          ? { tone: "info", message: "Bet submitted. Checking the on-chain position." }
+          : result.kind === "submission_unknown"
+            ? { tone: "error", message: "Bet submission is uncertain. The signed attempt will not be repeated; check this round on-chain." }
+            : result.kind === "finalized_failure"
+              ? { tone: "error", message: "Bet failed on-chain. Checking the position and sponsor journal." }
+              : { tone: "info", message: "Bet finalized. Checking the on-chain position." });
+      }
     } catch (error) {
       if (flowRef.current && flowRef.current.placementState !== "attempted") {
         flowRef.current.dispose(); flowRef.current = null;

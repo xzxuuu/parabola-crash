@@ -228,6 +228,39 @@ test("V4 placement HTTP transport is scoped to the three bounded routes", async 
   }
 });
 
+test("V4 placement treats only the sponsor's completed no-journal rejection as terminal", async () => {
+  const f = fixture();
+  const rejection = { error:
+    "V4 placement unresolved; check on-chain position before retrying",
+    attempt: { kind: "none" } };
+  let sends = 0;
+  const fetcher = async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/placement-capabilities")) {
+      return new Response(JSON.stringify(f.capability()), { status: 200 });
+    }
+    sends++;
+    return new Response(JSON.stringify(rejection), { status: 409 });
+  };
+  try {
+    const client = new SourceOnlyV4PlacementClient(f.session, f.prepared,
+      createV4PlacementHttpApi("http://localhost:8787", fetcher as typeof fetch));
+    await client.start();
+    assert.deepEqual(await client.submit(), { kind: "rejected" });
+    assert.equal(client.state, "attempted");
+    await assert.rejects(client.submit(), /already attempted/);
+    assert.equal(sends, 1);
+
+    for (const attempt of [{ kind: "processing" }, { kind: "signed" }, null]) {
+      const uncertain = createV4PlacementHttpApi("http://localhost:8787",
+        (async () => new Response(JSON.stringify({ ...rejection, attempt }),
+          { status: 409 })) as typeof fetch);
+      await assert.rejects(uncertain.submit({ owner: "owner", roundId: "12",
+        stake: "10000000", maxCashoutBps: 20_000,
+        transactionBase64: "AQID" }), /unresolved/);
+    }
+  } finally { f.session.dispose(); }
+});
+
 test("a stalled V4 placement submission times out without permitting another send", async (t) => {
   const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, "timeout", (ms: number) => {

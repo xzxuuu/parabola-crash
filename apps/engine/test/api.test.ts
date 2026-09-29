@@ -218,7 +218,9 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
     const unresolved = await post("/api/play-v4/placement",
       { ...placementBody, roundId: "13" });
     assert.equal(unresolved.status, 409);
-    assert.equal(JSON.stringify(await unresolved.json()).includes("sponsor key"), false);
+    assert.deepEqual(await unresolved.json(), { error:
+      "V4 placement unresolved; check on-chain position before retrying",
+      attempt: { kind: "none" } });
     assert.equal((await post("/api/play-v4/placement",
       { ...placementBody, stake: "1" })).status, 400);
     assert.equal((await post("/api/play-v4/cashout-ticket", ticket,

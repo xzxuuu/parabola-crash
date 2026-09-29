@@ -18,6 +18,7 @@ export type V4PlacementApi = Readonly<{
 }>;
 export type V4PlacementSubmitResult = Readonly<
   | { kind: "processing" }
+  | { kind: "rejected" }
   | { kind: "submitted" | "submission_unknown";
       intentKey: string; signature: string }
   | { kind: "finalized_success" | "finalized_failure";
@@ -43,6 +44,25 @@ function placementHttpApi(engineUrl: string, route: "placement" |
       ...init, cache: "no-store", credentials: "omit", mode: "cors",
       signal: AbortSignal.timeout(deadlineMs),
     });
+    if (expectedStatus === 202 && response.status === 409) {
+      const body = await response.text();
+      if (body.length > 0 && body.length <= 4_096) {
+        try {
+          const value = JSON.parse(body) as Record<string, unknown>;
+          const attempt = value?.attempt as Record<string, unknown> | undefined;
+          // The sponsor has finished this ingress call and checked its
+          // persistent journal. Only its exact no-intent response proves that
+          // it rejected before signing; every other 409 stays uncertain.
+          if (value.error ===
+                "V4 placement unresolved; check on-chain position before retrying" &&
+              Object.keys(value).sort().join(",") === "attempt,error" &&
+              attempt && !Array.isArray(attempt) &&
+              Object.keys(attempt).join(",") === "kind" &&
+              attempt.kind === "none") return { kind: "rejected" };
+        } catch { /* A malformed rejection remains unresolved. */ }
+      }
+      throw new Error("V4 placement request unresolved; check journal and on-chain status.");
+    }
     if (response.status !== expectedStatus) {
       throw new Error("V4 placement request unresolved; check journal and on-chain status.");
     }
@@ -180,6 +200,9 @@ export class SourceOnlyV4PlacementClient {
     }
     const value = result as Record<string, unknown>;
     if (value.kind === "processing" && Object.keys(value).length === 1) {
+      return result as V4PlacementSubmitResult;
+    }
+    if (value.kind === "rejected" && Object.keys(value).length === 1) {
       return result as V4PlacementSubmitResult;
     }
     if (!["submitted", "submission_unknown", "finalized_success",

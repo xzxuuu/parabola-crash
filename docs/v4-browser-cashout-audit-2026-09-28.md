@@ -124,6 +124,43 @@ passed 187 web tests, 484 engine tests, both typechecks, and an optimized
 production web build. These are local tests only. There has still been no
 successful live popup-free cashout, and betting remains paused.
 
+## Supervised browser retry — 29 September 2026
+
+The user authorized one additional 0.01 Devnet SOL browser cashout trial.
+Before opening rounds, both independent RPCs agreed on the reviewed V4
+ProgramData and sampled recent and historical finalized blocks. The local
+sponsor backup passed encryption, restore, replay, retention, and live-code
+checks. The operator and sponsor had enough Devnet test SOL for a bounded
+attempt. Round 659 opened while the user reauthorized the tab and settled
+empty. Rounds 660 and 661 were also missed during the betting window. The
+engine was stopped after round 661 revealed and settled. No new cashout was
+tested.
+
+The user reported that Place bet was disabled. Brave showed a Ready session
+with 0.01 SOL allowance, but the game panel instead said `Resolve the previous
+placement first` and `Bet submission is uncertain`. The engine had rejected
+a late round-660 placement before recording a sponsor intent (`unbound betting
+round is ineligible`). The existing HTTP 409 contained an exact `attempt:
+{ kind: "none" }` after the ingress work had finished, but the browser discarded
+that proof and kept its attempted flow indefinitely. Both independent finalized
+RPC reads found the Round accounts and no canonical PlayBet for rounds 660 or
+661. Both read the owner's PlayAccount balance as 20,000,000 lamports; no
+0.01 SOL wager was spent in these two rounds.
+
+The browser now treats only that exact completed 409 with `attempt.kind = none`
+as a terminal pre-journal rejection. It clears the attempted flow and tells
+the player that no bet was sent. A timeout, malformed response, `processing`,
+or any journaled state remains uncertain and cannot be retried blindly. The
+HTTP contract is covered by engine and browser tests; the web suite passed
+188 tests, both typechecks passed, and the optimized web build completed.
+The operator store was backed up and passed SQLite integrity checking. A fresh
+encrypted sponsor backup passed its full local cycle after the empty rounds.
+
+The original live popup-free cashout blocker remains open. A new browser
+trial must start only after the updated page is loaded, the tab session is
+reauthorized, and the player is watching the betting window. The engine is
+stopped until then.
+
 ## Remaining release blockers
 
 | Priority | Finding | Required evidence or action |
