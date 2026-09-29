@@ -195,16 +195,19 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   const departureWarning = queuedBet !== null
     ? "Leaving Crash cancels the queued bet. Leave anyway?"
     : "Return to Crash before the cashout cutoff. This tab keeps the play key and exact pending attempt while you visit another page. Leave anyway?";
-  const cashoutAction = chooseV4CashoutAction({ flightOpen,
-    currentFlow, ticketState });
   const sessionDelegateMatches = Boolean(sessionRef.current && grant?.active &&
     grant.delegate.equals(sessionRef.current.delegate));
   const sessionExpired = Boolean(grant?.active && observed !== null &&
     grant.expiresAtSlot <= observed + 3n);
   const sessionSpent = Boolean(grant?.active &&
     grant.maxCumulativeStake - grant.usedStake < 10_000_000n);
-  const sessionReady = Boolean(sessionDelegateMatches && observed !== null &&
-    !sessionExpired && !sessionSpent);
+  const delegateReady = Boolean(accountLoaded && !accountError &&
+    sessionDelegateMatches && sessionRef.current?.canSign && observed !== null &&
+    !sessionExpired);
+  // Exhausted wagering allowance still permits this bet's cashout request.
+  const sessionReady = delegateReady && !sessionSpent;
+  const cashoutAction = chooseV4CashoutAction({ flightOpen,
+    currentFlow, ticketState, delegateReady });
   const queueContext = owner && activation && playRoute &&
     sessionRef.current
     ? [activation.review.genesisHash,
@@ -239,7 +242,8 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       ? "Add funds" : !grant?.active ? "Enable play"
       : sessionExpired ? "Expired" : sessionSpent ? "Limit reached"
         : !sessionDelegateMatches ? "Approve this tab"
-          : observed === null ? "Checking" : "Ready";
+          : observed === null ? "Checking"
+            : !sessionRef.current?.canSign ? "Checking" : "Ready";
   const sessionSummary = grant?.active
     ? `${formatSol(grant.maxStake, 3)} SOL per bet · ${formatSol(grant.maxCumulativeStake - grant.usedStake, 3)} SOL allowance left`
     : null;
@@ -415,20 +419,26 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         idl, programId, owner);
       if (!memory.isCurrent(lease) || epoch !== refreshEpoch.current) return;
       setBalance(checked.balance); setGrant(checked.grant);
-      setAccountLoaded(true); setAccountError(null);
       if (checked.grant && sessionRef.current?.delegate.equals(checked.grant.delegate)) {
         const retainedSession = sessionRef.current;
         try {
           const slot = BigInt(await connection.getSlot("processed"));
           if (!memory.canApplyObservation(lease, epoch, retainedSession)) return;
           retainedSession.activate(checked.grant, slot);
+          memory.notify();
         }
         catch {
           if (memory.canApplyObservation(lease, epoch, retainedSession)) {
             retainedSession.deactivate();
+            memory.notify();
           }
         }
-      } else sessionRef.current?.deactivate();
+      } else {
+        sessionRef.current?.deactivate();
+        memory.notify();
+      }
+      if (!memory.isCurrent(lease) || epoch !== refreshEpoch.current) return;
+      setAccountLoaded(true); setAccountError(null);
     } catch (error) {
       if (memory.isCurrent(lease) && epoch === refreshEpoch.current) {
         setAccountError(error instanceof Error ? error.message : "Play account read unavailable.");
@@ -807,6 +817,11 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         : "The cashout ticket is not ready. Wait for a fresh ticket or use wallet approval." });
       return;
     }
+    if (!delegateReady) {
+      setNotice({ tone: "info", message:
+        "The play key is not ready to sign. Refresh the Play funds check or use wallet approval." }, lease);
+      return;
+    }
     actionLock.current = true; setBusy("cashout"); setNotice(null);
     let clickAcknowledged = false;
     try {
@@ -984,7 +999,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         {position?.kind === "present" && <><small>{formatSol(position.stake, 3)} SOL · {formatMultiplier(position.maxCashoutBps, 4)} cap · {position.route === "referral" ? "invite" : "standard"}{journalKind && flowRoundRef.current === position.roundId && flowRoute === position.route ? ` · sponsor ${journalKind}` : ""}</small>
           {openPosition && <>{positionWindow && <div className={styles.cutoff}>Last eligible cashout slot <strong>{positionWindow.lastSlot}</strong>{windowClosed ? " · window closed" : ""}</div>}
             <button type="button" className={styles.cashout} disabled={!!busy || cashoutAction === "closed" || cashoutAction === "pending"} onClick={() => void (cashoutAction === "session" ? cashout() : ownerCashout())}>{cashoutAction === "session" ? "Cash out · no wallet popup" : cashoutAction === "wallet" ? "Cash out · approve in wallet" : cashoutAction === "pending" ? "Checking cashout request" : windowClosed ? "Cashout window closed" : cashoutPhase === "before" ? "Cashout opens during flight" : "Checking cashout window…"}<ArrowUpRight size={16} /></button>
-            {cashoutAction === "wallet" && currentFlow && <small>The popup-free ticket is not ready. This route asks Phantom to approve a cashout transaction.</small>}
+            {cashoutAction === "wallet" && currentFlow && <small>{!delegateReady ? "The play key is being checked or cannot sign." : "The popup-free ticket is not ready."} This route asks Phantom to approve a cashout transaction.</small>}
             {cashoutAction === "pending" && <details className={styles.cashoutRecovery}><summary>Need wallet backup?</summary><p>The earlier click may still land. A wallet request can race it and cost a fee even if rejected.</p><button type="button" className={styles.textButton} disabled={!!busy || !flightOpen} onClick={() => void ownerCashout()}>Request with wallet approval</button></details>}
             <small>Execution slot sets the quote. Return to Crash before the cutoff to request cashout. Reloading clears this tab&apos;s play key and ticket.</small></>}
           <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}&bet=${encodeURIComponent(position.address.toBase58())}`} target="_blank" rel="noopener noreferrer">Verify payout <ArrowUpRight size={13} /></Link><a href={`https://explorer.solana.com/address/${position.address.toBase58()}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet account <ArrowUpRight size={13} /></a></>}

@@ -22,10 +22,17 @@
 html { background: var(--bg); }
 body { background: var(--bg); color: var(--text); font-family: "Avenir Next", Avenir, "Helvetica Neue", Arial, sans-serif; }
 ::selection { background: #e599e9; color: #180d28; }
-:where(a, button, input):focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+:where(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 :where(button, input):disabled { opacity: .62; }
 .skip-link { position: fixed; top: 8px; left: 8px; z-index: 1000; padding: 10px 14px; border: 1px solid var(--cyan); border-radius: 5px; background: var(--panel-deep); color: var(--text); font-size: 13px; font-weight: 800; transform: translateY(-160%); }
 .skip-link:focus-visible { transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .primary-button, .secondary-button, .landing-card { transition: none; }
+  .primary-button:not(:disabled):hover, .secondary-button:not(:disabled):hover,
+  .landing-card:hover { transform: none; }
+}
 
 .site-frame, .verifier-page {
   background:
@@ -57,6 +64,7 @@ body { background: var(--bg); color: var(--text); font-family: "Avenir Next", Av
 }
 .site-header-actions .wallet-adapter-button:hover, .site-header-actions .wallet-adapter-button-trigger:hover { background: #f8bbf5; }
 .site-menu-button { border-color: #55436b; background: #211b34; color: #f3e8ff; }
+.history-list { margin: 0; list-style: none; }
 .site-footer { border-top-color: #3d3355; background: #0a0916; color: #9a93b4; }
 .site-footer strong { color: #f7efff; }
 .site-footer small, .site-footer p { color: #88819e; }
@@ -344,7 +352,7 @@ body { background: var(--bg); color: var(--text); font-family: "Avenir Next", Av
 .landing-card { border-color: #4a3c60; background: linear-gradient(135deg, #211931, #18152a); }
 .landing-card:hover { border-color: #a978b8; background: #2b1c3b; box-shadow: 0 10px 42px #a65da71a; }
 .landing-card > svg, .landing-card-link { color: var(--pink, #f3a3e7); }
-.landing-card h3 { color: #f6eefd; }
+.landing-card h2 { color: #f6eefd; }
 .landing-card p { color: #b6aac6; }
 
 /* Bankroll performance distinguishes settled earnings from an annual rate. */
@@ -612,7 +620,7 @@ body { background: var(--bg); color: var(--text); font-family: "Avenir Next", Av
 .landing-sections { padding-top: 27px; }
 .landing-card { min-height: 208px; }
 .landing-card > svg { margin-top: 0; }
-.landing-card h3 { margin-top: 18px; }
+.landing-card h2 { margin-top: 18px; }
 .landing-card p { margin-bottom: 18px; }
 .verify-method-details, .referrals-recovery { margin-top: 20px; }
 .verify-method-details summary, .referrals-recovery summary { width: fit-content; color: var(--cyan); cursor: pointer; font-size: 11px; font-weight: 750; }

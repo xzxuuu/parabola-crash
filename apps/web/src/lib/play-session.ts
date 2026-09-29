@@ -381,12 +381,18 @@ export class InMemoryPlaySession {
 
   /** Call only after reading and validating the program-owned PlaySession account. */
   activate(grant: PlaySessionGrant, observedSlot: bigint): void {
+    // A fresh rejected observation must not retain a prior signing state.
+    this.activated = false;
     this.assertGrant(grant, observedSlot);
     this.activated = true;
   }
 
   /** Locally stop signing, for example immediately after submitting a revoke. */
   deactivate(): void { this.activated = false; }
+
+  /** Local signing state only. Callers must still verify the current grant,
+   * network, and inclusion window; this does not extend on-chain authority. */
+  get canSign(): boolean { return this.activated && this.signer !== null; }
 
   /** Dispose when the connected wallet, program, or cluster changes. */
   retainOnlyForContext(owner: PublicKey | null, programId: PublicKey, genesisHash: string): boolean {

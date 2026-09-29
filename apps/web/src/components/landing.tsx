@@ -26,16 +26,16 @@ export function Landing() {
     <SiteHeader live={live} />
     <main id="main-content" tabIndex={-1} className="landing-main">
       <PrototypeNotice />
-      {invite && <div className="landing-referral-notice" role="status"><Link2 size={17} /><span>Invite <strong>{invite.code.length <= 24 ? "@" + invite.code : invite.code.slice(0, 6) + "…" + invite.code.slice(-4)}</strong> saved. Review it before betting.</span><Link href="/referrals">Review invite <ArrowRight size={15} /></Link><button type="button" onClick={() => { clearPendingReferral(); setInvite(null); }}>Remove</button></div>}
+      {invite && <div className="landing-referral-notice" role="status"><Link2 size={17} aria-hidden="true" /><span>Invite <strong>{invite.code.length <= 24 ? "@" + invite.code : invite.code.slice(0, 6) + "…" + invite.code.slice(-4)}</strong> saved. Review it before betting.</span><Link href="/referrals">Review invite <ArrowRight size={15} aria-hidden="true" /></Link><button type="button" onClick={() => { clearPendingReferral(); setInvite(null); }}>Remove</button></div>}
       <section className="landing-hero">
         <div className="landing-copy">
           <h1>Crash.<br /><em>On chain.</em></h1>
-          <p className="landing-lede">Bet on the rising quote or back the house with SOL.</p>
-          <div className="landing-actions"><Link href="/game" className="landing-primary">Play Crash <ArrowUpRight size={18} /></Link><Link href="/vault" className="landing-secondary">Bankroll <ArrowRight size={18} /></Link></div>
+          <p className="landing-lede">Bet on the rising quote or back the house with test SOL.</p>
+          <div className="landing-actions"><Link href="/game" className="landing-primary">Play Crash <ArrowUpRight size={18} aria-hidden="true" /></Link><Link href="/vault" className="landing-secondary">Bankroll <ArrowRight size={18} aria-hidden="true" /></Link></div>
         </div>
-        <div className="landing-instrument" aria-label="Illustration of the scheduled cashout quote">
+        <div className="landing-instrument" role="group" aria-label="Advisory game feed">
           <div className="instrument-top"><span>CRASH</span><span className="instrument-status"><i className={live ? "online" : ""} />{live ? phase : feedStatus}</span></div>
-          <div className="instrument-reading"><span>ROUND {live && round ? `#${round.id}` : "—"}</span><strong>{!live ? "—" : round?.phase === "live" ? formatMultiplier(state?.multiplierBps) : round?.phase === "revealed" ? formatMultiplier(round.crashMultiplierBps) : "SEALED"}</strong><small>{!live ? "WAITING FOR FEED" : round?.phase === "live" ? "LIVE QUOTE · RESULT UNKNOWN" : round?.phase === "revealed" ? "VERIFY THE RESULT" : "RESULT SEALED"}</small></div>
+          <div className="instrument-reading"><span>ROUND {live && round ? `#${round.id}` : "—"}</span><strong>{!live ? "—" : round?.phase === "live" ? formatMultiplier(state?.multiplierBps) : round?.phase === "revealed" ? formatMultiplier(round.crashMultiplierBps) : round?.phase === "refunded" ? "REFUNDED" : "SEALED"}</strong><small>{!live ? "WAITING FOR FEED" : round?.phase === "live" ? "LIVE QUOTE · RESULT UNKNOWN" : round?.phase === "revealed" ? "VERIFY THE RESULT" : round?.phase === "refunded" ? "NO CRASH RESULT" : "RESULT SEALED"}</small></div>
           <svg className="landing-curve" viewBox="0 0 680 270" preserveAspectRatio="none" aria-hidden="true">
             <defs><pattern id="landing-grid" width="68" height="54" patternUnits="userSpaceOnUse"><path d="M 68 0 L 0 0 0 54" fill="none" stroke="currentColor" strokeWidth="1" /></pattern></defs>
             <rect width="680" height="270" fill="url(#landing-grid)" className="curve-grid" />
@@ -46,7 +46,7 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="landing-sections" aria-label="Explore Parabola"><div className="landing-cards"><Link href="/game" className="landing-card"><Activity size={25} /><h3>Play</h3><p>Bet, then request cashout during the flight.</p><span className="landing-card-link">Crash <ArrowUpRight size={16} /></span></Link><Link href="/vault" className="landing-card"><Landmark size={25} /><h3>Back</h3><p>Hold vault shares. Their SOL value can rise or fall.</p><span className="landing-card-link">Bankroll <ArrowUpRight size={16} /></span></Link><Link href="/fairness" className="landing-card"><ShieldCheck size={25} /><h3>Verify</h3><p>Recalculate a round or payout from Solana accounts.</p><span className="landing-card-link">Fairness <ArrowUpRight size={16} /></span></Link></div></section>
+      <section className="landing-sections" aria-label="Explore Parabola"><div className="landing-cards"><Link href="/game" className="landing-card"><Activity size={25} aria-hidden="true" /><h2>Play</h2><p>Bet, then request cashout during the flight.</p><span className="landing-card-link">Crash <ArrowUpRight size={16} aria-hidden="true" /></span></Link><Link href="/vault" className="landing-card"><Landmark size={25} aria-hidden="true" /><h2>Back</h2><p>Hold vault shares. Their SOL value can rise or fall.</p><span className="landing-card-link">Bankroll <ArrowUpRight size={16} aria-hidden="true" /></span></Link><Link href="/fairness" className="landing-card"><ShieldCheck size={25} aria-hidden="true" /><h2>Verify</h2><p>Recalculate a round or payout from Solana accounts.</p><span className="landing-card-link">Fairness <ArrowUpRight size={16} aria-hidden="true" /></span></Link></div></section>
     </main>
     <SiteFooter />
   </div>;

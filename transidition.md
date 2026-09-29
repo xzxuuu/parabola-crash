@@ -8,9 +8,11 @@ Continuation on 29 September: read
 [`docs/v4-development-check-2026-09-29.md`](docs/v4-development-check-2026-09-29.md)
 for the subsequent receipt/ticket timing fix, scoped cross-route session,
 accessibility changes, fresh chain/journal/backup evidence, and test results.
-The original handoff snapshots below remain historical. The real Phantom
-cashout gate is still open, and the Devnet engine was not restarted by this
-continuation. Recheck service state before assuming the local site is up.
+The original handoff snapshots below remain historical. Further cashout
+recovery and browser-readiness work is recorded in
+[`docs/v4-cashout-followup-2026-09-29.md`](docs/v4-cashout-followup-2026-09-29.md).
+The real Phantom cashout gate is still open. Recheck the latest follow-up and
+service state before assuming the local site or engine is running.
 
 ## Start here
 

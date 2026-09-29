@@ -90,7 +90,7 @@ function CopyButton({ value }: { value?: string }) {
       type="button"
       className="copy-button"
       title={copyFailed ? "Copy unavailable" : "Copy to clipboard"}
-      aria-label={copyFailed ? "Copy unavailable. Select the full commitment below." : "Copy to clipboard"}
+      aria-label="Copy seed commitment"
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(value);
@@ -102,8 +102,9 @@ function CopyButton({ value }: { value?: string }) {
         }
       }}
     >
-      {copied ? <Check size={14} /> : <Copy size={14} />}
+      {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
     </button>
+    <span className={pageStyles.status} role="status">{copied ? "Seed commitment copied." : copyFailed ? "Clipboard unavailable. Select the full commitment below to copy it." : ""}</span>
     {copyFailed && <input className="commitment-copy-fallback" readOnly aria-label="Commitment for manual copy" value={value} onFocus={(event) => event.currentTarget.select()} />}
   </>);
 }
@@ -414,7 +415,7 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
         <main id="main-content" tabIndex={-1} className={`content ${mode === "vault" ? "vault-content" : "game-content"}`}>
           {feedback && <div className={`toast ${feedback.tone}`} role={feedback.tone === "error" ? "alert" : "status"}><span>{feedback.message}{feedback.signature && <a href={`https://explorer.solana.com/tx/${feedback.signature}${explorerSuffix}`} target="_blank" rel="noreferrer">Open transaction <ExternalLink size={13} /></a>}</span><button onClick={() => setFeedback(null)} aria-label="Dismiss"><X size={15} /></button></div>}
           {mode === "game" && !live && (
-            <div className="offline-banner"><Radio size={16} /><span>{engineNoticeTitle}</span>{pausedReason && <p>{pausedReason}</p>}{!paused && <p>{connectionStatus === "connecting" ? "Loading round…" : "New bets paused. Open bets remain on-chain."}</p>}</div>
+            <div className="offline-banner" role="status"><Radio size={16} aria-hidden="true" /><span>{engineNoticeTitle}</span>{pausedReason && <p>{pausedReason}</p>}{!paused && <p>{connectionStatus === "connecting" ? "Loading round…" : "New bets paused. Open bets remain on-chain."}</p>}</div>
           )}
           <PrototypeNotice />
 
@@ -450,8 +451,9 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
 
             <div className="bet-panel panel" aria-label="Play controls">
               <div className="panel-header bet-panel-header"><h2>Play</h2></div>
-              {v4GameEnabled && <div className={playStyles.methodSwitch}><button type="button" onClick={() => setPlayMode(playMode === "balance" ? "wallet" : "balance")}>{playMode === "balance" ? "Use wallet for each bet" : "Use Play Balance"}</button></div>}
+              {v4GameEnabled && <div className={pageStyles.playMode} role="group" aria-label="Play controls"><button type="button" aria-pressed={playMode === "balance"} onClick={() => setPlayMode("balance")}>Play Balance</button><button type="button" aria-pressed={playMode === "wallet"} onClick={() => setPlayMode("wallet")}>Wallet recovery</button></div>}
               <div className={playStyles.walletPane} hidden={playMode !== "wallet"}>
+              {v4GameEnabled ? <p className="bet-prep-state">New bets use Play Balance. Existing wallet bets can be managed here.</p> : <>
               {round?.phase !== "betting" && <p className="bet-prep-state">{round?.phase === "live" ? "Flight in progress." : "Waiting for the next round."}</p>}
               <details className="bet-prep-details" ref={betPrepRef}>
                 <summary>{round?.phase === "betting" ? "Amount & cashout cap" : "Set amount & cap"}</summary>
@@ -471,13 +473,14 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
                 {(!canBet || pendingInvite) && <p className="action-hint">{actionHint}</p>}
               </> : <p className="bet-prep-hint">Cap and cutoff update when betting opens. No wager until wallet approval.</p>}
               </details>
+              </>}
               </div>
               <div className={playStyles.playPane} hidden={playMode !== "balance"}>
                 {v4GameEnabled ? <V4PlayBalancePanel key={wallet.publicKey?.toBase58() || "disconnected"} round={round} live={live} active={playMode === "balance"} observedSlot={observedSlot} betAmount={betAmount} setBetAmount={setBetAmount} target={target} setTarget={setTarget} maxReachableBps={maxReachableBps} pendingInvite={Boolean(pendingInvite)} walletLamports={chain.walletLamports} />
                   : <PlayBalancePanel key={wallet.publicKey?.toBase58() || "disconnected"} round={round} live={live} observedSlot={observedSlot} betAmount={betAmount} setBetAmount={setBetAmount} target={target} setTarget={setTarget} maxReachableBps={maxReachableBps} pendingInvite={Boolean(pendingInvite)} />}
               </div>
             </div>
-            <div className="history-panel panel"><div className="panel-header"><h2>Recent rounds</h2><button className="text-button" onClick={() => setHistoryOpen(!historyOpen)}>{historyOpen ? "Show less" : "Show more"}<ChevronRight size={15} /></button></div><div className="history-list">{recent.length === 0 ? <div className="empty-state">Results appear after reveal or refund.</div> : recent.slice(0, historyOpen ? 12 : 5).map((item) => <Link className="history-row" href={`/fairness?round=${encodeURIComponent(item.id)}`} aria-label={`Verify round ${item.id} on-chain`} key={item.id}><div className="round-icon"><Activity size={16} /></div><div><strong>Round #{item.id}</strong><span>{formatTime(item.revealedAt)}</span></div><span className={`history-multiplier ${item.phase === "refunded" ? "refund" : (item.crashMultiplierBps || 0) >= 20_000 ? "green" : ""}`}>{item.phase === "refunded" ? "REFUND" : formatMultiplier(item.crashMultiplierBps)}</span><ArrowUpRight className="history-verify-icon" size={14} /></Link>)}</div></div>
+            <div className="history-panel panel"><div className="panel-header"><h2>Recent rounds</h2><button type="button" className="text-button" aria-expanded={historyOpen} aria-controls="recent-rounds" disabled={recent.length <= 5 && !historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>{historyOpen ? "Show less" : "Show more"}<ChevronRight size={15} aria-hidden="true" /></button></div>{recent.length === 0 ? <div id="recent-rounds" className="history-list"><div className="empty-state">Results appear after reveal or refund.</div></div> : <ul id="recent-rounds" className="history-list">{recent.slice(0, historyOpen ? 12 : 5).map((item) => <li key={item.id}><Link className="history-row" href={`/fairness?round=${encodeURIComponent(item.id)}`} aria-label={`Verify round ${item.id}, ${item.phase === "refunded" ? "refunded" : `reported crash ${formatMultiplier(item.crashMultiplierBps)}`}, on-chain`}><div className="round-icon"><Activity size={16} aria-hidden="true" /></div><div><strong>Round #{item.id}</strong><span>{formatTime(item.revealedAt)}</span></div><span className={`history-multiplier ${item.phase === "refunded" ? "refund" : (item.crashMultiplierBps || 0) >= 20_000 ? "green" : ""}`}>{item.phase === "refunded" ? "REFUND" : formatMultiplier(item.crashMultiplierBps)}</span><ArrowUpRight className="history-verify-icon" size={14} aria-hidden="true" /></Link></li>)}</ul>}</div>
           </section>
 
           {!priorityCashout && showWalletCashout && cashoutPanel}

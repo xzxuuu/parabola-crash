@@ -6,9 +6,10 @@ export function chooseV4CashoutAction(input: {
   flightOpen: boolean;
   currentFlow: boolean;
   ticketState: string;
+  delegateReady: boolean;
 }): V4CashoutAction {
   if (input.currentFlow && input.ticketState === "clicked") return "pending";
   if (!input.flightOpen) return "closed";
-  return input.currentFlow && input.ticketState === "ready"
+  return input.currentFlow && input.ticketState === "ready" && input.delegateReady
     ? "session" : "wallet";
 }

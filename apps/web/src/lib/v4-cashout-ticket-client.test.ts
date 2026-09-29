@@ -120,6 +120,41 @@ test("V4 ticket retry reuses the delegate-signed candidate after an offer timeou
   }
 });
 
+test("a rejected fresh session grant cannot click an older ready ticket or consume its one-shot state", async () => {
+  const f = fixture();
+  let clicks = 0;
+  const client = new SourceOnlyV4CashoutTicketClient(f.session, f.position,
+    async () => f.candidate(), {
+      capabilities: async () => f.capability(),
+      offer: async () => f.challenge("ab".repeat(32)),
+      click: async () => { clicks += 1; return { kind: "submitted" }; },
+      status: async () => ({ kind: "none" }),
+    });
+  const grant = { owner: f.session.owner, delegate: f.session.delegate,
+    expiresAtSlot: f.session.expiresAtSlot, maxStake: f.session.maxStake,
+    maxCumulativeStake: f.session.maxCumulativeStake,
+    usedStake: f.session.maxCumulativeStake, active: true };
+  try {
+    await client.start();
+    assert.equal(client.state, "ready");
+    assert.equal(f.session.canSign, true);
+    assert.throws(() => f.session.activate({ ...grant, active: false }, 110n), /inactive/);
+    assert.equal(f.session.canSign, false);
+    await assert.rejects(client.click(), /Authorize and verify/);
+    assert.equal(clicks, 0);
+    assert.notEqual(client.state, "clicked");
+    // Recovery needs a fresh verified grant; zero wager allowance does not
+    // prevent requesting cashout for this existing bet.
+    f.session.activate(grant, 111n);
+    assert.equal(f.session.canSign, true);
+    await client.click();
+    assert.equal(clicks, 1);
+    assert.equal(client.state, "clicked");
+    await assert.rejects(client.click(), /no usable prepared ticket/);
+    assert.equal(clicks, 1);
+  } finally { client.dispose(); f.session.dispose(); }
+});
+
 test("V4 browser click uses the delivered ticket during an in-flight refresh once", async () => {
   const f = fixture();
   let releaseRefresh!: (value: unknown) => void;

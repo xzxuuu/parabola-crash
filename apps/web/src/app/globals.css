@@ -497,7 +497,7 @@ h1, h2, h3, p { margin-top: 0; }
 .landing-card { display: flex; flex-direction: column; align-items: flex-start; min-height: 292px; padding: 25px 26px 24px; border: 1px solid #3b4e40; background: #1a241e; transition: background .2s, border-color .2s, transform .2s; }
 .landing-card:hover { transform: translateY(-3px); border-color: #8eaf94; background: #223126; }
 .landing-card > svg { margin-top: 28px; color: var(--mint); }
-.landing-card h3 { margin: 23px 0 8px; color: #eaece2; font-size: 24px; letter-spacing: -.055em; }
+.landing-card h2 { margin: 23px 0 8px; color: #eaece2; font-size: 24px; letter-spacing: -.055em; }
 .landing-card p { max-width: 320px; margin: 0 0 26px; color: #9bb09f; font-size: 12px; line-height: 1.6; }
 .landing-card-link { display: inline-flex; align-items: center; gap: 7px; margin-top: auto; color: var(--mint); font-size: 11px; font-weight: 800; }
 .vault-content .bankroll-section { margin-top: 37px; }
@@ -540,7 +540,7 @@ h1, h2, h3, p { margin-top: 0; }
   .landing-instrument { max-width: 710px; width: 100%; }
   .landing-cards { gap: 10px; }
   .landing-card { padding: 22px 19px; }
-  .landing-card h3 { font-size: 20px; }
+  .landing-card h2 { font-size: 20px; }
 }
 
 @media (max-width: 650px) {
@@ -584,7 +584,7 @@ h1, h2, h3, p { margin-top: 0; }
   .landing-cards, .vault-explainer { grid-template-columns: 1fr; }
   .landing-card { min-height: 230px; }
   .landing-card > svg { margin-top: 19px; }
-  .landing-card h3 { margin-top: 15px; }
+  .landing-card h2 { margin-top: 15px; }
   .vault-explainer { gap: 0; }
   .vault-explainer > div { padding: 20px 0; border-bottom: 1px solid #34483a; }
   .graph-footer { align-items: flex-start; flex-direction: column; justify-content: center; gap: 6px; padding: 11px 14px; }

@@ -1,4 +1,10 @@
-# V4 sponsor journal backup (source only)
+# V4 sponsor journal backup
+
+> Current Devnet status: the deployed V4 pilot has an existing sponsor journal.
+> Local encrypted backup, restore, replay, retention, and deployment checks passed
+> on 29 September 2026. The archive and key remain on the same host; off-host
+> custody and scheduled operation are still pending. Older V2/source-only
+> rehearsal statements below are historical. Recheck health before operation.
 
 `backupV4SponsorJournal` creates a consistent local SQLite snapshot using
 Node's [online backup API](https://nodejs.org/download/release/latest-v24.x/docs/api/sqlite.html#sqlitebackupsource-db-path-options).
@@ -111,7 +117,7 @@ on 27 September 2026. That proves the wrapper and local restore path, not V4
 custody, off-host recovery, or continuous archival block coverage.
 
 An external scheduler can invoke this one-shot command and alert on a nonzero
-exit. No scheduler or alert recipient is configured yet because the live
-deployment has no V4 sponsor journal. Do not treat local archives alone as
+exit. No scheduler or alert recipient is configured yet. The live Devnet V4 pilot
+has a sponsor journal and currently uses supervised local backup cycles. Do not treat local archives alone as
 off-host backups; store encrypted copies and the key under separate custody
 before a paid campaign.

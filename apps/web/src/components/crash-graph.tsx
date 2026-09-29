@@ -416,7 +416,7 @@ export function CrashGraph({
     <div className={`graph-wrap ${live ? "graph-live" : ""} ${settling ? "graph-settling" : ""} ${round?.phase === "revealed" ? "graph-revealed" : ""} ${live && displayBps >= 25_000 ? "graph-elevated" : ""} ${live && displayBps >= 40_000 ? "graph-surge" : ""}`}>
       <canvas ref={canvasRef} aria-hidden="true" />
       <div className="graph-center">
-        <div className="graph-phase"><span className="tiny-pulse" />{phaseLabel}</div>
+        <div className="graph-phase" role="status" aria-atomic="true"><span className="tiny-pulse" aria-hidden="true" />{phaseLabel}</div>
         {(live || settling) && <div className="graph-estimate-label">{settling ? "SCHEDULED QUOTE · RESULT SEALED" : liveQuotePending ? "WAITING FOR CHAIN SLOT" : reduceMotion ? "OBSERVED SCHEDULE" : "VISUAL ESTIMATE"}</div>}
         <output className="graph-multiplier" aria-label={paused ? "Next round paused" : liveQuotePending ? "Waiting for a current observed slot before showing a live quote" : live ? "Visual multiplier estimate; on-chain execution slot determines the actual quote" : settling ? "Final scheduled quote; crash result still sealed" : round?.phase === "revealed" ? "Revealed crash result" : round?.phase === "betting" ? "Estimated time until betting closes" : "Estimated time until next round"} aria-live="off">
           {live ? liveQuotePending ? "SYNCING" : formatMultiplier(displayBps, 4) : settling ? formatMultiplier(displayBps, 4) : round?.phase === "revealed" ? formatMultiplier(round.crashMultiplierBps, 4) : countdown ?? "—"}

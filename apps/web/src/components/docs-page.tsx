@@ -11,8 +11,8 @@ const sections = [
   { id: "faq", label: "FAQ" },
 ] as const;
 
-function SectionHeading({ number, title, detail }: { number: string; title: string; detail: string }) {
-  return <div className={styles.sectionHeading}><span aria-hidden="true">{number}</span><div><h2>{title}</h2><p>{detail}</p></div></div>;
+function SectionHeading({ id, number, title, detail }: { id: string; number: string; title: string; detail: string }) {
+  return <div className={styles.sectionHeading}><span aria-hidden="true">{number}</span><div><h2 id={id}>{title}</h2><p>{detail}</p></div></div>;
 }
 
 function TextLink({ href, children }: { href: string; children: React.ReactNode }) {
@@ -32,8 +32,8 @@ export function DocsPage() {
       <div className={styles.layout}>
         <nav className={styles.toc} aria-label="Guide sections"><span>ON THIS PAGE</span>{sections.map((section) => <a key={section.id} href={`#${section.id}`}>{section.label}</a>)}</nav>
         <div className={styles.articles}>
-          <section className={styles.section} id="crash" tabIndex={-1}>
-            <SectionHeading number="01" title="Playing Crash" detail="The outcome stays sealed while cashout requests are open." />
+          <section className={styles.section} id="crash" aria-labelledby="crash-heading" tabIndex={-1}>
+            <SectionHeading id="crash-heading" number="01" title="Playing Crash" detail="The outcome stays sealed while cashout requests are open." />
             <ol className={styles.steps}>
               <li><span aria-hidden="true">01</span><div><h3>Fund and enable Play Balance</h3><p>Connect a wallet, add test SOL, and approve a temporary session with a per-bet limit, total spend limit, and expiry. The key cannot withdraw SOL and stays in this tab when you visit another site page. Reloading, closing the tab, disconnecting, or changing wallet or network clears it and requires another approval.</p></div></li>
               <li><span aria-hidden="true">02</span><div><h3>Bet before the start slot</h3><p>Choose an amount and cashout cap, then click Place bet while betting is open. If that round’s safe click window has passed, Bet next round queues one attempt for the exact following round in this tab. You can cancel it; it expires after five minutes and never repeats. Leaving Crash cancels the queue. The session signs without a wallet popup, but the wager counts only if it lands on-chain before the start slot.</p></div></li>
@@ -42,14 +42,14 @@ export function DocsPage() {
             </ol>
             <div className={styles.note}><strong>A cap also sets your deadline.</strong> Once the scheduled multiplier passes the cap you chose for that bet, the program cannot accept a cashout request. Ticket preparation, relay, and network delays use up eligible slots.</div>
             <div className={styles.paragraphs}>
-              <p><strong>Devnet pilot:</strong> The live V4 path uses Play Balance for wallets without an existing on-chain invite binding. Referral rewards are off. A wallet with an existing binding may be unable to place a sponsored bet while that route is disabled. The legacy wallet bet tab does not place new V4 bets.</p>
+              <p><strong>Devnet pilot:</strong> The live V4 path uses Play Balance for wallets without an existing on-chain invite binding. Referral rewards are off. A wallet with an existing binding may be unable to place a sponsored bet while that route is disabled. Wallet recovery manages existing wallet bets; new V4 bets use Play Balance.</p>
               <p>The owner wallet can withdraw available Play Balance SOL on-chain. This website needs a working deployment and RPC check to prepare that withdrawal; a service outage can temporarily block the website even though the on-chain withdrawal rule remains available. If the popup-free cashout path is unavailable during a flight, the owner wallet can request cashout with an approval while its slot window remains open.</p>
             </div>
             <TextLink href="/game">Play on Devnet</TextLink>
           </section>
 
-          <section className={styles.section} id="bankroll" tabIndex={-1}>
-            <SectionHeading number="02" title="Bankroll shares" detail="Stakers supply SOL that backs player payouts." />
+          <section className={styles.section} id="bankroll" aria-labelledby="bankroll-heading" tabIndex={-1}>
+            <SectionHeading id="bankroll-heading" number="02" title="Bankroll shares" detail="Stakers supply SOL that backs player payouts." />
             <div className={styles.paragraphs}>
               <p>A deposit mints shares in your on-chain Position account. Shares represent a proportional claim on the vault’s <strong>current net asset value</strong>, rather than a fixed amount of SOL. The share price rises with settled player losses after the protocol fee and falls when players win.</p>
               <p>The game has an approximately <strong>1% gross mathematical house edge</strong> under its stated randomness assumptions. That is a long-run expectation, not an interest rate or a promise that the vault will earn. The protocol fee is charged on losing stakes, not as a fixed deduction from your shares. Stakers can lose principal.</p>
@@ -59,8 +59,8 @@ export function DocsPage() {
             <TextLink href="/vault">View the bankroll</TextLink>
           </section>
 
-          <section className={styles.section} id="verify" tabIndex={-1}>
-            <SectionHeading number="03" title="Verifying results" detail="Read the saved inputs and recalculate the outcome." />
+          <section className={styles.section} id="verify" aria-labelledby="verify-heading" tabIndex={-1}>
+            <SectionHeading id="verify-heading" number="03" title="Verifying results" detail="Read the saved inputs and recalculate the outcome." />
             <div className={styles.paragraphs}>
               <p>The vault stores a seed commitment before bets. After cashouts close, the program captures the hash for one exact future Solana slot. The operator reveals the seed, and the program checks it against the commitment before calculating the crash point.</p>
               <p>The <Link href="/fairness">Verify page</Link> reads round and bet accounts from Solana RPC. For revealed rounds it recalculates the crash result and compares a settled bet’s recorded payout with the program rules. For cancelled rounds it reports the on-chain state without inventing a crash result; a retained Bet account can show the cancellation payout. Round links can be shared while the accounts remain on-chain.</p>
@@ -70,8 +70,8 @@ export function DocsPage() {
             <TextLink href="/fairness">Verify a round or bet</TextLink>
           </section>
 
-          <section className={styles.section} id="invites" tabIndex={-1}>
-            <SectionHeading number="04" title="Invites" detail="Share a link now; rewards require a separate verified campaign." />
+          <section className={styles.section} id="invites" aria-labelledby="invites-heading" tabIndex={-1}>
+            <SectionHeading id="invites-heading" number="04" title="Invites" detail="Share a link now; rewards require a separate verified campaign." />
             <div className={styles.paragraphs}>
               <p>Share <code>/?ref=joe</code> using your handle, or use your wallet address as the code. Opening the link saves the invite for seven days. The player chooses whether to link before betting; a visit alone does not bind a wallet.</p>
               <p><strong>V4 Devnet pilot:</strong> an invited wallet can make one transaction to lock its referrer on-chain. The referrer must be a funded SOL wallet, and the choice is permanent. The V4 Play Balance route is live for wallets without a binding; paid placement for bound wallets is disabled. A future funded campaign needs reviewed policy, binding, and relay checks before wagers can earn referral volume. Current standard wagers remain ineligible. Cancelled wagers, deposits, and LP stakes earn no referral volume.</p>
@@ -82,8 +82,8 @@ export function DocsPage() {
             <TextLink href="/referrals">Manage your invite</TextLink>
           </section>
 
-          <section className={styles.section} id="faq" tabIndex={-1}>
-            <SectionHeading number="05" title="FAQ" detail="The details that matter when a round does not go as expected." />
+          <section className={styles.section} id="faq" aria-labelledby="faq-heading" tabIndex={-1}>
+            <SectionHeading id="faq-heading" number="05" title="FAQ" detail="The details that matter when a round does not go as expected." />
             <div className={styles.faq}>
               <details><summary>What if I do not request cashout?</summary><p>After a valid reveal, that bet loses. A rising graph alone never records a cashout for you; the request must be signed and accepted on-chain during the eligible window.</p></details>
               <details><summary>What if the operator does not reveal?</summary><p>After the contract’s grace period, anyone can cancel the round. The operator’s reserved bond is forfeited for that round. Bets with recorded cashout requests receive their requested payout; other bets receive their stake back. Processing still needs transactions to reach Solana.</p></details>
