@@ -619,8 +619,14 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   }
 
   async function place() {
-    if (actionLock.current || !canPlace || !owner || !round ||
-        stake === null || capBps === null) return;
+    if (actionLock.current) return;
+    if (!canPlace || !owner || !round || stake === null || capBps === null) {
+      setNotice({ tone: "info", message: round?.phase === "betting" &&
+        betClickSlotsLeft !== null && betClickSlotsLeft <= 0n
+        ? "This round’s safe betting window closed before the click. No wager was sent; queue the next round."
+        : `${betBlockReason.replace(/\.$/, "")} — no wager was sent.` });
+      return;
+    }
     actionLock.current = true; setBusy("place");
     setNotice({ tone: "info", message: "Bet click received. Checking the wager before it is sent." });
     let placementObserved = false;
@@ -746,7 +752,12 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
 
   async function ownerCashout() {
     if (actionLock.current || !openPosition ||
-        position?.kind !== "present" || !owner || !anchorWallet) return;
+        position?.kind !== "present" || !owner) return;
+    if (!anchorWallet) {
+      setNotice({ tone: "error", message:
+        "This wallet cannot approve a cashout transaction. Reconnect a transaction-capable wallet." });
+      return;
+    }
     actionLock.current = true; setBusy("owner-cashout"); setNotice(null);
     try {
       const current = await loadConfiguredV4DeploymentReview(connection);
@@ -775,7 +786,11 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   }
 
   function queueNextBet() {
-    if (!canQueue || !round || stake === null || capBps === null) return;
+    if (!canQueue || !round || stake === null || capBps === null) {
+      setNotice({ tone: "info", message:
+        `${betBlockReason.replace(/\.$/, "")} — no bet was queued.` });
+      return;
+    }
     const roundId = BigInt(round.id) + 1n;
     setQueuedBet({ roundId, expiresAtMs: Date.now() + 300_000,
       stakeLamports: stake, capBps });
