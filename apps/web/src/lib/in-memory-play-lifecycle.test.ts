@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { InMemoryPlayLifecycle } from "./in-memory-play-lifecycle.ts";
+import { matchesPlayLiveScope } from "./play-live-scope.ts";
 
 const scope = { owner: "owner-a", programId: "program-a",
   network: "devnet", rpcEndpoint: "http://localhost/api/solana-rpc" };
@@ -184,4 +185,180 @@ test("a detached route's late slot-read failure cannot deactivate the returned r
   // A current failed read still revokes local readiness; only stale work is ignored.
   if (memory.canApplyObservation(lease, returnedEpoch, session)) session.deactivate();
   assert.equal(session.activated, false);
+});
+
+test("a live wallet mismatch invalidates an old lease before provider cleanup", () => {
+  const wallet = { connected: true, owner: scope.owner };
+  const memory = new InMemoryPlayLifecycle<Session, Flow>(scope,
+    () => wallet.connected && wallet.owner === scope.owner);
+  const session = new Session();
+  const flow = new Flow();
+  const lease = memory.lease();
+  memory.adoptSession(session, lease);
+  memory.adoptFlow(flow, 668n, session, lease);
+  wallet.owner = "owner-b";
+  assert.throws(() => memory.assertCurrent(lease), /wallet or network changed/);
+  assert.equal(session.disposed, 1);
+  assert.equal(flow.disposed, 1);
+  assert.equal(memory.session.current, null);
+  assert.equal(memory.flow.current, null);
+  assert.equal(memory.isCurrent(lease), false);
+});
+
+test("disconnect and reconnect cannot revive the old signer or captured lease", () => {
+  let connected = true;
+  const memory = new InMemoryPlayLifecycle<Session, Flow>(scope, () => connected);
+  const session = new Session();
+  const oldLease = memory.lease();
+  memory.adoptSession(session, oldLease);
+  connected = false;
+  assert.equal(memory.isCurrent(oldLease), false);
+  assert.equal(session.disposed, 1);
+  connected = true;
+  assert.equal(memory.isCurrent(oldLease), false);
+  assert.equal(memory.session.current, null);
+  const newlyAuthorized = new Session();
+  const newLease = memory.lease();
+  memory.adoptSession(newlyAuthorized, newLease);
+  assert.equal(memory.session.current, newlyAuthorized);
+  assert.equal(memory.isCurrent(newLease), true);
+});
+
+test("a throwing live wallet observation fails closed without reviving resources", () => {
+  let broken = false;
+  const memory = new InMemoryPlayLifecycle<Session, Flow>(scope, () => {
+    if (broken) throw new Error("unavailable wallet observation");
+    return true;
+  });
+  const session = new Session();
+  const lease = memory.lease();
+  memory.adoptSession(session, lease);
+  broken = true;
+  assert.equal(memory.isCurrent(lease), false);
+  assert.equal(memory.isCurrent(lease), false);
+  assert.equal(session.disposed, 1);
+  assert.equal(memory.session.current, null);
+});
+
+test("same-owner adapter selection retires the old scope while its adapter is still connected", () => {
+  const adapter = { connected: true, publicKey: { toBase58: () => scope.owner } };
+  const connection = { rpcEndpoint: scope.rpcEndpoint };
+  const expected = { owner: scope.owner, adapter, connection, rpcEndpoint: scope.rpcEndpoint };
+  const current = { owner: scope.owner, adapter, connection };
+  const memory = new InMemoryPlayLifecycle<Session, Flow>(scope,
+    () => matchesPlayLiveScope(expected, current));
+  const session = new Session();
+  const lease = memory.lease();
+  memory.adoptSession(session, lease);
+  current.adapter = { ...adapter }; // New wallet adapter, same owner address.
+  assert.equal(adapter.connected, true);
+  assert.throws(() => memory.assertCurrent(lease), /wallet or network changed/);
+  assert.equal(session.disposed, 1);
+  assert.equal(memory.session.current, null);
+});
+
+test("a changed live connection or RPC endpoint rejects old context leases", () => {
+  for (const replacement of [false, true]) {
+    const adapter = { connected: true, publicKey: { toBase58: () => scope.owner } };
+    const connection = { rpcEndpoint: scope.rpcEndpoint };
+    const expected = { owner: scope.owner, adapter, connection, rpcEndpoint: scope.rpcEndpoint };
+    const current = { owner: scope.owner, adapter, connection };
+    const memory = new InMemoryPlayLifecycle<Session, Flow>(scope,
+      () => matchesPlayLiveScope(expected, current));
+    const session = new Session();
+    const lease = memory.lease();
+    memory.adoptSession(session, lease);
+    if (replacement) current.connection = { ...connection };
+    else connection.rpcEndpoint = "http://localhost/changed-rpc";
+    assert.equal(memory.isCurrent(lease), false);
+    assert.equal(session.disposed, 1);
+    assert.equal(memory.session.current, null);
+  }
+});
+
+test("a failing reentrant notification cannot interrupt live-scope key disposal", () => {
+  let connected = true;
+  const memory = new InMemoryPlayLifecycle<Session, Flow>(scope, () => connected);
+  class ObservedFlow extends Flow {
+    override dispose() { super.dispose(); memory.notify(); }
+  }
+  const session = new Session();
+  const flow = new ObservedFlow();
+  const lease = memory.lease();
+  memory.adoptSession(session, lease);
+  memory.adoptFlow(flow, 668n, session, lease);
+  memory.subscribe(() => { throw new Error("unavailable UI observer"); });
+  const observedLeaseStates: boolean[] = [];
+  memory.subscribe(() => {
+    observedLeaseStates.push(memory.isCurrent(lease));
+  });
+  connected = false;
+  assert.equal(memory.isCurrent(lease), false);
+  assert.equal(session.disposed, 1);
+  assert.equal(flow.disposed, 1);
+  assert.equal(memory.session.current, null);
+  assert.equal(memory.flow.current, null);
+  assert.ok(observedLeaseStates.length > 0);
+  assert.ok(observedLeaseStates.every((state) => state === false));
+});
+
+test("resource disposal reentry cannot dispose the same flow or signer twice", () => {
+  const memory = new InMemoryPlayLifecycle<Session, Flow>(scope);
+  class ReentrantFlow extends Flow {
+    override dispose() { super.dispose(); memory.clearResources(); }
+  }
+  class ReentrantSession extends Session {
+    override dispose() { super.dispose(); memory.clearResources(); }
+  }
+  const session = new ReentrantSession();
+  const flow = new ReentrantFlow();
+  const lease = memory.lease();
+  memory.adoptSession(session, lease);
+  memory.adoptFlow(flow, 668n, session, lease);
+  memory.clearResources();
+  assert.equal(flow.disposed, 1);
+  assert.equal(session.disposed, 1);
+  assert.equal(memory.flow.current, null);
+  assert.equal(memory.session.current, null);
+  assert.equal(memory.isCurrent(lease), false);
+});
+
+test("a throwing flow disposer still clears the signer and invalidates its lease", () => {
+  const memory = new InMemoryPlayLifecycle<Session, Flow>(scope);
+  class BrokenFlow extends Flow {
+    override dispose() { super.dispose(); throw new Error("flow teardown failed"); }
+  }
+  const session = new Session();
+  const flow = new BrokenFlow();
+  const lease = memory.lease();
+  memory.adoptSession(session, lease);
+  memory.adoptFlow(flow, 668n, session, lease);
+  memory.actionLock.current = true;
+  memory.setBusy("cashout");
+  assert.throws(() => memory.dispose(), /flow teardown failed/);
+  assert.equal(flow.disposed, 1);
+  assert.equal(session.disposed, 1);
+  assert.equal(memory.flow.current, null);
+  assert.equal(memory.session.current, null);
+  assert.equal(memory.isCurrent(lease), false);
+  assert.equal(memory.actionLock.current, false);
+  assert.equal(memory.busy.current, null);
+});
+
+test("settled flow release detaches before reentry and retains the authorized signer", () => {
+  const memory = new InMemoryPlayLifecycle<Session, Flow>(scope);
+  class ReentrantFlow extends Flow {
+    override dispose() { super.dispose(); memory.releaseFlow(this); }
+  }
+  const session = new Session();
+  const flow = new ReentrantFlow();
+  const lease = memory.lease();
+  memory.adoptSession(session, lease);
+  memory.adoptFlow(flow, 668n, session, lease);
+  memory.releaseFlow(flow);
+  assert.equal(flow.disposed, 1);
+  assert.equal(session.disposed, 0);
+  assert.equal(memory.flow.current, null);
+  assert.equal(memory.session.current, session);
+  assert.equal(memory.isCurrent(lease), true);
 });

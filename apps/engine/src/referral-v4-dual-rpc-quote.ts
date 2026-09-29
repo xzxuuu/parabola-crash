@@ -416,6 +416,39 @@ async function produceV4SponsorPlacementQuote(raw: Uint8Array,
   const finalizedFloor = await pairedFinalizedFloor(providers,
     observedSlot, observedBlockHeight,
     finalSlots[0]! > finalSlots[1]! ? finalSlots[0]! : finalSlots[1]!);
+  // Finalized floor reads can consume the remaining lead. Fresh processed
+  // evidence must still support reservation before any sponsor signature.
+  const [finalSlotA, finalSlotB, finalHeightA, finalHeightB] = await Promise.all([
+    providers[0].getSlot("processed"), providers[1].getSlot("processed"),
+    providers[0].getBlockHeight("processed"), providers[1].getBlockHeight("processed"),
+  ]);
+  const finalTips = [slot(finalSlotA, "post-floor slot"), slot(finalSlotB, "post-floor slot")];
+  const finalHeights = [slot(finalHeightA, "post-floor height"), slot(finalHeightB, "post-floor height")];
+  if (finalTips.some((value, index) => value < currentSlots[index]!) ||
+      finalHeights.some((value, index) => value < currentHeights[index]!) ||
+      finalTips[0]! > finalTips[1]! + 2n || finalTips[1]! > finalTips[0]! + 2n ||
+      finalHeights[0]! > finalHeights[1]! + 2n || finalHeights[1]! > finalHeights[0]! + 2n) {
+    fail("post-floor RPC tip is stale or disagrees");
+  }
+  const finalSlot = finalTips[0]! > finalTips[1]! ? finalTips[0]! : finalTips[1]!;
+  const finalHeight = finalHeights[0]! > finalHeights[1]! ? finalHeights[0]! : finalHeights[1]!;
+  if (finalSlot + lead >= min(roundStartSlot, epochEnd + 1n) ||
+      finalSlot > read64(session, 72) || finalHeight + heightLead >= lastValidBlockHeight) {
+    fail("placement or blockhash cutoff advanced during the finalized floor proof");
+  }
+  const finalValidity = await Promise.all(providers.map((rpc) => rpc.isBlockhashValid(
+    inspected.recentBlockhash, { commitment: "processed", minContextSlot: Number(finalSlot) })));
+  const finalValiditySlots = finalValidity.map((value) =>
+    slot(value.context.slot, "post-floor blockhash validity context"));
+  if (finalValidity.some((value, index) => !value.value || finalValiditySlots[index]! < finalSlot)) {
+    fail("signed blockhash expired or validity is stale during the finalized floor proof");
+  }
+  const verifiedSlot = finalValiditySlots[0]! > finalValiditySlots[1]!
+    ? finalValiditySlots[0]! : finalValiditySlots[1]!;
+  if (verifiedSlot + lead >= min(roundStartSlot, epochEnd + 1n) ||
+      verifiedSlot > read64(session, 72)) {
+    fail("post-floor validity reached the placement cutoff");
+  }
   const sponsorBalance = sponsorInfo && !sponsorInfo.executable &&
     same(sponsorInfo.owner, SystemProgram.programId) && sponsorInfo.data.length === 0
     ? lamports(sponsorInfo.lamports, "sponsor balance") : fail("sponsor is not a System wallet");
@@ -426,7 +459,8 @@ async function produceV4SponsorPlacementQuote(raw: Uint8Array,
   const quote: V4SponsorPlacementQuote = Object.freeze({
     genesisHash: DEVNET_GENESIS_HASH, programDataSha256: programDataHash,
     idlSha256: idlHash, observedBlockhash: inspected.recentBlockhash,
-    observedSlot, observedBlockHeight, lastValidBlockHeight, ...finalizedFloor,
+    observedSlot: verifiedSlot, observedBlockHeight: finalHeight,
+    lastValidBlockHeight, ...finalizedFloor,
     observedSponsorBalanceLamports: sponsorBalance, quotedNetworkFeeLamports: fee,
     firstOwnerInEpoch: firstOwner, ownerRentLamports: firstOwner ? rentOwner : 0n,
     playBetRentLamports: rentBet, round: inspected.round, escrow: inspected.escrow,

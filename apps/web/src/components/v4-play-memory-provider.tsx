@@ -1,12 +1,13 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo,
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
   useSyncExternalStore } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import type { InMemoryPlaySession } from "@/lib/play-session";
 import type { SourceOnlyV4PlayFlow } from "@/lib/v4-play-flow";
 import type { SourceOnlyV4UnboundPlayFlow } from "@/lib/v4-unbound-play-flow";
 import { InMemoryPlayLifecycle } from "@/lib/in-memory-play-lifecycle";
+import { matchesPlayLiveScope } from "@/lib/play-live-scope";
 
 type PlayMemory = InMemoryPlayLifecycle<InMemoryPlaySession,
   SourceOnlyV4PlayFlow | SourceOnlyV4UnboundPlayFlow>;
@@ -18,16 +19,25 @@ export function V4PlayMemoryProvider({ children }: {
   children: React.ReactNode;
 }) {
   const { connection } = useConnection();
-  const { publicKey, connected } = useWallet();
+  const { publicKey, connected, wallet } = useWallet();
+  const adapter = wallet?.adapter;
   const owner = connected ? publicKey?.toBase58() ?? null : null;
+  // A pending signature can resolve while React is replacing this scope.
+  // Observe selection identity immediately; speculative changes fail closed.
+  const liveScopeRef = useRef({ owner, adapter, connection });
+  liveScopeRef.current = { owner, adapter, connection };
   const programId = process.env.NEXT_PUBLIC_PROGRAM_ID?.trim() || "";
   const network = process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet";
-  const controller = useMemo(() => new InMemoryPlayLifecycle<
-    InMemoryPlaySession, SourceOnlyV4PlayFlow | SourceOnlyV4UnboundPlayFlow>({
-      owner, programId, network, rpcEndpoint: connection.rpcEndpoint,
-    }), [owner, programId, network, connection]);
+  const controller = useMemo(() => {
+    const rpcEndpoint = connection.rpcEndpoint;
+    const expected = { owner, adapter, connection, rpcEndpoint };
+    return new InMemoryPlayLifecycle<InMemoryPlaySession,
+      SourceOnlyV4PlayFlow | SourceOnlyV4UnboundPlayFlow>({
+        owner, programId, network, rpcEndpoint,
+      }, () => matchesPlayLiveScope(expected, liveScopeRef.current));
+  }, [owner, programId, network, connection, adapter]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     controller.resume();
     return () => controller.dispose();
   }, [controller]);

@@ -8,6 +8,8 @@ import { pairedFinalizedFloor, quoteV4SponsorPlacement,
   reserveVerifiedV4SponsorPlacement } from
   "../src/referral-v4-dual-rpc-quote.ts";
 import { V4SponsorLedger } from "../src/referral-v4-sponsor-ledger.ts";
+import { prepareV4SponsorPlacementV1 }
+  from "../src/referral-v4-sponsor-lifecycle.ts";
 
 type Account = AccountInfo<Buffer> | null;
 const program = new PublicKey(DEVNET_PROGRAM_ID);
@@ -199,6 +201,97 @@ test("dual RPC quote binds exact message, matched accounts, fees, rents, and spo
     assert.equal(reserveVerifiedV4SponsorPlacement(journal, quoted).status, "reserved_unsigned");
     assert.throws(() => reserveVerifiedV4SponsorPlacement(journal,
       { inspected: quoted.inspected, quote: quoted.quote }), /not produced/);
+  } finally { journal.close(); }
+});
+test("referral preparation rejects fresh cutoffs or stale evidence after the finalized-floor proof", async (t) => {
+  for (const mutation of ["slot cutoff", "height cutoff", "epoch cutoff", "invalid hash",
+    "stale validity", "regressed slot", "regressed height", "slot skew",
+    "height skew", "malformed tip", "late validity"] as const) {
+    const f = fixture();
+    if (mutation === "epoch cutoff") {
+      f.review.roundStartSlot = 200n;
+      write64(f.accounts[3]!.data, 48, 200n);
+    }
+    const providers = [rpc(f), rpc(f)] as const;
+    const journal = ledger();
+    let floorComplete = false;
+    providers.forEach((provider, index) => {
+      const header = provider.getBlock.bind(provider);
+      t.mock.method(provider, "getBlock", async (...args: Parameters<Fake["getBlock"]>) => {
+        const result = await header(...args);
+        floorComplete = true;
+        return result;
+      });
+      t.mock.method(provider, "getSlot", async (commitment: string) => {
+        if (commitment === "finalized") return 91;
+        if (!floorComplete) return 100;
+        if (mutation === "slot cutoff") return 127;
+        if (mutation === "epoch cutoff") return 177;
+        if (mutation === "regressed slot") return 99;
+        if (mutation === "slot skew") return index === 0 ? 100 : 103;
+        if (mutation === "malformed tip") return NaN;
+        return 101;
+      });
+      t.mock.method(provider, "getBlockHeight", async () => !floorComplete ? 100
+        : mutation === "height cutoff" ? 180
+          : mutation === "regressed height" ? 99
+            : mutation === "height skew" ? (index === 0 ? 100 : 103) : 101);
+      t.mock.method(provider, "isBlockhashValid", async () => ({
+        context: { slot: !floorComplete || mutation === "stale validity" ? 100
+          : mutation === "late validity" ? 127 : 101 },
+        value: !floorComplete || mutation !== "invalid hash",
+      }));
+    });
+    try {
+      await assert.rejects(prepareV4SponsorPlacementV1(journal, f.raw,
+        f.pins, f.expected, f.review, providers as unknown as
+          Parameters<typeof prepareV4SponsorPlacementV1>[5], 1_000_000),
+      /post-floor|during the finalized floor proof/, mutation);
+      assert.equal(floorComplete, true, mutation);
+      assert.equal(journal.snapshot(1_000_000).pendingIntentCount, 0, mutation);
+      assert.equal(journal.snapshot(1_000_000).outstandingPlayBetRentLamports, 0n, mutation);
+      assert.equal(journal.haltReason(), null, mutation);
+    } finally { journal.close(); }
+  }
+});
+test("referral quote retains its original floor and expiry while certifying fresh validity context", async (t) => {
+  const f = fixture();
+  const providers = [rpc(f), rpc(f)] as const;
+  const journal = ledger();
+  let floorComplete = false;
+  let freshValidityReads = 0;
+  providers.forEach((provider) => {
+    const header = provider.getBlock.bind(provider);
+    t.mock.method(provider, "getBlock", async (...args: Parameters<Fake["getBlock"]>) => {
+      const result = await header(...args);
+      floorComplete = true;
+      return result;
+    });
+    t.mock.method(provider, "getSlot", async (commitment: string) =>
+      commitment === "finalized" ? 91 : floorComplete ? 101 : 100);
+    t.mock.method(provider, "getBlockHeight", async () => floorComplete ? 101 : 100);
+    t.mock.method(provider, "isBlockhashValid", async (hash: string,
+      config: { commitment: string; minContextSlot: number }) => {
+      assert.equal(hash, blockhash);
+      if (floorComplete) {
+        assert.equal(config.commitment, "processed");
+        assert.equal(config.minContextSlot, 101);
+        freshValidityReads++;
+      }
+      return { context: { slot: floorComplete ? 102 : 100 }, value: true };
+    });
+  });
+  try {
+    const quoted = await quoteV4SponsorPlacement(f.raw, f.pins, f.expected,
+      f.review, providers);
+    assert.equal(freshValidityReads, 2);
+    assert.equal(quoted.quote.observedSlot, 102n);
+    assert.equal(quoted.quote.observedBlockHeight, 101n);
+    assert.equal(quoted.quote.lastValidBlockHeight, 200n);
+    assert.equal(quoted.quote.finalizedFloorSlot, 90n);
+    assert.equal(quoted.quote.finalizedFloorBlockHeight, 89n);
+    assert.equal(reserveVerifiedV4SponsorPlacement(journal, quoted).status,
+      "reserved_unsigned");
   } finally { journal.close(); }
 });
 test("finalized floor accepts skipped slots but denies missing or disagreeing block evidence", async () => {

@@ -64,7 +64,7 @@ function MonoField({ label, value }: { label: string; value: string }) {
     const ok = await copyVerificationText(navigator.clipboard, value);
     setCopied(ok); setCopyFailed(!ok);
     if (ok) setTimeout(() => setCopied(false), 1600);
-  }}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button></div><small className={copyFailed ? undefined : styles.status} role="status">{copied ? `${label} copied.` : copyFailed ? "Copy unavailable. Select the value above." : ""}</small></div>;
+  }}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button></div><small className={copyFailed ? undefined : styles.status} role="status">{copied ? `${label} copied.` : copyFailed ? "Clipboard unavailable. Select and copy the value below." : ""}</small>{copyFailed && <textarea className={`proof-manual-copy ${styles.manualProofValue}`} readOnly aria-label={`${label} for manual copy`} value={value} onFocus={(event) => event.currentTarget.select()} />}</div>;
 }
 
 function CopyProof({ value }: { value: string }) {

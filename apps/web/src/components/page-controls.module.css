@@ -54,6 +54,11 @@
   line-height: 1.5;
 }
 
+.verifyPage .manualProofValue {
+  min-height: 52px;
+  margin-top: 0;
+}
+
 .status {
   position: absolute;
   width: 1px;
@@ -91,6 +96,28 @@
 
 .performance :global(.bankroll-performance-header) {
   flex-wrap: wrap;
+}
+
+.performance :global(.bankroll-performance-header h2) {
+  margin: 7px 0 0;
+  color: #faf5ff;
+  font-size: 22px;
+  letter-spacing: -.045em;
+}
+
+.vaultOverview h2 {
+  margin: 7px 0 0;
+  color: #f5f0ff;
+  font-size: 19px;
+  letter-spacing: -.04em;
+}
+
+.snapshotSource {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .performance :global(.bankroll-performance-grid) {

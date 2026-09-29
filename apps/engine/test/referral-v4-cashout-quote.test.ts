@@ -226,6 +226,62 @@ test("V4 Play cashout quote binds code, bet, session, fee, and finalized floor a
   assert.throws(() => assertCertifiedV4CashoutQuote(result), /not produced intact/);
 });
 
+test("cashout cannot certify a ticket when final validity context consumes its existing window", async (t) => {
+  for (const routeKind of ["unbound", "referral"] as const) {
+    for (const cutoff of ["round end", "session expiry", "multiplier cap"] as const) {
+      const f = fixture(routeKind);
+      const bet = f.infos.get(f.bet.toBase58())!;
+      const session = [...f.infos.values()].find((info) => info.data.length === 106)!;
+      if (cutoff === "round end") {
+        bet.data.writeUInt32LE(1_000_000, routeKind === "unbound" ? 144 : 240);
+        u64(1_000_000_000n).copy(bet.data, routeKind === "unbound" ? 148 : 244);
+        u64(800n).copy(session.data, 72);
+      } else if (cutoff === "session expiry") {
+        u64(560n).copy(session.data, 72);
+      }
+      const lateSlot = cutoff === "round end" ? 699
+        : cutoff === "session expiry" ? 559 : 565;
+      f.rpcs.forEach((provider) => {
+        let calls = 0;
+        t.mock.method(provider, "isBlockhashValid", async () => ({
+          context: { slot: ++calls > 1 ? lateSlot : 552 }, value: true,
+        }));
+      });
+      let timing: V4CashoutQuoteTiming | undefined;
+      await assert.rejects(async () => {
+        const quote = await quoteV4PlayCashout(f.raw, f.pins, f.expected,
+          f.review, f.rpcs, (value) => { timing = value; });
+        return new SourceOnlyV4CashoutTicket(quote, f.raw);
+      }, /cutoff advanced during signed blockhash validity/, `${routeKind}: ${cutoff}`);
+      assert.equal(timing?.outcome, "rejected");
+      assert.equal(timing?.stage, "post-floor blockhash validity");
+    }
+  }
+});
+
+test("cashout records a later valid context without extending original expiry or floor", async (t) => {
+  const f = fixture("unbound");
+  f.rpcs.forEach((provider) => {
+    let calls = 0;
+    t.mock.method(provider, "isBlockhashValid", async (hash: string,
+      config: { commitment: string; minContextSlot: number }) => {
+      assert.equal(hash, Transaction.from(f.raw).recentBlockhash);
+      if (++calls > 1) assert.equal(config.minContextSlot, 552);
+      return { context: { slot: calls > 1 ? 554 : 552 }, value: true };
+    });
+  });
+  const quote = await quoteV4PlayCashout(f.raw, f.pins, f.expected,
+    f.review, f.rpcs);
+  assert.equal(quote.observedSlot, 554n);
+  assert.equal(quote.observedBlockHeight, 800n);
+  assert.equal(quote.lastValidBlockHeight, 1_000n);
+  assert.equal(quote.finalizedFloorSlot, 540n);
+  assert.equal(quote.finalizedFloorBlockHeight, 790n);
+  assert.throws(() => new SourceOnlyV4CashoutTicket(quote, f.raw).claim(553n, 800n),
+    /ticket is stale/);
+  assert.doesNotThrow(() => new SourceOnlyV4CashoutTicket(quote, f.raw).claim(554n, 800n));
+});
+
 test("cashout rejects a processed snapshot preceding the finalized deployment", async () => {
   const f = fixture("unbound");
   f.state.finalizedContextSlot = 551;
@@ -249,20 +305,34 @@ test("identical processed accounts tolerate measured provider skew but fail clos
 });
 
 test("cashout quote logs a bounded provider and method without leaking a malicious error name", async (t) => {
-  const f = fixture("unbound");
-  f.state.throwFeeWithSecretName = true;
-  let log = "";
-  t.mock.method(process.stderr, "write", (chunk: string) => {
-    log += String(chunk);
-    return true;
-  });
-  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
-    f.expected, f.review, f.rpcs),
-    /independent provider or candidate inspection is unavailable/);
-  const record = JSON.parse(log.trim());
-  assert.deepEqual(record, { event: "v4_cashout_quote_provider_error",
-    stage: "message fee", provider: "audit", type: "unknown" });
-  assert.ok(!log.includes("private-api-key"));
+  for (const kind of ["name", "object-name", "throwing-name"] as const) {
+    const f = fixture("unbound");
+    let log = "";
+    t.mock.method(process.stderr, "write", (chunk: string) => {
+      log += String(chunk);
+      return true;
+    });
+    t.mock.method(f.rpcs[1], "getFeeForMessage", async () => {
+      const error = new Error("https://secret/private-api-key");
+      if (kind === "object-name") {
+        Object.defineProperty(error, "name", { value: {
+          toString: () => "Error", toJSON: () => "https://secret/private-api-key",
+        } });
+      } else if (kind === "throwing-name") {
+        Object.defineProperty(error, "name", { get() {
+          throw new Error("https://secret/private-api-key");
+        } });
+      } else { error.name = "https://secret/private-api-key"; }
+      throw error;
+    });
+    await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
+      f.expected, f.review, f.rpcs),
+      /independent provider or candidate inspection is unavailable/);
+    const record = JSON.parse(log.trim());
+    assert.deepEqual(record, { event: "v4_cashout_quote_provider_error",
+      stage: "message fee", provider: "audit", type: "unknown" });
+    assert.ok(!log.includes("private-api-key"));
+  }
 });
 
 test("cashout quote timing identifies completed RPC phases and fail-closed account rejection", async (t) => {

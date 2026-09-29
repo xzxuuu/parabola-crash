@@ -13,6 +13,9 @@ recovery and browser-readiness work is recorded in
 [`docs/v4-cashout-followup-2026-09-29.md`](docs/v4-cashout-followup-2026-09-29.md).
 The real Phantom cashout gate is still open. Recheck the latest follow-up and
 service state before assuming the local site or engine is running.
+The preparation, wallet-scope, and read-only timing pass completed on 30
+September is recorded in
+[`docs/v4-preparation-check-2026-09-30.md`](docs/v4-preparation-check-2026-09-30.md).
 
 ## Start here
 

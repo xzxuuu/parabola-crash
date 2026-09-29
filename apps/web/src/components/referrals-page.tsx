@@ -18,6 +18,8 @@ import { prepareV4ReferralClaim } from "@/lib/v4-referral-claim";
 import { readReviewedV4ReferralBinding } from "@/lib/v4-invite-binding";
 import { configuredProgramId, PROGRAM_ID_TEXT } from "@/lib/solana-program";
 import { copyVerificationText } from "@/lib/verifier-ui";
+import { claimReferralHandle, ReferralHandleRequest } from "@/lib/referral-handle-claim";
+import { readReferralService } from "@/lib/referral-service-read";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 import styles from "./page-controls.module.css";
 
@@ -42,8 +44,6 @@ type CampaignOffer = {
   proofCoverage: "complete-finalized-epoch-index";
 };
 
-type Challenge = { nonce: string; message: string; expiresAt: number };
-
 async function responseJson(response: Response): Promise<Record<string, unknown>> {
   const raw = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -52,12 +52,6 @@ async function responseJson(response: Response): Promise<Record<string, unknown>
   }
   if (!raw || typeof raw !== "object") throw new Error("Referral service returned an invalid response.");
   return raw as Record<string, unknown>;
-}
-
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
 }
 
 function decimal(value: unknown): value is string {
@@ -95,7 +89,9 @@ export function ReferralsPage() {
   const v4GameEnabled = process.env.NEXT_PUBLIC_V4_GAME_ENABLED === "true";
   const { connection } = useConnection();
   const wallet = useWallet();
-  const walletAddress = wallet.publicKey?.toBase58() || null;
+  const walletAddress = wallet.connected ? wallet.publicKey?.toBase58() || null : null;
+  const walletAdapter = wallet.wallet?.adapter || null;
+  const network = process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet";
   const programId = configuredProgramId();
   const [origin, setOrigin] = useState("");
   const [referrerInput, setReferrerInput] = useState("");
@@ -105,6 +101,7 @@ export function ReferralsPage() {
   const [handleError, setHandleError] = useState<string | null>(null);
   const [status, setStatus] = useState<PilotStatus | null>(null);
   const [serviceError, setServiceError] = useState<string | null>(null);
+  const [statusChecking, setStatusChecking] = useState(true);
   const [statusRetry, setStatusRetry] = useState(0);
   const [busy, setBusy] = useState<"review" | "bind" | "finalize" | "handle" | null>(null);
   const bindingActionRef = useRef(false);
@@ -135,6 +132,11 @@ export function ReferralsPage() {
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string; signature?: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const handleScopeRef = useRef({ owner: walletAddress, adapter: walletAdapter,
+    connection, network, programId: PROGRAM_ID_TEXT, origin });
+  handleScopeRef.current = { owner: walletAddress, adapter: walletAdapter,
+    connection, network, programId: PROGRAM_ID_TEXT, origin };
+  const handleRequests = useRef(new ReferralHandleRequest(() => handleScopeRef.current));
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -142,7 +144,13 @@ export function ReferralsPage() {
     setPendingInvite(pending);
     setReferrerInput(pending?.code || "");
   }, []);
-  useEffect(() => { setFinalizedBinding(null); setBindingReadState("idle"); setBindingReadWallet(null); setBindingReadError(null); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); setPendingBinding(null); setHandle(null); setHandleInput(""); setHandleError(null); setFeedback(null); setPendingAwardClaim(null); }, [walletAddress]);
+  useEffect(() => { setFinalizedBinding(null); setBindingReadState("idle"); setBindingReadWallet(null); setBindingReadError(null); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); setPendingBinding(null); setFeedback(null); setPendingAwardClaim(null); }, [walletAddress]);
+  useEffect(() => {
+    handleRequests.current.invalidate();
+    setHandle(null); setHandleInput(""); setHandleError(null);
+    setBusy((action) => action === "handle" ? null : action);
+    return () => { handleRequests.current.invalidate(); };
+  }, [walletAddress, walletAdapter, connection, network, origin]);
   useEffect(() => {
     if (!v4GameEnabled || !walletAddress) {
       setV4Stats(null); setV4Error(null); setV4Loading(false);
@@ -177,15 +185,17 @@ export function ReferralsPage() {
     return () => { disposed = true; window.clearInterval(timer); };
   }, [connection, walletAddress, v4GameEnabled, v4Refresh]);
   useEffect(() => {
-    if (!engineUrl) { setStatus(null); setServiceError("Engine URL is not configured."); return; }
+    if (!engineUrl) { setStatus(null); setServiceError("Invite service is unavailable."); setStatusChecking(false); return; }
     const controller = new AbortController();
     let inFlight = false;
     const refreshStatus = async () => {
       if (inFlight || controller.signal.aborted) return;
       inFlight = true;
+      setStatusChecking(true);
       try {
-        const response = await fetch(engineUrl + "/api/referrals/status", { cache: "no-store", signal: controller.signal });
-        const value = await responseJson(response);
+        const value = await readReferralService(async (signal) => responseJson(
+          await fetch(engineUrl + "/api/referrals/status", { cache: "no-store", signal })),
+        controller.signal);
         if (typeof value.enabled !== "boolean" || typeof value.rewardsEnabled !== "boolean" ||
           (value.campaign !== undefined && !validCampaignOffer(value.campaign, value.network as string | undefined)) ||
           (value.rewardsEnabled && (!value.campaign || !(value.campaign as CampaignOffer).acceptingWagers))) {
@@ -207,7 +217,7 @@ export function ReferralsPage() {
             ? "Invite service is temporarily unavailable."
             : error instanceof Error ? error.message : "Referral service is unavailable.");
         }
-      } finally { inFlight = false; }
+      } finally { inFlight = false; if (!controller.signal.aborted) setStatusChecking(false); }
     };
     void refreshStatus();
     const interval = window.setInterval(() => { void refreshStatus(); }, 15_000);
@@ -235,7 +245,7 @@ export function ReferralsPage() {
       }
     })();
     return () => controller.abort();
-  }, [status?.enabled, walletAddress]);
+  }, [status?.enabled, walletAddress, walletAdapter, connection]);
 
   useEffect(() => {
     if (!status?.enabled || !engineUrl) {
@@ -526,39 +536,31 @@ export function ReferralsPage() {
   async function claimHandle() {
     if (!enabled || busy || !walletAddress || !wallet.signMessage) return;
     if (!validHandle) { setFeedback({ type: "error", text: "Use 3–24 lowercase letters, numbers, and single hyphens, starting with a letter." }); return; }
+    let request;
+    try { request = handleRequests.current.begin(); }
+    catch { return; }
     setBusy("handle");
     setFeedback(null);
     try {
       const query = new URLSearchParams({ wallet: walletAddress, handle: requestedHandle });
-      const challenge = await responseJson(await fetch(engineUrl + "/api/referrals/handle-challenge?" + query, { cache: "no-store" })) as unknown as Challenge & { handle: string };
-      if (challenge.handle !== requestedHandle || !/^[A-Za-z0-9_-]{32}$/.test(challenge.nonce) ||
-        !Number.isSafeInteger(challenge.expiresAt) || challenge.expiresAt <= Date.now() ||
-        challenge.expiresAt > Date.now() + 5 * 60_000) throw new Error("Handle challenge is invalid or expired.");
-      const expected = [
-        "PARABOLA referral handle v1", "Origin: " + origin,
-        "Program: " + status?.programId, "Network: " + status?.network,
-        "Action: claim-handle", "Wallet: " + walletAddress,
-        "Handle: " + requestedHandle, "Nonce: " + challenge.nonce,
-        "Expires: " + challenge.expiresAt,
-        "This signature does not move funds or authorize a wager.",
-      ].join("\n");
-      if (challenge.message !== expected) throw new Error("Handle challenge did not match this wallet and site.");
-      const signature = base64(await wallet.signMessage(new TextEncoder().encode(challenge.message)));
-      const value = await responseJson(await fetch(engineUrl + "/api/referrals/handle", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ wallet: walletAddress, handle: requestedHandle, nonce: challenge.nonce, signature }),
-      }));
-      if (value.wallet !== walletAddress || value.handle !== requestedHandle ||
-        value.invitePath !== "/?ref=" + requestedHandle ||
-        (value.status !== "claimed" && value.status !== "already-owned")) {
-        throw new Error("Handle claim response did not match your wallet.");
-      }
-      setHandle(requestedHandle);
+      const claimed = await claimReferralHandle({ request, requests: handleRequests.current,
+        handle: requestedHandle,
+        readChallenge: async () => responseJson(await fetch(
+          engineUrl + "/api/referrals/handle-challenge?" + query, { cache: "no-store" })),
+        getGenesisHash: () => connection.getGenesisHash(),
+        signMessage: wallet.signMessage,
+        postClaim: async (body) => responseJson(await fetch(engineUrl + "/api/referrals/handle", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        })),
+      });
+      if (!handleRequests.current.isCurrent(request)) return;
+      setHandle(claimed);
       window.dispatchEvent(new Event("parabola:handle-change"));
       setFeedback({ type: "success", text: "Handle claimed. Your shorter invite link is ready to share." });
     } catch (error) {
-      setFeedback({ type: "error", text: error instanceof Error ? error.message : "Could not claim this handle." });
-    } finally { setBusy(null); }
+      if (handleRequests.current.isCurrent(request)) setFeedback({ type: "error", text: error instanceof Error ? error.message : "Could not claim this handle." });
+    } finally { if (handleRequests.current.finish(request)) setBusy((action) => action === "handle" ? null : action); }
   }
 
   async function copyInvite() {
@@ -588,7 +590,7 @@ export function ReferralsPage() {
           {copyFailed && <textarea className={styles.manualCopy} readOnly aria-label="Invite link for manual copy" value={inviteUrl} onFocus={(event) => event.currentTarget.select()} />}
           {handleError && <div className="referrals-inline-error" role="status">Handle lookup is unavailable: {handleError}. The address link still works.</div>}
           <form className="referrals-handle" onSubmit={(event) => { event.preventDefault(); if (enabled && walletAddress && wallet.signMessage && validHandle && !handle && !busy) void claimHandle(); }}><label htmlFor="referral-handle">OPTIONAL HANDLE</label><div><input id="referral-handle" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="referral-handle-hint" maxLength={24} value={handle || handleInput} onChange={(event) => setHandleInput(event.target.value)} placeholder="joe" disabled={!!handle || busy !== null} /><button type="submit" disabled={!enabled || !walletAddress || !wallet.signMessage || !validHandle || !!handle || busy !== null}>{busy === "handle" ? "Check wallet…" : handle ? "Claimed" : "Claim handle"}</button></div><small id="referral-handle-hint">Permanent · 3–24 characters; start with a letter. Lowercase letters, numbers, and single hyphens.{walletAddress && !wallet.signMessage ? " This wallet cannot sign the required message." : ""}</small></form>
-          {serviceError && <div className="referrals-inline-error" role="status">Handle service unavailable. {walletAddress ? "Your wallet-address link still works." : "Connect a wallet to use an address link."} <button type="button" onClick={() => setStatusRetry((attempt) => attempt + 1)}>Retry</button></div>}
+          {(serviceError || statusChecking && !status) && <div className="referrals-inline-error" role="status">{statusChecking ? "Checking invite service…" : "Handle service unavailable."} {walletAddress ? "Your wallet-address link still works." : "Connect a wallet to use an address link."} <button type="button" disabled={statusChecking} onClick={() => setStatusRetry((attempt) => attempt + 1)}>{statusChecking ? "Checking…" : "Retry"}</button></div>}
         </section>
         <section className="panel referrals-join" aria-labelledby="join-heading">
           <h2 id="join-heading">Lock an invite</h2>
@@ -599,7 +601,7 @@ export function ReferralsPage() {
                 : walletBindingReadState === "error"
                   ? <div className="referrals-inline-error" role="alert">Existing binding could not be verified: {bindingReadError} {pendingBinding && <span>A submitted binding may still finalize; check its account before trying again. </span>}<button type="button" className="referrals-refresh-binding" onClick={() => setBindingRefresh((value) => value + 1)}>Retry chain read</button></div>
                   : finalizedBinding
-                    ? <div className="referrals-binding-state is-finalized" role="status"><ShieldCheck size={17} /><span>Locked to <strong>{shortAddress(finalizedBinding.referrer, 7)}</strong> at slot {finalizedBinding.boundAtSlot}. This referrer cannot be changed.</span><a href={`https://explorer.solana.com/address/${finalizedBinding.address}${(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet") === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet")}`}`} target="_blank" rel="noreferrer">View account <ArrowUpRight size={13} /></a></div>
+                    ? <div className="referrals-binding-state is-finalized" role="status"><ShieldCheck size={17} aria-hidden="true" /><span>Locked to <strong>{finalizedBinding.referrer}</strong> at slot {finalizedBinding.boundAtSlot}. This referrer cannot be changed.</span><a href={`https://explorer.solana.com/address/${finalizedBinding.address}${(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet") === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet")}`}`} target="_blank" rel="noreferrer">View account <ArrowUpRight size={13} aria-hidden="true" /></a></div>
                     : <>
             <p>No invite locked on-chain yet. One wallet approval can lock a referrer when the invite service is available.</p>
             {pendingBinding && <div className="referrals-binding-state" role="status"><span>Binding transaction sent; finalized account proof is pending.</span><button type="button" onClick={() => void refreshBinding()}>Check transaction</button></div>}
@@ -608,7 +610,7 @@ export function ReferralsPage() {
               <button className="referrals-action" type="submit" disabled={!onchainReady || busy !== null || !validReferrer || walletAddress === referrer || !!pendingBinding}>
                 {busy === "review" ? "Resolving…" : reviewedInvite ? "Review again" : "Review invite"}<ArrowUpRight size={17} />
               </button></form>
-              {reviewedInvite && <div className="referrals-bind-review"><span>PERMANENT ON-CHAIN CHOICE</span><strong>{reviewedInvite.code}</strong><code>{reviewedInvite.wallet}</code><p>Your wallet pays {bindingRentLamports === null ? "account rent" : `${exactSol(String(bindingRentLamports))} SOL rent`} plus a network fee. No SOL goes to the referrer. This binding cannot be changed or closed through this app.</p><label><input type="checkbox" checked={bindingConsent} onChange={(event) => setBindingConsent(event.target.checked)} disabled={!!pendingBinding || busy !== null} /> I understand this referrer is permanent.</label><button type="button" onClick={() => void lockInvite()} disabled={!onchainReady || !bindingConsent || bindingRentLamports === null || !!pendingBinding || busy !== null || !walletAddress}>{busy === "bind" ? "Confirm in wallet…" : busy === "finalize" ? "Finalizing on Solana…" : "Lock referrer on Solana"}</button></div>}
+              {reviewedInvite && <div className="referrals-bind-review"><span>PERMANENT ON-CHAIN CHOICE</span><strong>{reviewedInvite.code}</strong><code id="referrer-review-wallet">{reviewedInvite.wallet}</code><p id="referrer-review-cost">Your wallet pays {bindingRentLamports === null ? "account rent" : `${exactSol(String(bindingRentLamports))} SOL rent`} plus a network fee. No SOL goes to the referrer. This binding cannot be changed or closed through this app.</p><span className={styles.status} role="status">Invite {reviewedInvite.code} reviewed. Check the permanent referrer and account cost before approving.</span><label><input type="checkbox" aria-describedby="referrer-review-wallet referrer-review-cost" checked={bindingConsent} onChange={(event) => setBindingConsent(event.target.checked)} disabled={!!pendingBinding || busy !== null} /> I understand this referrer is permanent.</label><button type="button" onClick={() => void lockInvite()} disabled={!onchainReady || !bindingConsent || bindingRentLamports === null || !!pendingBinding || busy !== null || !walletAddress}>{busy === "bind" ? "Confirm in wallet…" : busy === "finalize" ? "Finalizing on Solana…" : "Lock referrer on Solana"}</button></div>}
             </>}
             {!pendingBinding && <button type="button" className="referrals-refresh-binding" onClick={() => void refreshBinding()}>Refresh chain binding</button>}
             {!bindingCapability?.enabled && <div className="referrals-binding-unavailable" role="status">New binding is unavailable: {bindingAvailability || "invite service check pending"}. Existing bindings and awards still read from Solana. <button type="button" className="referrals-refresh-binding" onClick={() => setCapabilityRetry((value) => value + 1)}>Retry action check</button></div>}

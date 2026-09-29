@@ -109,29 +109,63 @@ export async function awaitPlacementOrProcessing<T>(pending: Promise<T>,
   } finally { if (timer) clearTimeout(timer); }
 }
 
-function safeErrorClass(error: Error): string {
-  return /^(?:Error|TypeError|AbortError|TimeoutError|FetchError|SolanaJSONRPCError)$/.test(error.name)
-    ? error.name : "unknown";
+function safeErrorClass(error: unknown): string {
+  try {
+    const name = error instanceof Error ? error.name : "";
+    if (typeof name !== "string") return "unknown";
+    switch (name) {
+      case "Error": return "Error";
+      case "TypeError": return "TypeError";
+      case "AbortError": return "AbortError";
+      case "TimeoutError": return "TimeoutError";
+      case "FetchError": return "FetchError";
+      case "SolanaJSONRPCError": return "SolanaJSONRPCError";
+      default: return "unknown";
+    }
+  } catch { return "unknown"; }
+}
+
+// Values originate only from these static policy labels, never the provider's
+// message. A provider can spoof a policy failure, but cannot inject log data.
+const knownV4QuoteFailures = new Map<string, string>(([
+  ["V4 unbound dual-RPC quote:", [
+    "post-floor provider tip is stale or disagrees",
+    "wager or blockhash cutoff advanced during the finalized floor proof",
+    "signed blockhash expired or validity is stale during the finalized floor proof",
+    "post-floor validity reached the wager cutoff",
+    "wager or blockhash is too near its cutoff",
+  ]],
+  ["V4 dual-RPC quote:", [
+    "post-floor RPC tip is stale or disagrees",
+    "placement or blockhash cutoff advanced during the finalized floor proof",
+    "signed blockhash expired or validity is stale during the finalized floor proof",
+    "post-floor validity reached the placement cutoff",
+    "placement or blockhash is too near its cutoff",
+  ]],
+  ["V4 cashout quote:", [
+    "post-floor RPC tips are stale or disagree",
+    "cashout cutoff advanced while proving the finalized floor",
+    "signed blockhash expired during the finalized floor proof",
+    "cashout cutoff advanced during signed blockhash validity",
+    "cashout or blockhash is too near its cutoff",
+  ]],
+] as const).flatMap(([prefix, reasons]) => reasons.map((reason) =>
+  [`${prefix} ${reason}`, reason] as const)));
+
+function logV4AdmissionFailure(label: "V4 placement admission" | "V4 cashout ticket",
+  error: unknown): void {
+  let policy: string | undefined;
+  try {
+    const message = error instanceof Error ? error.message : undefined;
+    if (typeof message === "string") policy = knownV4QuoteFailures.get(message);
+  } catch { /* Provider getters have no diagnostic authority. */ }
+  try {
+    process.stderr.write(`${label}: ${policy ?? safeErrorClass(error)}\n`);
+  } catch { /* Logging cannot change the HTTP result or reject a late observer. */ }
 }
 
 function logV4PlacementAdmission(error: unknown): void {
-  // RPC exceptions may contain credentialed URLs. Only emit policy messages
-  // known to be bounded, otherwise the error class and a source line.
-  if (error instanceof Error &&
-      error.message.startsWith("V4 unbound dual-RPC quote:") &&
-      error.message.length < 200) {
-    process.stderr.write(`${error.message}\n`);
-  } else if (error instanceof Error && error.message.length < 200 &&
-      /^V4 (unbound|sponsor|placement)/.test(error.message) &&
-      !/https?:|[A-Za-z0-9_-]{40,}\./.test(error.message)) {
-    process.stderr.write(`V4 unbound admission: ${error.message}\n`);
-  } else if (error instanceof Error) {
-    const frame = error.stack?.split("\n").find((line) =>
-      line.includes("/apps/engine/src/")) ?? "";
-    const safeFrame = frame.match(/\/apps\/engine\/src\/([a-z0-9-]+\.ts:\d+)/)?.[1];
-    process.stderr.write(`V4 unbound admission: ${safeErrorClass(error)}` +
-      `${safeFrame ? ` at ${safeFrame}` : ""}\n`);
-  }
+  logV4AdmissionFailure("V4 placement admission", error);
 }
 
 class V4CashoutHttpError extends Error {
@@ -703,13 +737,7 @@ export class EngineApi {
         json(response, 200, await this.v4Cashout.offer(placementKey,
           BigInt(roundId), bytes));
       } catch (error) {
-        if (error instanceof Error && error.message.length < 200 &&
-            /^V4 (cashout|Play cashout|unbound cashout|sponsor)/.test(error.message) &&
-            !/https?:|[A-Za-z0-9_-]{40,}\./.test(error.message)) {
-          process.stderr.write(`V4 cashout ticket: ${error.message}\n`);
-        } else if (error instanceof Error) {
-          process.stderr.write(`V4 cashout ticket: ${safeErrorClass(error)}\n`);
-        }
+        logV4AdmissionFailure("V4 cashout ticket", error);
         json(response, 503, { error: "V4 cashout ticket preparation unavailable" });
       }
       return;

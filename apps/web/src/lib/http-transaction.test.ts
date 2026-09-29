@@ -274,3 +274,37 @@ test("scope disposal after the first send preserves the exact ambiguous signatur
   assert.deepEqual(rawSent[0], rawSent[1]);
   assert.equal(result.signature, utils.bytes.bs58.encode(Transaction.from(rawSent[0]!).signature!));
 });
+
+test("live wallet disconnect during signing blocks the first send before React cleanup", async () => {
+  const { payer, transaction } = signedTransfer();
+  let connected = true;
+  const memory = new InMemoryPlayLifecycle({ owner: payer.publicKey.toBase58(),
+    programId: "reviewed-program", network: "devnet", rpcEndpoint: "local-proxy" },
+  () => connected);
+  const lease = memory.lease();
+  let finishSigning: (transaction: Transaction) => void = () => {};
+  let announceSigning: () => void = () => {};
+  const signingStarted = new Promise<void>((resolve) => { announceSigning = resolve; });
+  const pendingSignature = new Promise<Transaction>((resolve) => { finishSigning = resolve; });
+  const wallet = { publicKey: payer.publicKey,
+    signTransaction: async () => { announceSigning(); return pendingSignature; },
+  } as unknown as AnchorWallet;
+  let sends = 0;
+  const connection = {
+    getLatestBlockhash: async () => ({ blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 200 }),
+    sendRawTransaction: async (raw: Uint8Array) => {
+      sends += 1;
+      return utils.bytes.bs58.encode(Transaction.from(raw).signature!);
+    },
+  } as unknown as Connection;
+  const pending = broadcastWalletTransactionHttp(connection, wallet, payer.publicKey,
+    transaction, { assertCurrentContext: () => memory.assertCurrent(lease) });
+  await signingStarted;
+  connected = false; // Adapter changes synchronously; provider cleanup has not run.
+  transaction.partialSign(payer);
+  finishSigning(transaction);
+  await assert.rejects(pending, /wallet or network changed/);
+  assert.equal(sends, 0);
+  connected = true;
+  assert.equal(memory.isCurrent(lease), false);
+});

@@ -27,11 +27,16 @@ export class InMemoryPlayLifecycle<Session extends SessionIdentity,
   readonly ticketPreparing = { current: false };
   private active = true;
   private generation = 0;
+  private liveScopeMatches = true;
+  private readonly checkLiveScope: (() => boolean) | undefined;
   private revision = 0;
   private readonly listeners = new Set<() => void>();
 
   readonly scope: PlayMemoryScope;
-  constructor(scope: PlayMemoryScope) { this.scope = Object.freeze({ ...scope }); }
+  constructor(scope: PlayMemoryScope, checkLiveScope?: () => boolean) {
+    this.scope = Object.freeze({ ...scope });
+    this.checkLiveScope = checkLiveScope;
+  }
 
   readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -40,7 +45,11 @@ export class InMemoryPlayLifecycle<Session extends SessionIdentity,
   readonly snapshot = () => this.revision;
   private changed(): void {
     this.revision += 1;
-    for (const listener of this.listeners) listener();
+    for (const listener of [...this.listeners]) {
+      // Notifications observe state; they must not veto key/flow disposal or
+      // stop another route's subscriber from seeing the scope change.
+      try { listener(); } catch { /* Observer failure has no authority. */ }
+    }
   }
   notify(): void { this.changed(); }
   readonly setBusy = (busy: string | null): void => {
@@ -53,9 +62,25 @@ export class InMemoryPlayLifecycle<Session extends SessionIdentity,
   resume(): void {
     if (!this.active) { this.active = true; this.generation += 1; }
   }
-  lease(): number { return this.generation; }
+  private observeLiveScope(): boolean {
+    let matches = true;
+    try { if (this.checkLiveScope) matches = this.checkLiveScope() === true; }
+    catch { matches = false; }
+    if (!matches && this.liveScopeMatches) {
+      // Wallet adapters update synchronously, before React's provider cleanup.
+      // Invalidate once before notifying/disposal callbacks can reenter us.
+      this.liveScopeMatches = false;
+      this.clearResources();
+    } else if (matches) this.liveScopeMatches = true;
+    return matches;
+  }
+  lease(): number {
+    if (this.active) this.observeLiveScope();
+    return this.generation;
+  }
   isCurrent(lease: number): boolean {
-    return this.active && this.scope.owner !== null && lease === this.generation;
+    return this.active && this.observeLiveScope() &&
+      this.scope.owner !== null && lease === this.generation;
   }
   assertCurrent(lease: number): void {
     if (!this.isCurrent(lease)) {
@@ -99,29 +124,37 @@ export class InMemoryPlayLifecycle<Session extends SessionIdentity,
 
   releaseFlow(flow: Flow): void {
     if (this.flow.current !== flow) return;
-    flow.dispose();
     this.flow.current = null;
     this.flowRound.current = null;
     this.ticketPreparing.current = false;
-    this.changed();
+    try { flow.dispose(); }
+    finally { this.changed(); }
   }
 
   clearResources(): void {
     this.generation += 1;
     this.refreshEpoch.current += 1;
-    this.flow.current?.dispose();
+    const flow = this.flow.current;
+    const session = this.session.current;
+    // Detach before any disposer or listener can reenter and find the same
+    // resource. Invalidate leases first, even if cleanup itself fails.
     this.flow.current = null;
     this.flowRound.current = null;
-    this.session.current?.dispose();
     this.session.current = null;
     this.ticketPreparing.current = false;
-    this.changed();
+    try { flow?.dispose(); }
+    finally {
+      try { session?.dispose(); }
+      finally { this.changed(); }
+    }
   }
 
   dispose(): void {
     this.active = false;
-    this.clearResources();
-    this.actionLock.current = false;
-    this.setBusy(null);
+    try { this.clearResources(); }
+    finally {
+      this.actionLock.current = false;
+      this.setBusy(null);
+    }
   }
 }

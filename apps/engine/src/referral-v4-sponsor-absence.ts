@@ -498,10 +498,11 @@ async function proveV4PlacementAbsentForRoute(ledger: V4SponsorLedger,
   } catch (error) {
     // Keep the journal halted. Never expose provider URL credentials in errors.
     if (error instanceof V4SponsorAbsenceError) throw error;
-    if (process.env.V4_ABSENCE_DIAGNOSTIC === "1" && error instanceof Error) {
-      const frame = error.stack?.split("\n").find((line) =>
-        line.includes("referral-v4-sponsor-absence.ts")) ?? "";
-      process.stderr.write(`V4 absence diagnostic: ${error.name} at ${frame.trim()}\n`);
+    if (process.env.V4_ABSENCE_DIAGNOSTIC === "1") {
+      // Error names and stacks are provider-controlled, including getters.
+      // Diagnostics cannot expose them or replace the fail-closed result.
+      try { process.stderr.write(`V4 absence diagnostic: unavailable at ${providerStage}\n`); }
+      catch { /* Logging is observational. */ }
     }
     throw new V4SponsorAbsenceError(
       `V4 sponsor absence: archival RPC or journal proof unavailable at ${providerStage}`);

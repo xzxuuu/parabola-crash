@@ -511,15 +511,16 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
                   {vaultActionHint && <p id="vault-action-status" className="vault-action-status" role="status">{vaultActionHint}</p>}
                 </form>
               </div>
-              <div className="vault-overview panel">
-                <div className="vault-overview-top"><div><h3>Vault equity</h3></div><div className="vault-icon"><Landmark size={23} /></div></div>
+              <section className={`vault-overview panel ${pageStyles.vaultOverview}`} aria-labelledby="vault-equity-heading" aria-describedby="vault-snapshot-source">
+                <div className="vault-overview-top"><div><h2 id="vault-equity-heading">Vault equity</h2></div><div className="vault-icon"><Landmark size={23} aria-hidden="true" /></div></div>
+                <p id="vault-snapshot-source" className={pageStyles.snapshotSource}>{vault ? `Advisory engine snapshot${vault.slot ? ` · slot ${vault.slot}` : ""}. Values may lag chain state.` : "Engine snapshot unavailable. Confirmed account checks appear below."}</p>
                 <div className="vault-big-number">{vault?.stakerNavLamports !== undefined ? formatSol(vault.stakerNavLamports, 2) : "—"}<span> SOL</span></div>
                 <div className="vault-rule" />
                 <div className="vault-stat-row"><span>Gross balance</span><strong>{vault?.vaultLamports !== undefined ? `${formatSol(vault.vaultLamports)} SOL` : "—"}</strong></div>
                 <div className="vault-stat-row"><span>Reserved payouts</span><strong>{vault?.lockedExposureLamports !== undefined ? `${formatSol(vault.lockedExposureLamports)} SOL` : "—"}</strong></div>
                 <div className="vault-stat-row"><span>Total shares</span><strong>{vault?.shareSupply !== undefined ? formatSol(vault.shareSupply) : "—"}</strong></div>
-                <div className="vault-callout"><ShieldCheck size={17} /><span>Shares gain or lose value with settled play. Withdrawals wait for free SOL and settled bets. <Link href="/docs#bankroll">How it works <ArrowUpRight size={12} /></Link></span></div>
-              </div>
+                <div className="vault-callout"><ShieldCheck size={17} aria-hidden="true" /><span>Shares gain or lose value with settled play. Withdrawals wait for free SOL and settled bets. <Link href="/docs#bankroll">How it works <ArrowUpRight size={12} aria-hidden="true" /></Link></span></div>
+              </section>
             </div>
           </section>
           <BankrollMetricsPanel positionShares={chain.positionShares} programId={chain.programId} />

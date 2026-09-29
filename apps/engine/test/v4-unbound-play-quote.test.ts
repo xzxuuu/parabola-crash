@@ -241,6 +241,93 @@ test("unbound quote matches V4 code, accounts, fees, rent, and floor on two prov
     /did not come/);
 });
 
+test("unbound preparation rejects margins consumed during the finalized-floor proof before reserving", async (t) => {
+  for (const mutation of ["slot cutoff", "height cutoff", "invalid hash",
+    "stale validity", "regressed slot", "regressed height", "slot skew",
+    "height skew", "malformed tip", "late validity"] as const) {
+    const f = fixture();
+    const providers = [rpc(f), rpc(f)] as const;
+    const ledger = makeLedger(f);
+    let floorComplete = false;
+    providers.forEach((provider, index) => {
+      const header = provider.getBlock.bind(provider);
+      t.mock.method(provider, "getBlock", async (...args: Parameters<Rpc["getBlock"]>) => {
+        const result = await header(...args);
+        floorComplete = true;
+        return result;
+      });
+      t.mock.method(provider, "getSlot", async (commitment: string) => {
+        if (commitment === "finalized") return 91;
+        if (!floorComplete) return 100;
+        if (mutation === "slot cutoff") return 127;
+        if (mutation === "regressed slot") return 99;
+        if (mutation === "slot skew") return index === 0 ? 100 : 103;
+        if (mutation === "malformed tip") return NaN;
+        return 101;
+      });
+      t.mock.method(provider, "getBlockHeight", async () => !floorComplete ? 100
+        : mutation === "height cutoff" ? 180
+          : mutation === "regressed height" ? 99
+            : mutation === "height skew" ? (index === 0 ? 100 : 103) : 101);
+      t.mock.method(provider, "isBlockhashValid", async () => ({
+        context: { slot: !floorComplete || mutation === "stale validity" ? 100
+          : mutation === "late validity" ? 127 : 101 },
+        value: !floorComplete || mutation !== "invalid hash",
+      }));
+    });
+    try {
+      await assert.rejects(prepareV4UnboundPlacementV1(ledger, f.raw,
+        f.pins, f.expected, f.review, providers, 1_000_000),
+      /post-floor|during the finalized floor proof/, mutation);
+      assert.equal(floorComplete, true, mutation);
+      assert.equal(ledger.snapshot(1_000_000).pendingIntentCount, 0, mutation);
+      assert.equal(ledger.snapshot(1_000_000).outstandingPlayBetRentLamports, 0n, mutation);
+      assert.equal(ledger.haltReason(), null, mutation);
+    } finally { ledger.close(); }
+  }
+});
+
+test("unbound preparation records fresh post-floor observations and rechecks the original hash", async (t) => {
+  const f = fixture();
+  const providers = [rpc(f), rpc(f)] as const;
+  const ledger = makeLedger(f);
+  let floorComplete = false;
+  let freshValidityReads = 0;
+  providers.forEach((provider) => {
+    const header = provider.getBlock.bind(provider);
+    t.mock.method(provider, "getBlock", async (...args: Parameters<Rpc["getBlock"]>) => {
+      const result = await header(...args);
+      floorComplete = true;
+      return result;
+    });
+    t.mock.method(provider, "getSlot", async (commitment: string) =>
+      commitment === "finalized" ? 91 : floorComplete ? 101 : 100);
+    t.mock.method(provider, "getBlockHeight", async () => floorComplete ? 101 : 100);
+    t.mock.method(provider, "isBlockhashValid", async (hash: string,
+      config: { commitment: string; minContextSlot: number }) => {
+      assert.equal(hash, blockhash, "only the delegate's original signed hash is reviewed");
+      if (floorComplete) {
+        assert.equal(config.commitment, "processed");
+        assert.equal(config.minContextSlot, 101);
+        freshValidityReads++;
+      }
+      return { context: { slot: floorComplete ? 102 : 100 }, value: true };
+    });
+  });
+  try {
+    const handle = await prepareV4UnboundPlacementV1(ledger, f.raw,
+      f.pins, f.expected, f.review, providers, 1_000_000);
+    assert.equal(freshValidityReads, 2);
+    const row = ledger.db.prepare(`SELECT observed_slot, observed_block_height,
+      last_valid_block_height, finalized_floor_slot, finalized_floor_block_height
+      FROM v4_sponsor_intents WHERE intent_key=?`).get(handle.intentKey);
+    assert.deepEqual({ ...row }, { observed_slot: "102", observed_block_height: "101",
+      last_valid_block_height: "200", finalized_floor_slot: "90",
+      finalized_floor_block_height: "89" });
+    assert.deepEqual(sponsorSignableV4UnboundTransactionV1(handle), f.raw);
+  } finally { ledger.close(); }
+});
+
 test("only a certified exact unbound quote enters the shared sponsor journal", async () => {
   const f = fixture();
   const quote = await quoteV4UnboundPlacement(f.raw, f.pins,

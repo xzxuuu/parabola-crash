@@ -62,7 +62,6 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
   const claim = metrics ? currentClaimLamports(positionShares, metrics.share.navLamports, metrics.share.supply) : null;
   const complete = metrics?.house.status === "complete";
   const roundCount = metrics?.house.rounds.length ?? 0;
-  const oldest = metrics?.house.rounds[roundCount - 1]?.roundId;
   const windowLabel = metrics ? houseCoverageLabel(metrics.house) : "VERIFYING ACCOUNTS";
   const bondSlash = complete ? metrics.house.operatorBondSlashedLamports : null;
   const gameNet = complete && bondSlash !== null && metrics.house.netToSharesLamports !== null
@@ -78,9 +77,9 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
       : `Earlier rounds omitted; showing ${roundCount} recent rounds.`);
 
   return (
-    <section className={`bankroll-performance panel ${styles.performance}`} aria-label="Verified bankroll performance">
+    <section className={`bankroll-performance panel ${styles.performance}`} aria-labelledby="bankroll-performance-heading">
       <div className="bankroll-performance-header">
-        <h3>Performance</h3>
+        <h2 id="bankroll-performance-heading">Performance</h2>
         <span className="bankroll-source-badge"><ShieldCheck size={15} aria-hidden="true" /> CONFIRMED ACCOUNTS</span>
       </div>
       <span className={styles.status} role="status">{unavailable

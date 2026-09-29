@@ -139,6 +139,45 @@ function fixture(options: { late?: boolean; floor?: boolean;
       rpc(one), rpc(two)) };
 }
 
+test("opt-in absence diagnostics never inspect provider names or stacks and retain the reservation", async (t) => {
+  const diagnosticSetting = process.env.V4_ABSENCE_DIAGNOSTIC;
+  process.env.V4_ABSENCE_DIAGNOSTIC = "1";
+  try {
+    for (const hostileGetter of [false, true]) {
+      const f = fixture();
+      const primary = rpc(f.one);
+      const audit = rpc(f.two);
+      let output = "";
+      const write = t.mock.method(process.stderr, "write", (chunk: string) => {
+        output += String(chunk); return true;
+      });
+      try {
+        t.mock.method(primary, "getGenesisHash", async () => {
+          const error = new Error("https://private.example/rpc-token");
+          if (hostileGetter) {
+            for (const field of ["name", "stack"]) Object.defineProperty(error, field, {
+              get() { throw new Error("private getter was inspected"); },
+            });
+          } else {
+            error.name = "https://private.example/rpc-token";
+            error.stack = "at referral-v4-sponsor-absence.ts https://private.example/rpc-token";
+          }
+          throw error;
+        });
+        await assert.rejects(proveV4SponsorPlacementAbsent(f.ledger,
+          f.admission.key, primary, audit), (error: Error) =>
+          error.message === "V4 sponsor absence: archival RPC or journal proof unavailable at identity");
+        assert.equal(output.trim(), "V4 absence diagnostic: unavailable at identity");
+        assert.equal(f.ledger.snapshot(1_000_001).pendingIntentCount, 1);
+        assert.ok(f.ledger.haltReason()?.startsWith("V4 sponsor absence proof in progress"));
+      } finally { write.mock.restore(); f.ledger.close(); }
+    }
+  } finally {
+    if (diagnosticSetting === undefined) delete process.env.V4_ABSENCE_DIAGNOSTIC;
+    else process.env.V4_ABSENCE_DIAGNOSTIC = diagnosticSetting;
+  }
+});
+
 function transaction(programId: PublicKey, signer: PublicKey,
   signature = "2".repeat(87), failed = false,
   topLevelProgram = programId): FixtureBlock["transactions"][number] {

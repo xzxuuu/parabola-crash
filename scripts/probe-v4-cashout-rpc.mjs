@@ -34,6 +34,7 @@ assert.notEqual(addresses[0].host, addresses[1].host,
   'RPC providers must have distinct hostnames');
 const rpcs = addresses.map(({ url }) => new Connection(url, {
   commitment: 'processed',
+  disableRetryOnRateLimit: true,
   fetch: (input, init = {}) => {
     const timeout = AbortSignal.timeout(12_000);
     return fetch(input, { ...init, signal: init.signal
@@ -81,12 +82,42 @@ try {
       'processed account context precedes finalized deployment');
     record.accountSkew = Math.abs(accounts.value[0].context.slot -
       accounts.value[1].context.slot);
+    const hashes = await timed('fresh processed blockhash', () =>
+      Promise.all(rpcs.map((rpc) => rpc.getLatestBlockhashAndContext({
+        commitment: 'processed', minContextSlot: minimum }))));
+    record.blockhashMs = hashes.ms;
+    assert.ok(hashes.value.every((entry) =>
+      Number.isSafeInteger(entry.context.slot) && entry.context.slot >= minimum &&
+      Number.isSafeInteger(entry.value.lastValidBlockHeight) &&
+      entry.value.lastValidBlockHeight > 0 &&
+      typeof entry.value.blockhash === 'string'), 'blockhash evidence invalid');
     const processed = await timed('processed tips', () => Promise.all(rpcs.map(
-      async (rpc) => ({ slot: await rpc.getSlot('processed'),
-        height: await rpc.getBlockHeight('processed') }))));
+      async (rpc) => {
+        const [slot, height] = await Promise.all([
+          rpc.getSlot('processed'), rpc.getBlockHeight('processed')]);
+        return { slot, height };
+      })));
     record.processedMs = processed.ms;
+    assert.ok(processed.value.every((entry) =>
+      Number.isSafeInteger(entry.slot) && entry.slot >= 0 &&
+      Number.isSafeInteger(entry.height) && entry.height >= 0),
+    'processed tip evidence invalid');
     record.processedSkew = Math.abs(processed.value[0].slot -
       processed.value[1].slot);
+    record.heightSkew = Math.abs(processed.value[0].height - processed.value[1].height);
+    const minimumTip = Math.max(...processed.value.map((entry) => entry.slot));
+    const validity = await timed('fresh hash validity after tips', () =>
+      Promise.all(rpcs.map((rpc) => rpc.isBlockhashValid(hashes.value[0].value.blockhash,
+        { commitment: 'processed', minContextSlot: minimumTip }))));
+    record.validityMs = validity.ms;
+    assert.ok(validity.value.every((entry) =>
+      Number.isSafeInteger(entry.context.slot) && typeof entry.value === 'boolean'),
+    'validity evidence invalid');
+    record.tipGatePassed = record.processedSkew <= 2 && record.heightSkew <= 2 &&
+      processed.value.every((entry) => entry.slot >= Math.max(
+        ...hashes.value.map((hash) => hash.context.slot)));
+    record.validityGatePassed = validity.value.every((entry) =>
+      entry.value && entry.context.slot >= minimumTip);
     const finalized = await timed('finalized tips', () => Promise.all(rpcs.map(
       (rpc) => rpc.getSlot('finalized'))));
     record.finalizedMs = finalized.ms;
@@ -111,10 +142,13 @@ try {
     record.readPathMs = Math.round(performance.now() - startedAt);
     samples.push(record);
   }
-  const fields = ['readPathMs', 'deploymentMs', 'accountsMs',
-    'processedMs', 'finalizedMs',
-    'blocksMs', 'headerMs', 'accountSkew', 'processedSkew', 'finalizedSkew'];
+  const fields = ['readPathMs', 'deploymentMs', 'accountsMs', 'blockhashMs',
+    'processedMs', 'validityMs', 'finalizedMs', 'blocksMs', 'headerMs',
+    'accountSkew', 'processedSkew', 'heightSkew', 'finalizedSkew'];
   process.stdout.write(`${JSON.stringify({ readOnly: true, samples: rounds,
+    scope: 'synthetic fresh-hash reads; excludes signed intent, receipt, fee, browser and inclusion',
+    tipGatePasses: samples.filter((sample) => sample.tipGatePassed).length,
+    validityGatePasses: samples.filter((sample) => sample.validityGatePassed).length,
     genesisMs: genesis.ms,
     measurements: Object.fromEntries(fields.map((name) => [name,
       stats(samples.map((sample) => sample[name]))])) }, null, 2)}\n`);

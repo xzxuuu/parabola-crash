@@ -286,6 +286,83 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
   }
 });
 
+test("V4 admission diagnostics cannot leak provider fields or change unresolved HTTP results", async (t) => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  const state: ApiState = {
+    snapshot: () => ({ status: "ok", serverTime: new Date().toISOString(),
+      currentSlot: "1", round: null, multiplierBps: null }),
+    vault: async () => ({ address: "vault", nextSeedCommitment: "0".repeat(64),
+      activeRoundId: null, vaultLamports: "0", shareSupply: "0", slot: "1" }),
+  };
+  const capabilities = () => ({ version: 4 as const, enabled: true as const,
+    programId: "program", genesisHash: "devnet-genesis", sponsor: "sponsor",
+    programDataSha256: "ab".repeat(32), idlSha256: "cd".repeat(32) });
+  let providerError: Error = new Error("provider unavailable");
+  const cashout: V4CashoutGateway = { capabilities,
+    async offer() { throw providerError; }, async click() { throw new Error("unused"); },
+    status: () => ({ kind: "processing" }) };
+  const placement: V4PlacementGateway = { capabilities,
+    async submit() { throw providerError; }, status: () => ({ kind: "processing" }) };
+  const api = new EngineApi(store, state, ["http://localhost:3000"], null,
+    null, null, { programId: "program", genesisHash: "devnet-genesis" },
+    null, false, cashout, placement, placement);
+  await api.listen("127.0.0.1", 0);
+  const base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+  try {
+    for (const route of ["placement", "unbound-placement", "cashout-ticket"] as const) {
+      for (const kind of ["raw-prefix", "object-name", "getter-name", "getter-message",
+        "getter-stack", "log-failure", "known-cutoff"] as const) {
+        providerError = new Error("provider unavailable");
+        let stackReads = 0;
+        if (kind === "raw-prefix") providerError.message = route === "cashout-ticket"
+          ? "V4 cashout quote: PRIVATE_TEST_SECRET"
+          : "V4 unbound dual-RPC quote: PRIVATE_TEST_SECRET";
+        if (kind === "object-name") {
+          let coercions = 0;
+          Object.defineProperty(providerError, "name", { value: {
+            toString: () => ++coercions === 1 ? "Error" : "PRIVATE_TEST_SECRET",
+            toJSON: () => "PRIVATE_TEST_SECRET",
+          } });
+        }
+        if (kind === "getter-name" || kind === "getter-message") {
+          Object.defineProperty(providerError, kind === "getter-name" ? "name" : "message", {
+            get() { throw new Error("PRIVATE_TEST_SECRET"); },
+          });
+        }
+        if (kind === "getter-stack") Object.defineProperty(providerError, "stack", {
+          get() { stackReads++; throw new Error("PRIVATE_TEST_SECRET"); },
+        });
+        if (kind === "known-cutoff") providerError.message = route === "cashout-ticket"
+          ? "V4 cashout quote: cashout cutoff advanced during signed blockhash validity"
+          : "V4 unbound dual-RPC quote: wager or blockhash cutoff advanced during the finalized floor proof";
+        let output = "";
+        const log = t.mock.method(process.stderr, "write", (chunk: string) => {
+          if (kind === "log-failure") throw new Error("PRIVATE_TEST_SECRET");
+          output += String(chunk); return true;
+        });
+        try {
+          const response = await fetch(`${base}/api/play-v4/${route}`, {
+            method: "POST", headers: { Origin: "http://localhost:3000", "Content-Type": "application/json" },
+            body: JSON.stringify(route === "cashout-ticket"
+              ? { placementKey: "pending", roundId: "12", transactionBase64: "AQ==" }
+              : { owner: "A".repeat(32), roundId: "12", stake: "10000000",
+                maxCashoutBps: 20000, transactionBase64: "AQ==" }),
+          });
+          assert.equal(response.status, route === "cashout-ticket" ? 503 : 409, `${route}: ${kind}`);
+          assert.deepEqual(await response.json(), route === "cashout-ticket"
+            ? { error: "V4 cashout ticket preparation unavailable" }
+            : { error: "V4 placement unresolved; check on-chain position before retrying",
+              attempt: { kind: "processing" } }, `${route}: ${kind}`);
+          assert.equal(stackReads, 0, "stacks are never inspected");
+          assert.ok(!output.includes("PRIVATE_TEST_SECRET"), `${route}: ${kind}`);
+          if (kind === "object-name" || kind === "getter-name") assert.match(output, /unknown/);
+          if (kind === "known-cutoff") assert.match(output, /cutoff advanced/);
+        } finally { log.mock.restore(); }
+      }
+    }
+  } finally { await api.close(); store.close(); }
+});
+
 test("only open WebSockets count as viewers and the first viewer wakes the scheduler", async () => {
   const store = new EngineStore(":memory:", randomBytes(32));
   const state: ApiState = {

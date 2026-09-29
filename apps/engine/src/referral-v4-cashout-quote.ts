@@ -85,9 +85,19 @@ class V4CashoutProviderReadError extends Error {
   }
 }
 function providerErrorType(error: unknown): string {
-  const name = error instanceof Error ? error.name : "";
-  return /^(?:Error|TypeError|AbortError|TimeoutError|FetchError|SolanaJSONRPCError)$/.test(name)
-    ? name : "unknown";
+  try {
+    const name = error instanceof Error ? error.name : "";
+    if (typeof name !== "string") return "unknown";
+    switch (name) {
+      case "Error": return "Error";
+      case "TypeError": return "TypeError";
+      case "AbortError": return "AbortError";
+      case "TimeoutError": return "TimeoutError";
+      case "FetchError": return "FetchError";
+      case "SolanaJSONRPCError": return "SolanaJSONRPCError";
+      default: return "unknown";
+    }
+  } catch { return "unknown"; }
 }
 async function providerRead<T>(stage: string, provider: 0 | 1,
   action: () => Promise<T>): Promise<T> {
@@ -374,13 +384,26 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       () => rpc.isBlockhashValid(inspected.recentBlockhash, {
         commitment: "processed", minContextSlot: Number(finalSlot),
       }))));
-  if (finalValidity.some((value) => !value.value ||
-      safe(value.context.slot, "post-floor validity context") < finalSlot)) {
+  const finalValiditySlots = finalValidity.map((value) =>
+    safe(value.context.slot, "post-floor validity context"));
+  if (finalValidity.some((value, index) => !value.value ||
+      finalValiditySlots[index]! < finalSlot)) {
     fail("signed blockhash expired during the finalized floor proof");
+  }
+  // Hash validity can arrive from a later bank than the preceding tips.
+  // Apply the same window to that observed context before issuing a ticket.
+  const verifiedSlot = finalValiditySlots[0]! > finalValiditySlots[1]!
+    ? finalValiditySlots[0]! : finalValiditySlots[1]!;
+  const verifiedProjected = verifiedSlot + lead;
+  const verifiedQuoteSlot = verifiedProjected > round.startSlot
+    ? verifiedProjected : round.startSlot + 1n;
+  if (verifiedProjected > round.endSlot || verifiedQuoteSlot > expiresAt ||
+      curve(verifiedQuoteSlot - round.startSlot) > BigInt(bet.maxCashoutBps)) {
+    fail("cashout cutoff advanced during signed blockhash validity");
   }
   const immutableInspected = Object.freeze({ ...inspected,
     message: Buffer.from(inspected.message) });
-  const result = Object.freeze({ inspected: immutableInspected, observedSlot: finalSlot,
+  const result = Object.freeze({ inspected: immutableInspected, observedSlot: verifiedSlot,
     observedBlockHeight: finalHeight,
     lastValidBlockHeight, ...floor, networkFeeLamports: fee,
     sponsorBalanceLamports: sponsorBalance,
