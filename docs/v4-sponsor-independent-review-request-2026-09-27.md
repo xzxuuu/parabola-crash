@@ -38,6 +38,10 @@ header match.
 
 | File | SHA-256 |
 | --- | --- |
+| `apps/web/src/components/landing.tsx` | `30b9086308d01297691ba1d13863a8562472617d4f8738a5f8688a7b7efac3f8` |
+| `apps/web/src/components/landing.module.css` | `6aa928eb505ace4410dd060924a30af9785cab6dece57693855b33ddf9a7a99b` |
+| `apps/web/src/lib/landing-feed.ts` | `a96bf06207e863d87882f14727e6ebecf9772369e3763b05d86d0222a2293db9` |
+| `apps/web/src/lib/landing-feed.test.ts` | `7a3f1c8858ec07698c1285d8b6d92e88511493be7d261b73444e695a506a5fb8` |
 | `apps/engine/src/referral-v4-sponsor-close-absence.ts` | `98632a684953cfcd0af49ea881a0189b63de6dad24c2cfcc33916df5552842e2` |
 | `apps/engine/src/referral-v4-sponsor-absence.ts` | `6c4b32f313b3940ea4564fe498486162e4dc5e8551b460c0b4e1a0e3874e09ac` |
 | `apps/engine/src/referral-v4-sponsor-ledger.ts` | `225f954d912c7a0e641361aef3ad38ddcaffc7c1a50ad9ed6ba6188200e5fd4d` |

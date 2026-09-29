@@ -20,6 +20,42 @@ The subsequent code/read-only continuation, including read-scope corrections
 and the original-hash expiry evidence review, is recorded in
 [`docs/v4-read-scope-and-expiry-review-2026-09-30.md`](docs/v4-read-scope-and-expiry-review-2026-09-30.md).
 
+## Homepage redesign — 30 September 2026
+
+The homepage was redesigned from clean `main` at `236f7ee` at the user's
+request. It now has oversized type, a deterministic neon orbital SVG,
+a separate advisory engine readout, three route cards, a commit/request/reveal
+explanation, and a verification callout. Homepage styles live in
+`apps/web/src/components/landing.module.css`; shared financial flows are
+unchanged. The orbital graphic is explicitly an illustration, carries no
+live quote, and uses only a one-second entrance that stops under reduced
+motion. The pilot notice, test-SOL loss language, proof limits, and disabled
+referral rewards remain visible.
+
+The new `landing-feed.ts` presentation helper hides stale/degraded values,
+distinguishes a fresh feed with no round from a sealed result, rejects invalid
+reported identity/multiplier/window data, and labels a revealed result as
+reported advisory evidence. It displays no synthesized quote and changes no
+feed age, sponsor, protocol, or recovery predicate.
+
+The web suite passed **270/270 tests**, including eight new feed-state
+regressions; the focused eight passed again after source freeze. Web
+typecheck and the final production build passed. Fresh production-browser
+checks showed no document or text-control horizontal overflow at 320 CSS
+pixels, no document overflow at 390 and 1440 pixels, correct mobile menu
+Enter/Escape focus, the process-anchor focus target, and the Verify route and
+Back return. Reduced-motion emulation disabled the artwork entrance.
+Temporary viewport/media overrides were reset. Screen-reader use and 200%
+text-only resizing were not exercised; the heading permits wrapping instead
+of clipping an enlarged word. All 210 review source pins and the immutable
+bundle verifier passed. This is internal engineering review, not an audit.
+
+The rebuilt local web server responded HTTP 200. The Devnet engine remained
+stopped, and no wallet approval, wager, cashout, deposit, withdrawal, binding,
+or award claim occurred. This homepage pass did not refresh chain, journal,
+or backup snapshots; those checks and user intent must still be refreshed
+before any round-opening run. The real Phantom cashout P0 remains open.
+
 ## Start here
 
 - Private repository: `https://github.com/xzxuuu/parabola-crash.git`.
