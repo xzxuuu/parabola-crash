@@ -110,8 +110,25 @@ export async function reconcileV4SponsorCashout(ledger: V4SponsorLedger,
       Promise.all(rpcs.map((rpc) => rpc.getSignatureStatuses([signature],
         { searchTransactionHistory: true }))),
     ]);
+    // A click acknowledgement or early status poll can arrive before the
+    // cashout finalizes. Agreeing nonfinal inclusion is pending evidence, not
+    // a finalized receipt conflict. Keep the saved signature and full fee held;
+    // only the existing two-provider finalized proof may book a result.
+    const nonfinal = statuses.map((response) => response.value[0]);
+    const matchingNonfinal = statuses.every((response, index) => {
+      const status = nonfinal[index];
+      return response.value.length === 1 && status != null &&
+        Number.isSafeInteger(response.context.slot) &&
+        Number.isSafeInteger(status.slot) &&
+        BigInt(status.slot) >= BigInt(row.observed_slot) &&
+        response.context.slot >= status.slot && status.err === null &&
+        (status.confirmationStatus === "processed" ||
+          status.confirmationStatus === "confirmed");
+    }) && nonfinal[0]!.slot === nonfinal[1]!.slot &&
+      nonfinal[0]!.confirmationStatus === nonfinal[1]!.confirmationStatus;
     if (receipts.every((value) => value === null) &&
-        statuses.every((value) => value.value.length === 1 && value.value[0] === null)) {
+        (statuses.every((value) => value.value.length === 1 && value.value[0] === null) ||
+          matchingNonfinal)) {
       const heights = await Promise.all(rpcs.map((rpc) => rpc.getBlockHeight("finalized")));
       if (heights.every((value) => safe(value, "finalized height") <=
           BigInt(row.last_valid_block_height))) {

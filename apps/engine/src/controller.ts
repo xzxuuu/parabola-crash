@@ -23,6 +23,8 @@ export interface EngineSettings {
   requireViewerToOpenRound: boolean;
   /** Counts all confirmed opens, including rounds with wagers, in a rolling 24 hours. */
   maxRoundOpensPer24h: number;
+  /** Optional rehearsal bound. Debited before each open send, including a lost acknowledgement. */
+  maxRoundOpenAttemptsPerRun?: number;
   /** Limits spectator-driven empty rounds even while a viewer remains connected. */
   emptyRoundPauseMs: number;
 }
@@ -68,6 +70,7 @@ function publicError(error: unknown): string {
   if (/Operator fee payer .* needs at least \d+ lamports to open a round/.test(message)) {
     return "operator fee payer needs SOL for round rent and transaction fees";
   }
+  if (/process round opening attempt budget reached/.test(message)) return "round opening attempt budget reached for this engine run";
   if (/round opening budget reached/.test(message)) return "round opening budget reached for the last 24 hours";
   if (/empty round cooldown/.test(message)) return "new rounds are cooling down after an empty flight";
   if (/seed-chain rotation|requires admin.*rotation/i.test(message)) return "vault requires admin seed-chain rotation";
@@ -120,6 +123,7 @@ export class EngineController implements ApiState {
   private betScanRetryRoundId: string | null = null;
   private betScanRetryReason = "RPC request failed";
   private entropyCaptureBackoff: { roundId: string; retryAtSlot: bigint } | null = null;
+  private roundOpenAttempts = 0;
 
   constructor(
     store: EngineStore,
@@ -133,6 +137,8 @@ export class EngineController implements ApiState {
     this.mixedSettlement = mixedSettlement;
     if (settings.leadSlots < 10 || settings.leadSlots > 140 || settings.durationSlots < 10 || settings.durationSlots > 300 || settings.pollMs < 100 || settings.interRoundPauseMs < 0 ||
         !Number.isSafeInteger(settings.maxRoundOpensPer24h) || settings.maxRoundOpensPer24h < 1 || settings.maxRoundOpensPer24h > 100_000 ||
+        settings.maxRoundOpenAttemptsPerRun !== undefined &&
+          (!Number.isSafeInteger(settings.maxRoundOpenAttemptsPerRun) || settings.maxRoundOpenAttemptsPerRun < 1 || settings.maxRoundOpenAttemptsPerRun > 100_000) ||
         !Number.isSafeInteger(settings.emptyRoundPauseMs) || settings.emptyRoundPauseMs < 0 || settings.emptyRoundPauseMs > 86_400_000 ||
         typeof settings.requireViewerToOpenRound !== "boolean" ||
         settings.noViewerInterRoundPauseMs !== null && (!Number.isSafeInteger(settings.noViewerInterRoundPauseMs) ||
@@ -149,6 +155,13 @@ export class EngineController implements ApiState {
     if (!this.leaseGuard()) throw new Error("engine process no longer holds the operator lease");
   }
 
+  private assertRoundOpenAttemptAvailable() {
+    if (this.settings.maxRoundOpenAttemptsPerRun !== undefined &&
+        this.roundOpenAttempts >= this.settings.maxRoundOpenAttemptsPerRun) {
+      throw new Error("process round opening attempt budget reached");
+    }
+  }
+
   private freshnessMs(): number {
     return Math.max(10_000, this.settings.pollMs * 3);
   }
@@ -162,6 +175,7 @@ export class EngineController implements ApiState {
     const plannedIdlePause = !active &&
       now < this.idlePollNotBefore + this.freshnessMs() &&
       (this.lastError === "new rounds are cooling down after an empty flight" ||
+        this.lastError === "round opening attempt budget reached for this engine run" ||
         this.lastError === "round opening budget reached for the last 24 hours");
     const stale = !plannedIdlePause && this.lastVaultAt > 0 &&
       now - this.lastVaultAt > this.freshnessMs();
@@ -263,7 +277,7 @@ export class EngineController implements ApiState {
     } catch (error) {
       if (!this.store.getActiveRound() &&
           (rpcRateLimited(error) || error instanceof BetScanPreflightError ||
-            /round opening budget reached|empty round cooldown/.test(error instanceof Error ? error.message : String(error)) ||
+            /round opening (?:attempt )?budget reached|empty round cooldown/.test(error instanceof Error ? error.message : String(error)) ||
             this.lastVault?.paused || this.lastVault?.chainRequiresRotation)) {
         this.idlePollNotBefore = performance.now() + IDLE_RPC_BACKOFF_MS;
       }
@@ -431,6 +445,7 @@ export class EngineController implements ApiState {
       const finalizedLatest = latest && (latest.phase === "revealed" || latest.phase === "refunded")
         ? await this.finalizedClosedRound(latest) : null;
       if (latest && (latest.phase === "revealed" || latest.phase === "refunded") && !finalizedLatest) return;
+      this.assertRoundOpenAttemptAvailable();
       if (this.store.countOpenedRoundsSince(Date.now() - 86_400_000) >= this.settings.maxRoundOpensPer24h) {
         throw new Error("round opening budget reached");
       }
@@ -468,7 +483,12 @@ export class EngineController implements ApiState {
         if (this.store.countOpenedRoundsSince(Date.now() - 86_400_000) >= this.settings.maxRoundOpensPer24h) {
           throw new Error("round opening budget reached");
         }
+        this.assertRoundOpenAttemptAvailable();
         this.assertLease();
+        // A lost acknowledgement may already have spent rent and fees. Do not
+        // grant another send attempt merely because the caller saw an error.
+        // An observed on-chain open bypasses this branch and still completes.
+        this.roundOpenAttempts++;
         signature = await this.gateway.openRound(round.id, (BigInt(slot) + BigInt(this.settings.leadSlots)).toString(), this.settings.durationSlots);
         chainRound = await this.gateway.readRound(round.id, "confirmed", slot);
       }

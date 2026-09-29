@@ -553,6 +553,84 @@ test("rolling round budget blocks new opens without delaying reveal or settlemen
   } finally { store.close(); }
 });
 
+test("per-run opening bound stops new sends while reveal and settlement finish", async () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  try {
+    const chain = new FakeChain(store.provisionChain(3).anchor);
+    const controller = new EngineController(store, chain, {
+      ...DEFAULT_SETTINGS, interRoundPauseMs: 0, maxRoundOpenAttemptsPerRun: 1,
+    });
+    await controller.poll();
+    chain.addPendingBet("0");
+    chain.slot = 252n;
+    await controller.poll();
+    assert.equal(store.getRound("0")?.phase, "revealed");
+    await controller.pollSettlement();
+    await controller.pollSettlement();
+    assert.equal(store.getRound("0")?.settlementComplete, true);
+    chain.slot = 302n;
+    await controller.poll();
+    assert.equal(chain.rounds.size, 1);
+    assert.equal(store.getRound("1"), null, "exhaustion cannot reserve another seed");
+    assert.equal(controller.snapshot().error, "round opening attempt budget reached for this engine run");
+    assert.equal(chain.rounds.get("0")?.outstandingBets, "0");
+  } finally { store.close(); }
+});
+
+test("a lost open acknowledgement consumes the bound but an observed open still recovers", async () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  try {
+    const chain = new FakeChain(store.provisionChain(2).anchor);
+    let calls = 0;
+    const original = chain.openRound.bind(chain);
+    chain.openRound = async (...args) => {
+      calls++;
+      await original(...args);
+      throw new Error("open acknowledgement lost");
+    };
+    const controller = new EngineController(store, chain, {
+      ...DEFAULT_SETTINGS, interRoundPauseMs: 0, maxRoundOpenAttemptsPerRun: 1,
+    });
+    await controller.poll();
+    assert.equal(store.getRound("0")?.phase, "prepared");
+    await controller.poll();
+    assert.equal(store.getRound("0")?.phase, "betting");
+    assert.equal(calls, 1, "an observed open needs no replacement send");
+    chain.slot = 252n;
+    await controller.poll();
+    assert.equal(store.getRound("0")?.phase, "revealed");
+  } finally { store.close(); }
+});
+
+test("an unobserved failed open cannot obtain another send from an exhausted run", async () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  try {
+    const chain = new FakeChain(store.provisionChain(2).anchor);
+    let calls = 0;
+    chain.openRound = async () => { calls++; throw new Error("open result unknown"); };
+    const controller = new EngineController(store, chain, {
+      ...DEFAULT_SETTINGS, maxRoundOpenAttemptsPerRun: 1,
+    });
+    await controller.poll();
+    await controller.poll();
+    assert.equal(calls, 1);
+    assert.equal(store.getRound("0")?.phase, "prepared");
+    assert.equal(controller.snapshot().error, "round opening attempt budget reached for this engine run");
+  } finally { store.close(); }
+});
+
+test("per-run opening bound rejects invalid limits", () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  try {
+    const chain = new FakeChain(store.provisionChain(2).anchor);
+    for (const limit of [0, -1, 1.5, NaN, 100_001]) {
+      assert.throws(() => new EngineController(store, chain, {
+        ...DEFAULT_SETTINGS, maxRoundOpenAttemptsPerRun: limit,
+      }), /outside protocol bounds/);
+    }
+  } finally { store.close(); }
+});
+
 test("missing ExitGuard fails closed before reserving a seed", async () => {
   const store = new EngineStore(":memory:", randomBytes(32));
   try {

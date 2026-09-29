@@ -142,6 +142,9 @@ async function main() {
         requireViewerToOpenRound: flag("ENGINE_REQUIRE_VIEWER_TO_OPEN_ROUND", "1"),
         maxRoundOpensPer24h: integer("ENGINE_MAX_ROUND_OPENS_24H",
           DEFAULT_SETTINGS.maxRoundOpensPer24h, 1, 100_000),
+        ...(process.env.ENGINE_MAX_ROUND_OPEN_ATTEMPTS_PER_RUN === undefined ? {} : {
+          maxRoundOpenAttemptsPerRun: integer("ENGINE_MAX_ROUND_OPEN_ATTEMPTS_PER_RUN", 1, 1, 100_000),
+        }),
         emptyRoundPauseMs: integer("ENGINE_EMPTY_ROUND_PAUSE_MS",
           DEFAULT_SETTINGS.emptyRoundPauseMs, 0, 86_400_000),
       },
@@ -156,6 +159,8 @@ async function main() {
       address: attached.api.address(), programId: runtime.programId,
       operator: runtime.operatorAddress, sponsor: config.sponsor,
       leadSlots, browserBetClickLeadSlots: V4_BET_CLICK_LEAD_SLOTS.toString(),
+      roundOpenAttemptLimit: process.env.ENGINE_MAX_ROUND_OPEN_ATTEMPTS_PER_RUN === undefined
+        ? null : Number(process.env.ENGINE_MAX_ROUND_OPEN_ATTEMPTS_PER_RUN),
       placementAdmissionOpen: runtime.admissionOpen() }) + "\n");
     const signal = () => void shutdown().then(() => process.exit(0),
       () => process.exit(1));

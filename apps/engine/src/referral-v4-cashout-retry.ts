@@ -68,26 +68,30 @@ export async function reviewExactV4CashoutRetry(ledger: V4SponsorLedger,
       return fail(ledger);
     }
     const rpcs = [primary, audit] as const;
-    const [heights, slots, valid] = await Promise.all([
+    const [heights, slots] = await Promise.all([
       Promise.all(rpcs.map((rpc) => rpc.getBlockHeight("processed"))),
       Promise.all(rpcs.map((rpc) => rpc.getSlot("processed"))),
-      Promise.all(rpcs.map((rpc) => rpc.isBlockhashValid(tx.recentBlockhash!,
-        { commitment: "processed" }))),
     ]);
     if ([...heights, ...slots].some((value) =>
           !Number.isSafeInteger(value) || value < 0) ||
         Math.abs(heights[0]! - heights[1]!) > 2 ||
         Math.abs(slots[0]! - slots[1]!) > 2 ||
         heights.some((value) => BigInt(value) > BigInt(row.last_valid_block_height)) ||
-        slots.some((value) => BigInt(value) < BigInt(row.observed_slot)) ||
-        valid.some((value) => !value.value ||
+        slots.some((value) => BigInt(value) < BigInt(row.observed_slot))) return fail(ledger);
+    const minimumSlot = Math.max(...slots);
+    // A parallel validity read can finish at an earlier bank than the tip.
+    // Read after both trusted tips and require their floor explicitly, without
+    // weakening the stale-context rejection or changing the saved blockhash.
+    const valid = await Promise.all(rpcs.map((rpc) => rpc.isBlockhashValid(
+      tx.recentBlockhash!, { commitment: "processed", minContextSlot: minimumSlot })));
+    if (valid.some((value) => !value.value ||
           !Number.isSafeInteger(value.context.slot) ||
-          value.context.slot < Math.max(...slots))) return fail(ledger);
+          value.context.slot < minimumSlot)) return fail(ledger);
     const program = new PublicKey(ledger.identity.programId);
     const [programData] = PublicKey.findProgramAddressSync([program.toBuffer()], LOADER);
     for (const commitment of ["finalized", "processed"] as const) {
       const config = commitment === "processed"
-        ? { commitment, minContextSlot: Math.max(...slots) } : commitment;
+        ? { commitment, minContextSlot: minimumSlot } : commitment;
       const views = await Promise.all(rpcs.map(async (rpc) => {
         const [code, data] = await Promise.all([
           rpc.getAccountInfoAndContext(program, config),
@@ -101,8 +105,8 @@ export async function reviewExactV4CashoutRetry(ledger: V4SponsorLedger,
         if (!Number.isSafeInteger(view.code.context.slot) ||
             !Number.isSafeInteger(view.data.context.slot) ||
             (commitment === "processed" &&
-              (view.code.context.slot < Math.max(...slots) ||
-               view.data.context.slot < Math.max(...slots))) ||
+              (view.code.context.slot < minimumSlot ||
+               view.data.context.slot < minimumSlot)) ||
             !code?.executable || !code.owner.equals(LOADER) ||
             code.data.length !== 36 || code.data.readUInt32LE(0) !== 2 ||
             !code.data.subarray(4, 36).equals(programData.toBuffer()) ||

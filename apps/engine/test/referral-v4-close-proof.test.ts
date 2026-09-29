@@ -332,6 +332,82 @@ test("two finalized cashout receipts release only the actual fee", async () => {
   } finally { ledger.close(); }
 });
 
+test("matching nonfinal cashout statuses retain exact bytes and fee until both receipts finalize", async (t) => {
+  for (const routeKind of ["referral", "unbound"] as const) {
+    const policy = { ...limits, campaigns: { ...limits.campaigns,
+      [V4_UNBOUND_CAMPAIGN]: { permanentLamports: 1_000n } } };
+    const { ledger, placed } = makeFixture(":memory:", policy, routeKind);
+    try {
+      const tx = cashoutTransaction(routeKind);
+      const reserved = ledger.reserveCashoutFee(cashoutFeeIntent(placed.key, tx), 1_000_002);
+      tx.partialSign(sponsor);
+      ledger.recordSignedCashout(reserved.key, tx.serialize(),
+        { nowMs: 1_000_003, observedBlockHeight: 451n });
+      const options = { missing: true };
+      const a = cashoutReceiptRpc(tx, "http://127.0.0.1:8899", options);
+      const b = cashoutReceiptRpc(tx, "http://127.0.0.1:8898", options);
+      let confirmationStatus: "processed" | "confirmed" | "finalized" = "processed";
+      for (const provider of [a, b]) t.mock.method(provider, "getSignatureStatuses",
+        async () => ({ context: { slot: 701 }, value: [{
+          confirmationStatus, slot: 701, err: null }] }));
+      const snapshot = ledger.snapshot(1_000_004);
+      const saved = ledger.db.prepare(`SELECT status,signed_transaction,signature_hex
+        FROM v4_sponsor_cashout_intents WHERE cashout_key=?`).get(reserved.key);
+      for (const status of ["processed", "confirmed"] as const) {
+        confirmationStatus = status;
+        const pending = await reconcileV4SponsorCashout(ledger, reserved.key,
+          a, b, "localnet", 1_000_004);
+        assert.equal(pending.kind, "pending", `${routeKind}: ${status}`);
+        assert.equal(ledger.haltReason(), null);
+        assert.deepEqual(ledger.snapshot(1_000_004), snapshot);
+        assert.deepEqual(ledger.db.prepare(`SELECT status,signed_transaction,signature_hex
+          FROM v4_sponsor_cashout_intents WHERE cashout_key=?`).get(reserved.key), saved);
+        assert.equal(ledger.pendingWalletCommitmentLamports(), 10n);
+      }
+      confirmationStatus = "finalized";
+      options.missing = false;
+      assert.equal((await reconcileV4SponsorCashout(ledger, reserved.key,
+        a, b, "localnet", 1_000_004)).kind, "finalized_success");
+      assert.equal(ledger.pendingWalletCommitmentLamports(), 0n);
+    } finally { ledger.close(); }
+  }
+});
+
+test("nonfinal cashout conflicts, unavailable finalized receipt, and expiry retain the fee and halt", async (t) => {
+  for (const mutation of ["missing", "slot", "old-slot", "context", "finality",
+    "error", "finalized", "expired"] as const) {
+    const { ledger, placed } = makeFixture();
+    try {
+      const tx = cashoutTransaction();
+      const reserved = ledger.reserveCashoutFee(cashoutFeeIntent(placed.key, tx), 1_000_002);
+      tx.partialSign(sponsor);
+      ledger.recordSignedCashout(reserved.key, tx.serialize(),
+        { nowMs: 1_000_003, observedBlockHeight: 451n });
+      const a = cashoutReceiptRpc(tx, "http://127.0.0.1:8899", {
+        missing: true, height: mutation === "expired" ? 501 : 450 });
+      const b = cashoutReceiptRpc(tx, "http://127.0.0.1:8898", {
+        missing: true, height: mutation === "expired" ? 501 : 450 });
+      for (const [index, provider] of [a, b].entries()) {
+        t.mock.method(provider, "getSignatureStatuses", async () => ({
+          context: { slot: mutation === "context" ? 700 : 701 },
+          value: [mutation === "missing" && index === 1 ? null : {
+            confirmationStatus: mutation === "finalized" ? "finalized" :
+              mutation === "finality" && index === 1 ? "processed" : "confirmed",
+            slot: mutation === "old-slot" ? 699 :
+              mutation === "slot" && index === 1 ? 700 : 701,
+            err: mutation === "error" && index === 1
+              ? { InstructionError: [0, "InvalidArgument"] } : null,
+          }],
+        }));
+      }
+      await assert.rejects(reconcileV4SponsorCashout(ledger, reserved.key,
+        a, b, "localnet", 1_000_004), /cashout proof/, mutation);
+      assert.equal(ledger.pendingWalletCommitmentLamports(), 10n, mutation);
+      assert.match(ledger.haltReason() ?? "", /ambiguous/, mutation);
+    } finally { ledger.close(); }
+  }
+});
+
 test("divergent or pruned cashout receipts halt with fee reserved", async () => {
   for (const kind of ["divergent", "pruned"] as const) {
     const { ledger, placed } = makeFixture();
@@ -374,6 +450,95 @@ test("cashout retry sends only persisted bytes and keeps ambiguous send reserved
     assert.equal(ledger.pendingWalletCommitmentLamports(), 10n);
     assert.equal(ledger.haltReason(), null);
   } finally { ledger.close(); }
+});
+
+test("cashout exact-byte retry reads signed-hash validity after both processed tips", async (t) => {
+  const { ledger, placed } = makeFixture();
+  try {
+    const tx = cashoutTransaction();
+    const reserved = ledger.reserveCashoutFee(cashoutFeeIntent(placed.key, tx), 1_000_002);
+    tx.partialSign(sponsor);
+    ledger.recordSignedCashout(reserved.key, tx.serialize(),
+      { nowMs: 1_000_003, observedBlockHeight: 451n });
+    const a = cashoutReceiptRpc(tx, "http://127.0.0.1:8899", { missing: true });
+    const b = cashoutReceiptRpc(tx, "http://127.0.0.1:8898", { missing: true });
+    let tipsRead = 0;
+    const minimums: number[] = [];
+    for (const provider of [a, b]) {
+      t.mock.method(provider, "getSlot", async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        tipsRead++;
+        return 701;
+      });
+      t.mock.method(provider, "isBlockhashValid", async (blockhash: string,
+        config: { minContextSlot?: number }) => {
+        assert.equal(blockhash, tx.recentBlockhash);
+        minimums.push(config.minContextSlot ?? 0);
+        return { context: { slot: tipsRead === 2 ? 701 : 700 }, value: true };
+      });
+    }
+    let sent: Buffer | undefined;
+    const result = await sendPersistedV4Cashout(ledger, reserved.key,
+      a, b, "localnet", { async sendRawTransaction(bytes) {
+        sent = Buffer.from(bytes);
+        throw new Error("uncertain response");
+      } }, 1_000_004);
+    assert.equal(result.kind, "submission_unknown");
+    assert.deepEqual(minimums, [701, 701]);
+    assert.deepEqual(sent, tx.serialize());
+    assert.equal(ledger.pendingWalletCommitmentLamports(), 10n);
+    assert.equal(ledger.haltReason(), null);
+  } finally { ledger.close(); }
+});
+
+test("cashout exact-byte retry rejects stale validity, expired height, provider skew, and changed code", async (t) => {
+  for (const mutation of ["invalid", "stale", "expired", "slot-skew",
+    "height-skew", "code"] as const) {
+    const { ledger, placed } = makeFixture();
+    try {
+      const tx = cashoutTransaction();
+      const reserved = ledger.reserveCashoutFee(cashoutFeeIntent(placed.key, tx), 1_000_002);
+      tx.partialSign(sponsor);
+      ledger.recordSignedCashout(reserved.key, tx.serialize(),
+        { nowMs: 1_000_003, observedBlockHeight: 451n });
+      const a = cashoutReceiptRpc(tx, "http://127.0.0.1:8899", { missing: true });
+      const b = cashoutReceiptRpc(tx, "http://127.0.0.1:8898", { missing: true });
+      if (mutation === "invalid" || mutation === "stale") {
+        t.mock.method(b, "isBlockhashValid", async () => ({
+          context: { slot: mutation === "stale" ? 700 : 701 },
+          value: mutation !== "invalid" }));
+      }
+      if (mutation === "expired" || mutation === "height-skew") {
+        t.mock.method(b, "getBlockHeight", async (commitment: string) =>
+          commitment === "finalized" ? 450 : mutation === "expired" ? 501 : 453);
+      }
+      if (mutation === "slot-skew") t.mock.method(b, "getSlot", async () => 704);
+      if (mutation === "code") {
+        const read = b.getAccountInfoAndContext.bind(b);
+        t.mock.method(b, "getAccountInfoAndContext", async (...args: Parameters<
+          V4CashoutRetryRpc["getAccountInfoAndContext"]>) => {
+          const snapshot = await read(...args);
+          return args[0].equals(programDataAddress) && snapshot.value
+            ? { ...snapshot, value: { ...snapshot.value,
+              data: Buffer.from(snapshot.value.data).fill(9, 45) } } : snapshot;
+        });
+      }
+      let sends = 0;
+      await assert.rejects(sendPersistedV4Cashout(ledger, reserved.key,
+        a, b, "localnet", { async sendRawTransaction() {
+          sends++;
+          return "unreachable";
+        } }, 1_000_004), /exact saved-byte retry unavailable/, mutation);
+      assert.equal(sends, 0, mutation);
+      assert.equal(ledger.pendingWalletCommitmentLamports(), 10n, mutation);
+      assert.match(ledger.haltReason() ?? "", /exact retry evidence is incomplete/, mutation);
+      const saved = ledger.db.prepare(`SELECT status,signed_transaction
+        FROM v4_sponsor_cashout_intents WHERE cashout_key=?`).get(reserved.key) as {
+        status: string; signed_transaction: Uint8Array };
+      assert.equal(saved.status, "signed", mutation);
+      assert.deepEqual(Buffer.from(saved.signed_transaction), tx.serialize(), mutation);
+    } finally { ledger.close(); }
+  }
 });
 
 function rpc(closeTx: Transaction, outcome: "success" | "failure" = "success",

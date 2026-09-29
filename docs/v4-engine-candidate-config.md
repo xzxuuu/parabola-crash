@@ -116,6 +116,17 @@ a new click can still land. The one-shot “Bet next round” queue is available
 after the safe click window closes. Check the logged `leadSlots` at startup;
 the V2 default of 50 slots is not suitable for this V4 pilot.
 
+For a supervised rehearsal, `ENGINE_MAX_ROUND_OPEN_ATTEMPTS_PER_RUN=3`
+limits this process to three calls that can submit an opening transaction.
+Each attempt is counted before the gateway call, even if its acknowledgement
+is lost. Exhaustion prevents another opening send and new seed reservation;
+it does not stop observing an already opened round, reveal, or settlement.
+An unobserved final attempt remains prepared for inspection; do not restart
+just to grant it replacement sends. The counter resets on process restart
+and supplements the existing durable rolling 24-hour opening cap. It does
+not replace that cap or authorize a wager. Omit the variable for ordinary
+reviewed operation. The startup record includes the configured attempt bound.
+
 Before any run, stop the V2 engine, confirm the lease is released, finish the
 Devnet upgrade and IDL review, verify the final full ProgramData pin on both
 providers, check the sponsor journal/backup and archival retention gates, and
