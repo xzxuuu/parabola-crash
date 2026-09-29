@@ -46,14 +46,14 @@ header match.
 | `apps/engine/src/v4-unbound-play-quote.ts` | `05aabd287589edc934a732770e1f4b78ecd2b7544496a44726a4d312bea6532a` |
 | `apps/engine/src/v4-unbound-play-admission.ts` | `36d2ecb949019947e95b5e9cb8fd5523151efe1dd0f270d6201683d1df20d990` |
 | `apps/engine/src/v4-unbound-play-lifecycle.ts` | `7a585178faa2ca4fafb1fba2e3b9b21bbe49647533cb04ad0d826bd36e24725c` |
-| `apps/engine/test/v4-unbound-play-quote.test.ts` | `0d74a28125a22be5dc53dafd6eb27589db803a7e1406a6ec34557349a1f3b864` |
+| `apps/engine/test/v4-unbound-play-quote.test.ts` | `88e71c77b36c4df74b59f66a6910b938e80cd19b844ad83fe141371c72b335e1` |
 | `apps/engine/test/v4-unbound-play-receipt.test.ts` | `06fe64842613dde21a23b7924c3bfc4dead60a3da862628c52fee5cf74b98351` |
 | `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `1d27ecaecef193fafe3b1f0e59f808024129540191ecf17641d1cc6d59c55e32` |
 | `apps/engine/test/referral-v4-sponsor-worker-lock.test.ts` | `ea5964bb24a5ce62dfec7cabb78e3a658480311380614e8e7ea7a8649ae0a1bf` |
 | `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `a3f126689e21e2ac097af975744063f392c9a148115d4d7d906dd7d3d2966f5d` |
 | `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `59035b08256bddc320cf7a408f5c363db75bf8267098f5a5c8726a14a6c00bae` |
 | `apps/engine/src/referral-v4-sponsor-sender.ts` | `7efa63a483579cfb39f5be48c5ed7b721bcb6adfa87fb94b50f5ff3ac94bb56b` |
-| `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `cb7fb58c64c3100e9275969a8f9d0f8485bd26574370dcd4c4da52e1187c9d8a` |
+| `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `50ff4d7f58f92823e545d1be7d4144e313d46e2d9e065994e8be05da26ec2b2a` |
 | `apps/engine/src/referral-v4-close-proof.ts` | `41154cdb7a827e131acd2634f4d2de8fed76e98f832d64517fde38c1ae668289` |
 | `apps/engine/src/referral-v4-close-maintenance.ts` | `36c4830d26b7e45a4a8f1c9942cc5f1f7b1ad40cbfadf0fb5eeadc5a1c6b517c` |
 | `apps/engine/src/run-v4-close-maintenance.ts` | `b82f76a4ba629e0545ba80cfd5f7bf4ee7870f34bf14ccc09ddccb47ce9d6878` |

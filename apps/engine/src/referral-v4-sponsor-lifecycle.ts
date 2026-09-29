@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH } from "./cluster.ts";
 import { quoteV4SponsorPlacement, reserveVerifiedV4SponsorPlacement,
@@ -36,6 +37,75 @@ export type V4SponsorRetryReviewV1 =
       messageSha256: string; signatureHex: string; signedTransaction: Buffer }>
   | Readonly<{ version: 1; kind: "finalized_success" | "finalized_failure";
       result: V4SponsorReceiptResult }>;
+
+type RetryPhase = "route" | "placement receipt" | "absence guard" |
+  "journal bytes" | "processed tips" | "signed blockhash validity" |
+  "finalized deployment" | "processed deployment" | "journal admission";
+type RetryFailure = "exception" | "route mismatch" | "absence scan active" |
+  "journal row invalid" | "saved bytes invalid" | "processed values invalid" |
+  "blockhash height expired" | "processed tip regressed" | "provider heights disagree" |
+  "provider slots disagree" | "signed blockhash invalid" | "validity context invalid" |
+  "validity context stale" | "deployment identity differs" |
+  "deployment providers disagree" | "journal signature missing" | "journal bytes changed";
+type RetryMethod = "processed slot" | "processed height" | "signed blockhash validity" |
+  "Program account" | "ProgramData account";
+type RetryReadTiming = Readonly<{ phase: RetryPhase; method: RetryMethod;
+  provider: "primary" | "audit"; elapsedMs: number;
+  outcome: "ok" | "unavailable"; type?: string }>;
+export type V4PlacementRetryTiming = Readonly<{
+  event: "v4_placement_retry_timing"; route: "referral" | "unbound";
+  outcome: V4SponsorRetryReviewV1["kind"] | "unavailable"; phase: RetryPhase;
+  elapsedMs: number; stages: readonly Readonly<{ phase: RetryPhase; elapsedMs: number }>[];
+  reads: readonly RetryReadTiming[]; failure?: RetryFailure; type?: string;
+}>;
+type RetryProgress = { phase: RetryPhase; phaseStartedAt: number;
+  stages: { phase: RetryPhase; elapsedMs: number }[];
+  reads: RetryReadTiming[]; failure?: RetryFailure; type?: string };
+const elapsedMs = (startedAt: number) => Math.max(0,
+  Math.round(performance.now() - startedAt));
+function retryPhase(progress: RetryProgress, phase: RetryPhase): void {
+  progress.stages.push({ phase: progress.phase, elapsedMs: elapsedMs(progress.phaseStartedAt) });
+  progress.phase = phase;
+  progress.phaseStartedAt = performance.now();
+}
+function retryErrorType(error: unknown): string {
+  try {
+    if (error instanceof V4SponsorLifecycleError) return "V4SponsorLifecycleError";
+    const name = error instanceof Error ? error.name : "";
+    if (typeof name !== "string") return "unknown";
+    switch (name) {
+      case "Error": return "Error";
+      case "TypeError": return "TypeError";
+      case "AbortError": return "AbortError";
+      case "TimeoutError": return "TimeoutError";
+      case "FetchError": return "FetchError";
+      case "SolanaJSONRPCError": return "SolanaJSONRPCError";
+      default: return "unknown";
+    }
+  } catch { return "unknown"; }
+}
+async function retryRead<T>(progress: RetryProgress, method: RetryMethod,
+  provider: 0 | 1, action: () => Promise<T>): Promise<T> {
+  const startedAt = performance.now();
+  const phase = progress.phase;
+  try {
+    const result = await action();
+    progress.reads.push({ phase, method, provider: provider === 0 ? "primary" : "audit",
+      elapsedMs: elapsedMs(startedAt), outcome: "ok" });
+    return result;
+  } catch (error) {
+    progress.reads.push({ phase, method, provider: provider === 0 ? "primary" : "audit",
+      elapsedMs: elapsedMs(startedAt), outcome: "unavailable", type: retryErrorType(error) });
+    throw error;
+  }
+}
+function retryFailure(progress: RetryProgress, reason: RetryFailure, message: string): never {
+  progress.failure = reason;
+  return fail(message);
+}
+const logRetryTiming = (timing: V4PlacementRetryTiming) => {
+  process.stderr.write(JSON.stringify(timing) + "\n");
+};
 
 export class V4SponsorLifecycleError extends Error {}
 const fail = (reason: string): never => {
@@ -104,17 +174,22 @@ function assertSameQuote(first: VerifiedV4PlacementQuote,
  * Check both finalized and processed state, with processed minContextSlot set
  * to the retry-height observation, before returning any saved bytes. */
 async function verifyRetryProgramPin(ledger: V4SponsorLedger,
-  rpcs: V4SponsorLifecycleRpcs, minimumProcessedSlot: number): Promise<void> {
+  rpcs: V4SponsorLifecycleRpcs, minimumProcessedSlot: number,
+  progress: RetryProgress): Promise<void> {
   const program = new PublicKey(ledger.identity.programId);
   const [dataAddress] = PublicKey.findProgramAddressSync(
     [program.toBuffer()], UPGRADEABLE_LOADER);
   for (const commitment of ["finalized", "processed"] as const) {
+    retryPhase(progress, commitment === "finalized"
+      ? "finalized deployment" : "processed deployment");
     const config = commitment === "processed"
       ? { commitment, minContextSlot: minimumProcessedSlot } : commitment;
-    const reads = await Promise.all(rpcs.map(async (rpc) => {
+    const reads = await Promise.all(rpcs.map(async (rpc, index) => {
       const [executable, data] = await Promise.all([
-        rpc.getAccountInfoAndContext(program, config),
-        rpc.getAccountInfoAndContext(dataAddress, config),
+        retryRead(progress, "Program account", index as 0 | 1,
+          () => rpc.getAccountInfoAndContext(program, config)),
+        retryRead(progress, "ProgramData account", index as 0 | 1,
+          () => rpc.getAccountInfoAndContext(dataAddress, config)),
       ]);
       return { executable, data };
     }));
@@ -134,12 +209,14 @@ async function verifyRetryProgramPin(ledger: V4SponsorLedger,
           bytes.data.readBigUInt64LE(4) === 0n ||
           bytes.data.readBigUInt64LE(4) > BigInt(data.context.slot) ||
           hash(bytes.data) !== ledger.identity.programDataSha256) {
-        fail(`${commitment} ProgramData differs from reviewed deployment`);
+        retryFailure(progress, "deployment identity differs",
+          `${commitment} ProgramData differs from reviewed deployment`);
       }
     }
     if (!reads[0]!.executable.value!.data.equals(reads[1]!.executable.value!.data) ||
         !reads[0]!.data.value!.data.equals(reads[1]!.data.value!.data)) {
-      fail(`${commitment} RPCs disagree on reviewed deployment`);
+      retryFailure(progress, "deployment providers disagree",
+        `${commitment} RPCs disagree on reviewed deployment`);
     }
   }
 }
@@ -267,42 +344,83 @@ export async function reconcileV4SponsorPlacementV1(ledger: V4SponsorLedger,
 async function reviewExactV4PlacementRetryV1(ledger: V4SponsorLedger,
   key: string, rpcs: V4SponsorLifecycleRpcs,
   nowMs: number | undefined,
-  routeKind: "referral" | "unbound"): Promise<V4SponsorRetryReviewV1> {
+  routeKind: "referral" | "unbound",
+  observeTiming: (timing: V4PlacementRetryTiming) => void): Promise<V4SponsorRetryReviewV1> {
+  const startedAt = performance.now();
+  const progress: RetryProgress = { phase: "route", phaseStartedAt: startedAt,
+    stages: [], reads: [] };
+  let outcome: V4PlacementRetryTiming["outcome"] = "unavailable";
+  let type: string | undefined;
+  try {
+    const result = await produceExactV4PlacementRetryV1(ledger, key, rpcs,
+      nowMs, routeKind, progress);
+    outcome = result.kind;
+    return result;
+  } catch (error) {
+    type = progress.type ?? retryErrorType(error);
+    progress.failure ??= "exception";
+    throw error;
+  } finally {
+    const timing: V4PlacementRetryTiming = Object.freeze({
+      event: "v4_placement_retry_timing", route: routeKind, outcome,
+      phase: progress.phase, elapsedMs: elapsedMs(startedAt),
+      stages: Object.freeze([...progress.stages, { phase: progress.phase,
+        elapsedMs: elapsedMs(progress.phaseStartedAt) }].map((stage) => Object.freeze(stage))),
+      reads: Object.freeze(progress.reads.map((read) => Object.freeze({ ...read }))),
+      ...(progress.failure ? { failure: progress.failure } : {}),
+      ...(type ? { type } : {}),
+    });
+    // Only fixed labels, allowlisted classes, and elapsed times leave this
+    // observer. It cannot authorize a retry or change an admission failure.
+    try { observeTiming(timing); } catch { /* Logging is observational. */ }
+  }
+}
+
+async function produceExactV4PlacementRetryV1(ledger: V4SponsorLedger,
+  key: string, rpcs: V4SponsorLifecycleRpcs, nowMs: number | undefined,
+  routeKind: "referral" | "unbound", progress: RetryProgress): Promise<V4SponsorRetryReviewV1> {
   const route = ledger.db.prepare(`SELECT route_kind FROM v4_sponsor_intents
     WHERE intent_key = ?`).get(key) as { route_kind: string } | undefined;
   if (!route || route.route_kind !== routeKind) {
-    fail(`${routeKind} retry cannot broadcast a different placement route`);
+    retryFailure(progress, "route mismatch",
+      `${routeKind} retry cannot broadcast a different placement route`);
   }
+  retryPhase(progress, "placement receipt");
   const result = await reconcileV4SponsorPlacementV1(ledger, key, rpcs);
   if (result.kind !== "pending") return Object.freeze({ version: 1 as const,
     kind: result.kind, result });
+  retryPhase(progress, "absence guard");
   if (ledger.haltReason()?.startsWith("V4 sponsor absence proof in progress") ||
       ledger.haltReason()?.startsWith("V4 sponsor close absence proof in progress") ||
       ledger.haltReason()?.startsWith("V4 sponsor cashout absence proof in progress")) {
-    fail("exact retry is paused during sponsor absence proof");
+    retryFailure(progress, "absence scan active", "exact retry is paused during sponsor absence proof");
   }
   try {
+    retryPhase(progress, "journal bytes");
     const row = ledger.db.prepare(`SELECT signed_transaction, message_sha256,
       last_valid_block_height, observed_slot FROM v4_sponsor_intents
       WHERE intent_key = ? AND status = 'signed'`).get(key) as {
         signed_transaction: Uint8Array; message_sha256: string;
         last_valid_block_height: string; observed_slot: string;
       } | undefined;
-    if (!row) return fail("saved signed journal row is missing or corrupt");
+    if (!row) return retryFailure(progress, "journal row invalid", "saved signed journal row is missing or corrupt");
     if (!row.signed_transaction || !/^[0-9a-f]{64}$/.test(row.message_sha256) ||
         !/^(0|[1-9][0-9]*)$/.test(row.last_valid_block_height) ||
         !/^(0|[1-9][0-9]*)$/.test(row.observed_slot))
-      return fail("saved signed journal row is missing or corrupt");
+      return retryFailure(progress, "journal row invalid", "saved signed journal row is missing or corrupt");
     const saved = Buffer.from(row.signed_transaction);
     const tx = Transaction.from(saved);
     const message = Buffer.from(tx.serializeMessage());
     const blockhash = tx.recentBlockhash;
     if (!tx.serialize().equals(saved) || !tx.verifySignatures() ||
         hash(message) !== row.message_sha256 || !blockhash)
-      return fail("saved signed transaction is not the exact journal message");
+      return retryFailure(progress, "saved bytes invalid", "saved signed transaction is not the exact journal message");
+    retryPhase(progress, "processed tips");
     const [heights, slots] = await Promise.all([
-      Promise.all(rpcs.map((rpc) => rpc.getBlockHeight("processed"))),
-      Promise.all(rpcs.map((rpc) => rpc.getSlot("processed"))),
+      Promise.all(rpcs.map((rpc, index) => retryRead(progress, "processed height",
+        index as 0 | 1, () => rpc.getBlockHeight("processed")))),
+      Promise.all(rpcs.map((rpc, index) => retryRead(progress, "processed slot",
+        index as 0 | 1, () => rpc.getSlot("processed")))),
     ]);
     if (heights.some((value) => !Number.isSafeInteger(value) || value < 0) ||
         slots.some((value) => !Number.isSafeInteger(value) || value < 0) ||
@@ -310,42 +428,49 @@ async function reviewExactV4PlacementRetryV1(ledger: V4SponsorLedger,
         slots.some((value) => BigInt(value) < BigInt(row.observed_slot)) ||
         Math.abs(heights[0]! - heights[1]!) > 2 ||
         Math.abs(slots[0]! - slots[1]!) > 2) {
-      fail("dual-RPC processed blockhash or height no longer supports exact retry");
+      const reason = [...heights, ...slots].some((value) => !Number.isSafeInteger(value) || value < 0)
+        ? "processed values invalid" : heights.some((value) => BigInt(value) > BigInt(row.last_valid_block_height))
+          ? "blockhash height expired" : slots.some((value) => BigInt(value) < BigInt(row.observed_slot))
+            ? "processed tip regressed" : Math.abs(heights[0]! - heights[1]!) > 2
+              ? "provider heights disagree" : "provider slots disagree";
+      retryFailure(progress, reason, "dual-RPC processed blockhash or height no longer supports exact retry");
     }
     const minimumSlot = Math.max(...slots);
     // Sampling validity in parallel with the tips can return an older bank
     // even when the signed hash is still valid. Require a validity response
     // from at least the observed tip on both independent providers.
-    const valid = await Promise.all(rpcs.map((rpc) => rpc.isBlockhashValid(
-      blockhash, { commitment: "processed", minContextSlot: minimumSlot })));
+    retryPhase(progress, "signed blockhash validity");
+    const valid = await Promise.all(rpcs.map((rpc, index) => retryRead(progress,
+      "signed blockhash validity", index as 0 | 1, () => rpc.isBlockhashValid(
+        blockhash, { commitment: "processed", minContextSlot: minimumSlot }))));
     if (valid.some((value) => !value.value ||
         !Number.isSafeInteger(value.context.slot) ||
         value.context.slot < minimumSlot)) {
-      fail("dual-RPC processed blockhash or height no longer supports exact retry");
+      const reason = valid.some((value) => !value.value) ? "signed blockhash invalid"
+        : valid.some((value) => !Number.isSafeInteger(value.context.slot))
+          ? "validity context invalid" : "validity context stale";
+      retryFailure(progress, reason,
+        "dual-RPC processed blockhash or height no longer supports exact retry");
     }
-    await verifyRetryProgramPin(ledger, rpcs, minimumSlot);
+    await verifyRetryProgramPin(ledger, rpcs, minimumSlot, progress);
+    retryPhase(progress, "journal admission");
     const height = BigInt(Math.max(...heights));
     const admission: V4SponsorAdmission = ledger.exactRetry(key, message, {
       observedBlockHeight: height, nowMs: nowMs ?? Date.now(),
     });
     const signatureHex = admission.signatureHex;
-    if (!signatureHex) return fail("saved sponsor signature is missing");
+    if (!signatureHex) return retryFailure(progress, "journal signature missing", "saved sponsor signature is missing");
     if (admission.status !== "signed" ||
         admission.messageSha256 !== row.message_sha256 ||
         !admission.signedTransaction?.equals(saved)) {
-      fail("exact retry journal bytes changed");
+      retryFailure(progress, "journal bytes changed", "exact retry journal bytes changed");
     }
     return Object.freeze({ version: 1 as const, kind: "exact_retry" as const,
       intentKey: key, messageSha256: row.message_sha256,
       signatureHex,
       signedTransaction: Buffer.from(saved) });
   } catch (error) {
-    if (error instanceof V4SponsorLifecycleError &&
-        error.message.length < 200) {
-      process.stderr.write(`${error.message}\n`);
-    } else if (error instanceof Error) {
-      process.stderr.write(`V4 sponsor retry evidence: ${error.name}\n`);
-    }
+    progress.type ??= retryErrorType(error);
     const reason = ledger.haltReason();
     if (reason === null || reason ===
         "unfinalized placement or close intent after restart; reconcile on chain") {
@@ -358,14 +483,14 @@ async function reviewExactV4PlacementRetryV1(ledger: V4SponsorLedger,
 
 export function reviewExactV4SponsorRetryV1(ledger: V4SponsorLedger,
   key: string, rpcs: V4SponsorLifecycleRpcs,
-  nowMs?: number): Promise<V4SponsorRetryReviewV1> {
-  return reviewExactV4PlacementRetryV1(ledger, key, rpcs, nowMs, "referral");
+  nowMs?: number, observeTiming = logRetryTiming): Promise<V4SponsorRetryReviewV1> {
+  return reviewExactV4PlacementRetryV1(ledger, key, rpcs, nowMs, "referral", observeTiming);
 }
 
 /** Source-only unbound retry: receipt first, then current code and blockhash.
  * It can return only the originally persisted bytes and signature. */
 export function reviewExactV4UnboundRetryV1(ledger: V4SponsorLedger,
   key: string, rpcs: V4SponsorLifecycleRpcs,
-  nowMs?: number): Promise<V4SponsorRetryReviewV1> {
-  return reviewExactV4PlacementRetryV1(ledger, key, rpcs, nowMs, "unbound");
+  nowMs?: number, observeTiming = logRetryTiming): Promise<V4SponsorRetryReviewV1> {
+  return reviewExactV4PlacementRetryV1(ledger, key, rpcs, nowMs, "unbound", observeTiming);
 }

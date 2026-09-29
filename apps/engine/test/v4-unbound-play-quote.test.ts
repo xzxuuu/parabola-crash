@@ -18,7 +18,7 @@ import { prepareV4UnboundPlacementV1,
   persistSignedV4UnboundPlacementV1, sponsorSignableV4UnboundTransactionV1 }
   from "../src/v4-unbound-play-lifecycle.ts";
 import { reviewExactV4UnboundRetryV1, V4_UNBOUND_RETRY_HALT,
-  type V4SponsorLifecycleRpc }
+  V4SponsorLifecycleError, type V4PlacementRetryTiming, type V4SponsorLifecycleRpc }
   from "../src/referral-v4-sponsor-lifecycle.ts";
 import { sendPersistedV4UnboundPlacementV1 }
   from "../src/referral-v4-sponsor-sender.ts";
@@ -360,6 +360,143 @@ test("exact retry samples signed blockhash validity after the processed tips", a
     assert.equal(reviewed.kind, "exact_retry");
     assert.deepEqual(floors, [101, 101]);
   } finally { ledger.close(); }
+});
+
+test("placement retry timing observes receipt, independent reads, and journal without authorizing a send", async () => {
+  const f = fixture();
+  const providers = [rpc(f), rpc(f)] as const;
+  const ledger = makeLedger(f);
+  try {
+    const handle = await prepareV4UnboundPlacementV1(ledger, f.raw,
+      f.pins, f.expected, f.review, providers, 1_000_000);
+    const tx = Transaction.from(f.raw);
+    tx.partialSign(sponsor);
+    await persistSignedV4UnboundPlacementV1(handle, tx.serialize(), 1_000_001);
+    let timing: V4PlacementRetryTiming | undefined;
+    const reviewed = await reviewExactV4UnboundRetryV1(ledger,
+      handle.intentKey, providers, 1_000_002, (value) => { timing = value; });
+    assert.equal(reviewed.kind, "exact_retry");
+    assert.equal(timing?.outcome, "exact_retry");
+    assert.equal(timing?.phase, "journal admission");
+    assert.deepEqual(timing?.stages.map((stage) => stage.phase), ["route",
+      "placement receipt", "absence guard", "journal bytes", "processed tips",
+      "signed blockhash validity", "finalized deployment", "processed deployment",
+      "journal admission"]);
+    assert.equal(timing?.reads.length, 14);
+    assert.ok(timing?.reads.every((read) => read.outcome === "ok" &&
+      Number.isSafeInteger(read.elapsedMs) && read.elapsedMs >= 0));
+    assert.ok(Object.isFrozen(timing) && Object.isFrozen(timing?.reads) &&
+      timing?.reads.every(Object.isFrozen));
+    assert.ok(!JSON.stringify(timing).includes(handle.intentKey));
+    assert.ok(!JSON.stringify(timing).includes(tx.recentBlockhash!));
+    assert.equal(ledger.snapshot(1_000_002).pendingIntentCount, 1);
+    const same = await reviewExactV4UnboundRetryV1(ledger, handle.intentKey,
+      providers, 1_000_002, () => { throw new Error("observer failed"); });
+    assert.equal(same.kind, "exact_retry", "logging cannot deny or grant admission");
+    if (same.kind !== "exact_retry") throw new Error("unexpected review");
+    assert.deepEqual(same.signedTransaction, tx.serialize());
+  } finally { ledger.close(); }
+});
+
+test("placement retry diagnostics distinguish tip and validity gates while holding exact bytes", async (t) => {
+  const reasons = {
+    malformed: "processed values invalid", expired: "blockhash height expired",
+    regressed: "processed tip regressed", height_skew: "provider heights disagree",
+    slot_skew: "provider slots disagree", invalid_hash: "signed blockhash invalid",
+    malformed_validity: "validity context invalid", stale_validity: "validity context stale",
+  } as const;
+  for (const [mutation, reason] of Object.entries(reasons)) {
+    const f = fixture();
+    const providers = [rpc(f), rpc(f)] as const;
+    const ledger = makeLedger(f);
+    try {
+      const handle = await prepareV4UnboundPlacementV1(ledger, f.raw,
+        f.pins, f.expected, f.review, providers, 1_000_000);
+      const tx = Transaction.from(f.raw);
+      tx.partialSign(sponsor);
+      await persistSignedV4UnboundPlacementV1(handle, tx.serialize(), 1_000_001);
+      if (mutation === "malformed" || mutation === "expired" || mutation === "height_skew") {
+        t.mock.method(providers[1], "getBlockHeight", async (commitment: string) =>
+          commitment === "finalized" ? 100 : mutation === "malformed" ? NaN
+            : mutation === "expired" ? 201 : 103);
+      }
+      if (mutation === "regressed" || mutation === "slot_skew") {
+        t.mock.method(providers[1], "getSlot", async () => mutation === "regressed" ? 99 : 103);
+      }
+      if (["invalid_hash", "malformed_validity", "stale_validity"].includes(mutation)) {
+        t.mock.method(providers[1], "isBlockhashValid", async () => ({
+          context: { slot: mutation === "malformed_validity" ? NaN
+            : mutation === "stale_validity" ? 99 : 100 },
+          value: mutation !== "invalid_hash" }));
+      }
+      let timing: V4PlacementRetryTiming | undefined;
+      await assert.rejects(reviewExactV4UnboundRetryV1(ledger, handle.intentKey,
+        providers, 1_000_002, (value) => { timing = value; }), /exact retry is unavailable/);
+      assert.equal(timing?.outcome, "unavailable", mutation);
+      assert.equal(timing?.failure, reason, mutation);
+      assert.equal(timing?.phase, mutation.includes("validity") || mutation === "invalid_hash"
+        ? "signed blockhash validity" : "processed tips", mutation);
+      assert.equal(ledger.haltReason(), V4_UNBOUND_RETRY_HALT);
+      assert.equal(ledger.snapshot(1_000_002).pendingIntentCount, 1);
+      const row = ledger.db.prepare(`SELECT status,signed_transaction
+        FROM v4_sponsor_intents WHERE intent_key=?`).get(handle.intentKey) as {
+        status: string; signed_transaction: Uint8Array };
+      assert.equal(row.status, "signed");
+      assert.deepEqual(Buffer.from(row.signed_transaction), tx.serialize());
+    } finally { ledger.close(); }
+  }
+});
+
+test("placement retry logs fixed provider labels and redacts arbitrary names and lifecycle messages", async (t) => {
+  for (const kind of ["name", "lifecycle-message", "throwing-name", "object-name"] as const) {
+    const f = fixture();
+    const providers = [rpc(f), rpc(f)] as const;
+    const ledger = makeLedger(f);
+    try {
+      const handle = await prepareV4UnboundPlacementV1(ledger, f.raw,
+        f.pins, f.expected, f.review, providers, 1_000_000);
+      const tx = Transaction.from(f.raw);
+      tx.partialSign(sponsor);
+      await persistSignedV4UnboundPlacementV1(handle, tx.serialize(), 1_000_001);
+      let output = "";
+      t.mock.method(process.stderr, "write", (chunk: string) => {
+        output += String(chunk);
+        return true;
+      });
+      t.mock.method(providers[1], "getSlot", async () => {
+        const error = kind === "lifecycle-message"
+          ? new V4SponsorLifecycleError("https://secret.example/private-key")
+          : new Error("https://secret.example/private-key");
+        if (kind === "throwing-name") {
+          Object.defineProperty(error, "name", { get() {
+            throw new Error("https://secret.example/private-key");
+          } });
+        } else if (kind === "object-name") {
+          Object.defineProperty(error, "name", { value: {
+            toString: () => "Error",
+            toJSON: () => "https://secret.example/private-key",
+          } });
+        } else { error.name = "https://secret.example/private-key"; }
+        throw error;
+      });
+      let sends = 0;
+      await assert.rejects(sendPersistedV4UnboundPlacementV1(ledger, handle.intentKey,
+        providers, { async sendRawTransaction() { sends++; return "unreachable"; } },
+        1_000_002), (error: Error) => /exact retry is unavailable/.test(error.message) &&
+          !error.message.includes("private-key"));
+      assert.equal(sends, 0);
+      assert.ok(!output.includes("private-key") && !output.includes("secret.example"));
+      const record = JSON.parse(output.trim()) as V4PlacementRetryTiming;
+      assert.equal(record.event, "v4_placement_retry_timing");
+      assert.equal(record.phase, "processed tips");
+      const failed = record.reads.find((read) => read.outcome === "unavailable");
+      assert.equal(failed?.method, "processed slot");
+      assert.equal(failed?.provider, "audit");
+      assert.equal(failed?.type, kind === "lifecycle-message" ? "V4SponsorLifecycleError" : "unknown");
+      assert.equal(ledger.haltReason(), V4_UNBOUND_RETRY_HALT);
+      assert.equal(ledger.snapshot(1_000_002).pendingIntentCount, 1);
+    } finally { ledger.close(); }
+  }
 });
 
 test("the initial conservative expiry bound remains in the signed journal", async () => {
