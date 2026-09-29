@@ -2,12 +2,21 @@
 
 ## Status and review boundary
 
-This is a source-only review packet, not an audit result. The live Devnet
-program and served IDL are V2. Paid V4 routing, the live sponsor signer, sender,
-close worker, archival ingestion, and off-host backup transport are disabled.
-An external reviewer must inspect the exact source and candidate binary before
-any paid route is enabled. New source changes require a new hash manifest and
-retest.
+This is a review request, not an audit result. The original V2/source-only
+status below is historical: the pinned V4 program is now deployed for an
+unaudited Devnet test-SOL pilot. Standard unbound Play Balance is configured;
+paid referral routing and awards remain disabled. The real Phantom cashout
+reliability gate and off-host backup custody remain open. Read the
+[current development check](v4-development-check-2026-09-29.md) and
+[pilot evidence](v4-devnet-pilot-2026-09-28.md) for the current boundaries.
+An external reviewer must inspect the exact source and binary before any paid
+route is enabled. New source changes require new hashes and retesting.
+
+The source pin table was refreshed on 29 September 2026 for the current
+internal engineering handoff, including changes made after the original
+packet. It identifies review inputs; it does not certify that an external
+reviewer has approved them. The immutable contract candidate bundle and its
+manifest retain their original hashes.
 
 The staged Devnet-key V4 contract ELF is 1,300,104 bytes with SHA-256
 `e8ad8cc923cff7f47ceb2aa852d292114c31cf93eb49e6b5d492d4521fd0ffd8`.
@@ -29,46 +38,46 @@ header match.
 | File | SHA-256 |
 | --- | --- |
 | `apps/engine/src/referral-v4-sponsor-close-absence.ts` | `98632a684953cfcd0af49ea881a0189b63de6dad24c2cfcc33916df5552842e2` |
-| `apps/engine/src/referral-v4-sponsor-absence.ts` | `d951f91b6a642f8601b2e49177b2d38291f477fe8b68628ff190d7ab88499628` |
+| `apps/engine/src/referral-v4-sponsor-absence.ts` | `0be3de545867bd93c1f49379e6bb7f973117520da687065812cbc64d11fd5417` |
 | `apps/engine/src/referral-v4-sponsor-ledger.ts` | `225f954d912c7a0e641361aef3ad38ddcaffc7c1a50ad9ed6ba6188200e5fd4d` |
-| `apps/engine/src/referral-v4-sponsor-receipt.ts` | `d1ed6dab5ed0846142a8cffe226e967833a02ebc2b50e95c4b4b50cb146e0a85` |
+| `apps/engine/src/referral-v4-sponsor-receipt.ts` | `6fc5daabaf36e0545566185739761a37f1c8d273f05a468ad2cd7442a863ea7a` |
 | `apps/engine/src/v4-unbound-play-placement.ts` | `df3b2798a6dfdbe27fbe2afaa87889a941e968ddf81fc2d6b9f199fc94a57d86` |
 | `apps/engine/test/v4-unbound-play-placement.test.ts` | `61f1502d323cf5ffd5d4d875cd8ba39a35cd23f3f92f89e5839849dc8c4c4f2d` |
-| `apps/engine/src/v4-unbound-play-quote.ts` | `b4abd55bd2e8ce5d0a779b938520a1e71d80c803ce18e9f520517c5ef4e2e779` |
+| `apps/engine/src/v4-unbound-play-quote.ts` | `05aabd287589edc934a732770e1f4b78ecd2b7544496a44726a4d312bea6532a` |
 | `apps/engine/src/v4-unbound-play-admission.ts` | `36d2ecb949019947e95b5e9cb8fd5523151efe1dd0f270d6201683d1df20d990` |
-| `apps/engine/src/v4-unbound-play-lifecycle.ts` | `b604a01d229d0c9d71c68f715c296e95073ea589b550ce311a729418f8299150` |
-| `apps/engine/test/v4-unbound-play-quote.test.ts` | `0882c1df9f0c3a40f6945fac2a2eb9e373bd14b29cf26a779d90eff509c457db` |
-| `apps/engine/test/v4-unbound-play-receipt.test.ts` | `27db4123d612300c2618cdf1cbd9d09ec881de75a66ce7e2daf0f909221c955a` |
+| `apps/engine/src/v4-unbound-play-lifecycle.ts` | `7a585178faa2ca4fafb1fba2e3b9b21bbe49647533cb04ad0d826bd36e24725c` |
+| `apps/engine/test/v4-unbound-play-quote.test.ts` | `0d74a28125a22be5dc53dafd6eb27589db803a7e1406a6ec34557349a1f3b864` |
+| `apps/engine/test/v4-unbound-play-receipt.test.ts` | `06fe64842613dde21a23b7924c3bfc4dead60a3da862628c52fee5cf74b98351` |
 | `apps/engine/src/referral-v4-sponsor-worker-lock.ts` | `1d27ecaecef193fafe3b1f0e59f808024129540191ecf17641d1cc6d59c55e32` |
 | `apps/engine/test/referral-v4-sponsor-worker-lock.test.ts` | `ea5964bb24a5ce62dfec7cabb78e3a658480311380614e8e7ea7a8649ae0a1bf` |
-| `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `77060741400760786b995aa080415ed14aa8221968f057199d229668410bd022` |
+| `apps/engine/src/referral-v4-sponsor-serial-worker.ts` | `a3f126689e21e2ac097af975744063f392c9a148115d4d7d906dd7d3d2966f5d` |
 | `apps/engine/src/referral-v4-sponsor-local-signer.ts` | `59035b08256bddc320cf7a408f5c363db75bf8267098f5a5c8726a14a6c00bae` |
 | `apps/engine/src/referral-v4-sponsor-sender.ts` | `7efa63a483579cfb39f5be48c5ed7b721bcb6adfa87fb94b50f5ff3ac94bb56b` |
-| `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `d35c1e065ddfc02fb22d61a334c5f764a8b5e3809911562a7e13237bb785496e` |
+| `apps/engine/src/referral-v4-sponsor-lifecycle.ts` | `cb7fb58c64c3100e9275969a8f9d0f8485bd26574370dcd4c4da52e1187c9d8a` |
 | `apps/engine/src/referral-v4-close-proof.ts` | `41154cdb7a827e131acd2634f4d2de8fed76e98f832d64517fde38c1ae668289` |
 | `apps/engine/src/referral-v4-close-maintenance.ts` | `36c4830d26b7e45a4a8f1c9942cc5f1f7b1ad40cbfadf0fb5eeadc5a1c6b517c` |
 | `apps/engine/src/run-v4-close-maintenance.ts` | `b82f76a4ba629e0545ba80cfd5f7bf4ee7870f34bf14ccc09ddccb47ce9d6878` |
-| `apps/engine/src/referral-v4-sponsor-recovery.ts` | `cea9fb4b289d0e23c194bde354214bd285ddea172b6b3655afdb63e3e06721e3` |
-| `apps/engine/test/referral-v4-sponsor-recovery.test.ts` | `0d8050e10bf81d060d45bfbf3774216f4f1965aa47743c82bc1e394ca70de9bf` |
+| `apps/engine/src/referral-v4-sponsor-recovery.ts` | `81ada3d6934ed1b1b844428352d1ad521f9523d2d43aed70dc5294a0962c0ef7` |
+| `apps/engine/test/referral-v4-sponsor-recovery.test.ts` | `4cc70c2fac4ba06a26db68971d76a0a74060aeee576d23664e658360315cd5cd` |
 | `apps/engine/test/referral-v4-close-maintenance.test.ts` | `8c91efa50ea4b3afe21f86b962eabc2483c9bf85efc7935dce11bfc8f6c3965c` |
 | `apps/engine/src/referral-v4-close-retry.ts` | `94a7c3fe390b06b63604b10b0e848a3f619db05c7a32a649ca5d1a3c970b4752` |
-| `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `693175f44efc75a5b11d9f8deb0844c3124d4a8d536e329deb9f11547e094b75` |
-| `apps/engine/src/v4-unbound-placement-ingress.ts` | `d5e1e3824a2304d57689d71c319e82d3045a2aad84c8aad7ac481a4bbfef4a7d` |
+| `apps/engine/src/referral-v4-dual-rpc-quote.ts` | `51415109de4c7ea25a9f258cb0597d4cc5286a67df72ffa539d18470b6ce3f93` |
+| `apps/engine/src/v4-unbound-placement-ingress.ts` | `e59bb21dc07e0c574d1c3c264206ccd37b9bd71a5c88340b02d7883af3dd10d6` |
 | `apps/engine/src/referral-v4-placement-ingress.ts` | `e858f5dc792e13bbe5bcb64a5cbe760f1271bb0513d2e4969616d3fd1dcf6612` |
 | `apps/engine/test/referral-v4-placement-ingress.test.ts` | `7683af0d490d832da3b5ef3bff6a485bf2b7296afe5fc563738bd9322c3f06c8` |
-| `apps/engine/test/referral-v4-placement-http.test.ts` | `d2e7cc6c10883d34f5cec899ff7ce4bf310bae3d7a15c9d27796e383b06d34c8` |
-| `apps/engine/src/referral-v4-placement-witness.ts` | `fc72545dc2116a6d6b0e690279697890613b8ba55b770b5929e34b8dc50296c0` |
-| `apps/engine/test/referral-v4-placement-witness.test.ts` | `b605a0fb04023f73ffb6f45357e733c8e1d3c885eacf297fc724bd02ac763f6c` |
+| `apps/engine/test/referral-v4-placement-http.test.ts` | `0ae378f4579bb815156d41e437e9a7bc7765248343a387ba5b3a28052b9263de` |
+| `apps/engine/src/referral-v4-placement-witness.ts` | `20d51b1338798dc48fd6c9f19fe29182c11fe02a5322b95c159c2fdcf8037dfe` |
+| `apps/engine/test/referral-v4-placement-witness.test.ts` | `bab96f3f1b89746977dfcceaaadce9d53910b33934439d07e3312d9ac0a9f0c5` |
 | `apps/engine/src/referral-v4-deployment-gate.ts` | `75ff97dac0a451be77f9f5d2a4b5ec0911c99194b8a0ce4edd6c922c7e56b4f1` |
 | `apps/engine/test/referral-v4-deployment-gate.test.ts` | `f6446647ecb7f826ae5cd7a581dc50dd0645fc54e6dd9b9ab4a65657576f3532` |
 | `apps/engine/src/referral-v4-archival-header.ts` | `df85c45a16e9054b27bbfc1a13610b3617922ed0f0dca1823efcb9dfc3f4bc70` |
 | `apps/engine/test/referral-v4-archival-header.test.ts` | `6d1622a70140c0cdb769862b4a34593ff466274fb51051b23fc01a543cce1f8c` |
-| `apps/engine/src/referral-v4-runtime.ts` | `c4a2bb0b1aaccce8b7d7917ea120597874383bc55088df3fc6216ccb5618cc5c` |
+| `apps/engine/src/referral-v4-runtime.ts` | `ca274ec42cdcb87d7e87e94814fd39ed379e4b750731e1138a38fc5e5a4def0d` |
 | `apps/engine/src/solana.ts` | `a24cb4934b0ff89d6e9212db5ad926915e6c317af2516f5245af50fc2a1077bd` |
 | `apps/engine/src/v4-cutover-runtime.ts` | `0fb4063613182147f46f42322fab66d354dace97726438385499648d11b42e25` |
 | `apps/engine/test/referral-v4-runtime.test.ts` | `9400cd980c20647f436d1fea782a6a3f896ce76dd1c91e0128dd7464f6ab98ce` |
 | `apps/engine/src/v4-engine-config.ts` | `77e47c1314831f130c68366ff745bec265fd1d2343761a5ddb0fe8b93fcc1763` |
-| `apps/engine/src/main-v4-candidate.ts` | `4091e788e205109d785af301c84d7ef5135a3c79fdc9ce182e3715b26b892c27` |
+| `apps/engine/src/main-v4-candidate.ts` | `ec63c716deee08cc014f9dd5170bfa66012449e403a29df38332ce2ba9da738f` |
 | `apps/engine/src/operator-lease-heartbeat.ts` | `18310370a5e2305e759c19abd8e0cb84e9c325fbea4618e38b18ff3c76e0b026` |
 | `apps/engine/test/operator-lease-heartbeat.test.ts` | `f8ee4d96170e6e27cd865401a09c78bd2d761d909454b6cabff73ce10dd7dc10` |
 | `apps/engine/test/v4-engine-config.test.ts` | `91847b75af4056537f4e0aabb6f8088df6e541d68be366759095f90884d9d634` |
@@ -85,10 +94,10 @@ header match.
 | `apps/engine/test/referral-v4-sponsor-retention.test.ts` | `6556779cd01a9b7a448e0d64d131c9c8f074c70ae90f23e45beb830da48361f8` |
 | `apps/engine/src/programdata-guard.ts` | `6d7cc48af7aba757ddba1f3f1f37849258802be90ccfc9487c149ec578e850d0` |
 | `apps/engine/src/main.ts` | `74ccaa150ee4d18cf0499356bf55cebf26957fa0fd44a4a9ef8e4f03858ae22c` |
-| `apps/engine/src/api.ts` | `7d376623cd279e93751908eedb7959136c3d6f40a35d5cbb17e5842c2fa05e9f` |
-| `apps/engine/test/api.test.ts` | `1638f93294f8b05014164c3ae0060994577fd6ac0a9df1d96dc8f85840594a99` |
+| `apps/engine/src/api.ts` | `5ac9b61b311391b6d6d616085ec2d014eb6cbaa2bc6d729605483704bff5ab59` |
+| `apps/engine/test/api.test.ts` | `a56b2026beecbcd339bc2413061cd3e5e770d5b5afc332ac1aef330ce22dde47` |
 | `apps/engine/src/controller.ts` | `d2f8a43adcdec552ece659954e11caa6101b52ace53bf04c0dc12be739de1c1b` |
-| `apps/engine/test/controller.test.ts` | `612c63f36e5295923c6051f1efc9ae2ba1d07f3d93d943e938b76d819d871c82` |
+| `apps/engine/test/controller.test.ts` | `4ddf400d1d9e5556ff35917cb0604e0383773466768690bec5d94e9c13dea053` |
 | `apps/engine/src/mixed-v4-settlement.ts` | `b58e47344f463498d167b667695ec6209b6913c709c04cf020375a0285b1cc7b` |
 | `apps/engine/src/mixed-v4-settlement-executor.ts` | `0a9b045b8efd694c44f0485b2ba83c621feb30727d73a799b6be8b5f87681776` |
 | `apps/engine/src/mixed-v4-settlement-receipt.ts` | `dc595691249cf01365ea385a4edfe9bcf0a85ce72b6811d51b8815711f2dea12` |
@@ -113,28 +122,28 @@ header match.
 | `tests/contract-referral-v4.localnet.test.mjs` | `6e06771568fe388ae13139433f16e596958882e90f92f6c2a1546197863c4d0d` |
 | `apps/engine/src/referral-v4-cashout-inspector.ts` | `7305fd7bf21f55f846e955ea59f52f55995496f83ad09be71c9b2d9da3fbebf0` |
 | `apps/engine/test/referral-v4-cashout-inspector.test.ts` | `37d8b433da368ed57363012b10b3b89546909bc277048953f2ea5af8942bbf7c` |
-| `apps/engine/src/referral-v4-cashout-quote.ts` | `ac123e028a85d8804f642537aff59e4f9efc15c92c6b3f741790a5d94911e7b1` |
+| `apps/engine/src/referral-v4-cashout-quote.ts` | `92bc6b19d3450b8f684d268f1986dbf2f0cffe96e0993dc3be572ef3187ef3d6` |
 | `apps/engine/src/referral-v4-cashout-ticket.ts` | `ed6b19cef6122e41c9a986d8c84101408f0806b3fd448ceedf628ddfbfc9d89d` |
 | `apps/engine/src/referral-v4-cashout-click-auth.ts` | `4a68e0d41dd00c178d3ad581c5a0cb75c0dba26011550631c624337bdc3029c8` |
-| `apps/engine/src/referral-v4-cashout-ticket-pool.ts` | `349b04ce4ada4fdd45cd77f4cd7695cae701751125f8db8b933d52b329261aec` |
+| `apps/engine/src/referral-v4-cashout-ticket-pool.ts` | `efb4db809f1d835fd7b5c6debda52b97d7bca31e401abbc3594ff597fe1ac47d` |
 | `apps/engine/src/referral-v4-cashout-lifecycle.ts` | `be381b5df1e3967ccafec3bd63f8369bbe3ec6c8ca0752074a7103366235f94f` |
 | `apps/engine/src/referral-v4-cashout-proof.ts` | `acde1bc62f009436a061e210ad53325f8576a8bbffac1a60c001fb7a4692d3fc` |
 | `apps/engine/src/referral-v4-cashout-retry.ts` | `edf2a51c925ef43a6825a3dfe2a170dc685dd497c436043a36c78649f7b0ad16` |
 | `apps/engine/test/referral-v4-close-proof.test.ts` | `7bbe33ad84cd23fc05edf6ee5d98ea66ad92157a42b721267cbfdef59013bd8d` |
-| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `c83469a3e45885b12686cd2891e1ac587287613892c7519aa12c625ed1af74f6` |
+| `apps/engine/test/referral-v4-cashout-quote.test.ts` | `7db8b8195356dcb65a978fdcfc85ac5e879d6587e496d4e8fa75f03442fe33e7` |
 | `apps/engine/test/referral-v4-cashout-click-auth.test.ts` | `102a2f9b0926c627caa8abb766a59efeb62237fb1ba4405d02f33a849950ea76` |
-| `apps/web/src/lib/play-session.ts` | `286851fa5055a35683cedeb7a11801e328a07b8eac9fcff42a04331e11d4a583` |
+| `apps/web/src/lib/play-session.ts` | `1e2450678c8ab496d307c2946e15848856ae025ed0dd3244f30febe6ee196ece` |
 | `apps/web/src/lib/v4-placement-session.test.ts` | `b4a64a718ae548068ea6880efee37e7f76d09a307c9dd2dffd0abc6d7bb8e294` |
-| `apps/web/src/lib/v4-unbound-placement.ts` | `9e0866102ce79f765680e4cdc8fd91ddf9566d15dd1c07951aff9e0213f25078` |
-| `apps/web/src/lib/v4-unbound-placement.test.ts` | `7d563736457b22b9d3444bf462c7acb33548bf023f87cf2b079016c3e328cabc` |
-| `apps/web/src/lib/v4-unbound-cashout.ts` | `00198d0b55199962a1ad6f6d42703f4558755f2ff3b9f88b0963ce2abf5eca4b` |
-| `apps/web/src/lib/v4-unbound-cashout.test.ts` | `277361ccf1958a988e113c5e7a09986fcbbe88784a57322c17cb41c780d2bc7b` |
-| `apps/web/src/lib/v4-unbound-play-flow.ts` | `2a11e3ca68d5c39b27cb2419ed2ac4567bcec0f3bcc2d313b95a8b2e2926b223` |
-| `apps/web/src/lib/v4-unbound-owner-cashout.ts` | `5623651c84d1cb8fde9f9bf92ef01a93c4c0d25357c71b8c4c5b6db3ebe24e29` |
+| `apps/web/src/lib/v4-unbound-placement.ts` | `975ce05a7e846034cd67f46fc07397c7435ef3f1b8226baf11e29a1bcf6ab470` |
+| `apps/web/src/lib/v4-unbound-placement.test.ts` | `ee2f6ed28fa354a044de6177cee69e762bbfc0dfba36f12a42d7b3bdc091c240` |
+| `apps/web/src/lib/v4-unbound-cashout.ts` | `e7e75f6bfe1ef61589cdc02da31e880cd2a32c6c7c2fd79cfe86462560f539b0` |
+| `apps/web/src/lib/v4-unbound-cashout.test.ts` | `75471e7aeba9322cb9e49a7aab5d4f4d8aa08c10136e429090f23479000db055` |
+| `apps/web/src/lib/v4-unbound-play-flow.ts` | `dc4a9137dce4973c905afd9950510a832991c3e3a50bf179bf9b441f05442054` |
+| `apps/web/src/lib/v4-unbound-owner-cashout.ts` | `e4b2450df40f0ffa6571aaab09927dbdb10d57146307523f2a3587012ffec8c8` |
 | `apps/web/src/lib/v4-unbound-position.ts` | `9eb014c11d4b829e20c5d51a41c8e71ca70dfbc5069d6d285dd83a778bf20ca3` |
 | `apps/web/src/lib/v4-unbound-position.test.ts` | `ad61bf6119cda7a9ffc05ea17836d702746455b58374c2f872fa0b28619b24c5` |
-| `apps/web/src/lib/v4-placement-client.ts` | `f42634fd1eb34a028b5454dd8a0f403412704f46812794af43c506195a3b4701` |
-| `apps/web/src/lib/v4-placement-client.test.ts` | `de67f16189532a6c155fd8cf6238047c8872e4a143a5a0a4a39e2f5759ec0669` |
+| `apps/web/src/lib/v4-placement-client.ts` | `c3eccfc2afb1dc118214849acfcaab7fe5a16b763ae9c04d83502821fd35abe1` |
+| `apps/web/src/lib/v4-placement-client.test.ts` | `a0d9452e98cb1c93de6f87bf055307fbafb5b058745b2042d2d048c8006a265f` |
 | `apps/web/src/lib/v4-play-position.ts` | `8b3c5cedc6abcec401dcb9466fb81ce7f99e9ff359babd83c2c010555b375e79` |
 | `apps/web/src/lib/v4-play-position.test.ts` | `5807f7f313f06848861a5d21a22e176112fe03e18ff6bd13cb3d9532cd19daa3` |
 | `apps/web/src/lib/v4-play-route.ts` | `9ca9243209891000a5703974ed0526b429dff7a557095d94eb18d01ecfb1e4aa` |
@@ -143,25 +152,25 @@ header match.
 | `apps/web/src/lib/v4-any-play-position.test.ts` | `877ede4f53a7b761ad0598a13135d3131015355405dea5943a4913c7995415a0` |
 | `apps/web/src/lib/v4-bet-proof.ts` | `6e98562c38863547740899013c5e92cb42300b5a4fa54cab5bb7558074f625d6` |
 | `apps/web/src/lib/v4-bet-proof.test.ts` | `d1d1097a14c22c43fbb6a90fd72fca3fab6d4defbdf79604005034dca34ec72e` |
-| `apps/web/src/lib/v4-owner-cashout.ts` | `0083abf33bbd096ccc709c742d11465d27561e10310a60f1f7679fcd3f278b51` |
-| `apps/web/src/lib/v4-owner-cashout.test.ts` | `100e5715f81b370b37148ea5a327ea54c9093ff12b5e2be41b76b41fcbe12dc9` |
-| `apps/web/src/lib/v4-play-flow.ts` | `f25b2b7892efe68a9911a216087ff35b50312a7929566a57e01cd5b8f8743c93` |
-| `apps/web/src/lib/v4-play-flow.test.ts` | `481da57b4c4afdcb197f14ff484143f0a312545a74fb6660f1f4e7c7a59fc113` |
+| `apps/web/src/lib/v4-owner-cashout.ts` | `0cb049f38c2eeca5fcfade89b3fb39f2af706f9f6bff16db521c319ad74908fe` |
+| `apps/web/src/lib/v4-owner-cashout.test.ts` | `b0847ac0fa598db0d0835b1165109588f73da86fa195612e7f2170be2d2c5811` |
+| `apps/web/src/lib/v4-play-flow.ts` | `969fb41d48c92ad8989082a69752d165e6e40b33c2d5ed82e9e60a7cd3762d83` |
+| `apps/web/src/lib/v4-play-flow.test.ts` | `5595dffb09d04262ce92d90fc96ba5c601350cfd1d8b8972d4cfc0fbc2036a8c` |
 | `apps/web/src/lib/v4-game-activation.ts` | `4cb47ca519ba246bf1eecc52cf71f482a6e48ba627f73528cde31448af60055c` |
 | `apps/web/src/lib/v4-game-activation.test.ts` | `5ccc6d53795bc13da632087f563e63f9a0ec0ef214735cba10d39aff10853823` |
 | `apps/web/src/lib/v4-game-browser.ts` | `4f120d0d76ce3848db5ec5bbe8aca4380385dfbcb96a13a129440d2561748d06` |
-| `apps/web/src/components/dashboard.tsx` | `5fadb592c4cdf0945e214fb7f4bf6b137f643d82cf960046c8b56caa32949ced` |
-| `apps/web/src/components/v4-play-balance-panel.tsx` | `316eebf346e4e172d8756dfcce85ae317bb46e5d7f655e021a4a9bd572901cb3` |
-| `apps/web/src/components/fairness-verifier.tsx` | `a44ae0c30963166e858db7f3d1957484b2e967a5adc871c79a69c9f9f11ca420` |
-| `apps/web/src/components/play-balance-panel.module.css` | `d8c5ee4d6017a28eba4cb71da01f74e316f800068f42e63e38674e5848269ae8` |
-| `apps/web/src/app/vaporwave.css` | `ef3f6a2dbe9516032e353eec0067b0887da88765265afbd702d74847d28e1a42` |
-| `apps/web/src/components/referrals-page.tsx` | `13ddd0b7be4d30a094352e4123056de3c3e477f620f3878f2b7e232e5b395321` |
+| `apps/web/src/components/dashboard.tsx` | `b99e12ec876d0ba59038a2b70f13554e2a79b6cc83f1111d815acb316726cb2f` |
+| `apps/web/src/components/v4-play-balance-panel.tsx` | `bc1471efefd5e3f2572340956d4799d58325fe40b8f47344b098b71d6e988278` |
+| `apps/web/src/components/fairness-verifier.tsx` | `cc00af78b5671aaf4655c97759ae8c32e4d0889bfa571d4ce6d6a72251c691c2` |
+| `apps/web/src/components/play-balance-panel.module.css` | `d77622ad0099f1aad5aa217cb21e2110784cb45c37f8a8ef8f9998527b935f3c` |
+| `apps/web/src/app/vaporwave.css` | `d37a17051ad53ebc272665453b261bbd722343b1b25552dab02810e0ea3415c4` |
+| `apps/web/src/components/referrals-page.tsx` | `d467182f3d930f5d31ac37b4977099c170ea0096c3e17de4bb303d2efa20ce57` |
 | `apps/web/src/lib/v4-referral-stats.ts` | `6d1ddae457e1e8f8702964fd5efbeacf079773c15598bdc8366b790af5cc4395` |
 | `apps/web/src/lib/v4-referral-stats.test.ts` | `c436644f4add414ca27e812645947a64422db84c5466a9adefffdab308661390` |
 | `apps/web/src/lib/v4-referral-claim.ts` | `0f1762c126537f596dba82555626a7e1711be5244bb4d5fc32de9854ebd7a9d2` |
 | `apps/web/src/lib/v4-referral-claim.test.ts` | `067e51d26feed81bef15f53ee90505dc0a6b5a9a929fc70132ce6b468d132517` |
-| `apps/web/src/lib/http-transaction.ts` | `ac3cfcdfc1a5fa5c86a514cc3c6f355c8c0bb4f026b92585624b61f0f8ba8585` |
-| `apps/web/src/lib/http-transaction.test.ts` | `312d9f83d787aec0eda50d68276a49c86448d3407e0caa929e732ace82967f06` |
+| `apps/web/src/lib/http-transaction.ts` | `b122bb97e94946283f781affd3f98541dbe76f16d8698d353466f49e23fa6a1b` |
+| `apps/web/src/lib/http-transaction.test.ts` | `c7d85a98db7c90010de9b666b64fd96da5c6cebab2f7333b3308d3a5cf78b404` |
 | `apps/web/src/lib/local-rpc-proxy.ts` | `a5e288766d7dcbea1f215eff769b4d3cf3a65a4b688d6056543085687ca56baa` |
 | `apps/web/src/lib/local-rpc-proxy.test.ts` | `b9d55ff31bece77fafbd08d450164b31502d12e1c7d93b8a74a5aa430f09c461` |
 | `apps/web/src/lib/v4-game-browser.test.ts` | `5591f805fd6f5bae25b218206cb5c3eb6a785e8fa26872097f05cb0e6d5e5c46` |
@@ -169,10 +178,10 @@ header match.
 | `apps/web/src/lib/engine.ts` | `84ac45dda3a4bff80685643421700a491bc0f4fbd1466995af19e040bad6d5cd` |
 | `apps/web/scripts/sync-idl.mjs` | `74a38461e7c176437b18f0e3d57995aed319c2eb93840aadad2f43f24b7e7ddc` |
 | `apps/web/public/idl/crash_bankroll.v4.candidate.json` | `7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea` |
-| `apps/web/src/lib/play-session.test.ts` | `3ded77fa3b3fd78356abcce6dc0177e33e8eda11c1c4ab98f77fccb8b0a34c88` |
-| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `dc10ef0aaa9d2aa83f77fcdeb8038522a0af89b9f62f0cb04ec03d6080472eef` |
-| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `f275d44ac72cb4bfd38fa19e5310c58cd67b6b0383f1271683edb2400df0b805` |
-| `apps/web/src/lib/v4-cashout-snapshot.ts` | `7b06512f73a5b848f3b4ab1feff59a31921ece8245669feff4d82c9fee269d9f` |
+| `apps/web/src/lib/play-session.test.ts` | `b709518f595fdcccda18912e09ead39e445c3a4896b6b4a34a1f57ec7a6e855b` |
+| `apps/web/src/lib/v4-cashout-ticket-client.ts` | `21f263551b5701a849335d69a1672b731f346b584d9117d4481d45c3fee9f776` |
+| `apps/web/src/lib/v4-cashout-ticket-client.test.ts` | `c2c8af2619e93ed4dd338b1c4b0bf23121f1416cefb6a3fba03e08aef8d2fb95` |
+| `apps/web/src/lib/v4-cashout-snapshot.ts` | `b1566876b16acfcf8c8f852e66b50341d15be15566c0135711bb42eefcacab35` |
 | `apps/web/package.json` | `40aa6f44cc49b6eb8fad6716026b94cfa2de13f35c64c9c4b35d629eaebfdbae` |
 | `package-lock.json` | `d435d76f67fe72adf66a219d4e0fc05503dc3c9fe8462e320df65c4a82e19010` |
 | `scripts/backup-v4-sponsor-journal.mjs` | `4f822c37dcfc62542fcb2e6853cdf24b90faa97589473f2f877b4eacd7f91ae6` |
@@ -207,6 +216,16 @@ header match.
 | `review-candidates/v4-devnet-2026-09-27/crash_bankroll.so` | `e8ad8cc923cff7f47ceb2aa852d292114c31cf93eb49e6b5d492d4521fd0ffd8` |
 | `review-candidates/v4-devnet-2026-09-27/crash_bankroll.devnet.json` | `7d37f18b1626aafc20d11d93e2c410e740aa1766335a404342a6684e9c8e8eea` |
 | `review-candidates/v4-devnet-2026-09-27/crash_bankroll.localnet.json` | `acb00cdb92820e4bcfcd0ed94593e9cfcf44b85d3d868f6c30b237ad601ab770` |
+| `apps/engine/test/referral-v4-sponsor-receipt.test.ts` | `aef2df6b874d88045f8bf95e128915c8b9b0e20dd89e9e19e2d71bc5608fdf55` |
+| `apps/web/src/app/docs/docs.module.css` | `3459a97717b6cd1ed74a877ce28ce261f8850d8918e71768673e0867acca884a` |
+| `apps/web/src/app/providers.tsx` | `58315722423f611c411ec1d8cd6e789450f34ddc2a59b10b2cbe59a40199d90f` |
+| `apps/web/src/components/bankroll-metrics-panel.tsx` | `60ff2a009f0557f167c8c2b8b890003b9eddbd54bb21836aaa756a6dfc0922c2` |
+| `apps/web/src/components/docs-page.tsx` | `d997c76bcfab4de7a219bb0f70fa1c4cdf2201f797248ccb01caa654498a100e` |
+| `apps/web/src/lib/game-leave-guard.ts` | `8b40e394a07526b07939614d57a0701118ebc24ec5638a2351a615b747716868` |
+| `apps/web/src/components/page-controls.module.css` | `e3c7e18507a9ae23afd06857ad7ed76cb546c0115116bb50ec39b75695e88669` |
+| `apps/web/src/components/v4-play-memory-provider.tsx` | `63880e3771a08a557f824186b3275d0f7ade918fe184bb87970f92a618a6cbe4` |
+| `apps/web/src/lib/in-memory-play-lifecycle.ts` | `d17c181f41cdc0a6d13661b6c02709ff61b8ed418af1595f404f6eb7b430c9dd` |
+| `apps/web/src/lib/in-memory-play-lifecycle.test.ts` | `476c2f4a9b96a2fecf9fc8f16994d2b08b5174b0bac7a189e8d6bff043d236c4` |
 
 ## Questions for the independent reviewer
 

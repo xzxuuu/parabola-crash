@@ -1,4 +1,5 @@
 .main { padding-bottom: 88px; }
+.main :is(a, summary):focus-visible, .section:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; }
 .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 30px; padding: 38px 0 42px; border-bottom: 1px solid var(--line); }
 .kicker, .toc > span, .sectionHeading > span, .factGrid span { color: var(--cyan); font: 800 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .15em; }
 .hero h1 { margin: 11px 0 10px; color: var(--text); font-size: clamp(45px, 5.5vw, 72px); font-weight: 780; line-height: 1.04; letter-spacing: -.075em; }

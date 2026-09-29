@@ -12,7 +12,7 @@ const sections = [
 ] as const;
 
 function SectionHeading({ number, title, detail }: { number: string; title: string; detail: string }) {
-  return <div className={styles.sectionHeading}><span>{number}</span><div><h2>{title}</h2><p>{detail}</p></div></div>;
+  return <div className={styles.sectionHeading}><span aria-hidden="true">{number}</span><div><h2>{title}</h2><p>{detail}</p></div></div>;
 }
 
 function TextLink({ href, children }: { href: string; children: React.ReactNode }) {
@@ -32,13 +32,13 @@ export function DocsPage() {
       <div className={styles.layout}>
         <nav className={styles.toc} aria-label="Guide sections"><span>ON THIS PAGE</span>{sections.map((section) => <a key={section.id} href={`#${section.id}`}>{section.label}</a>)}</nav>
         <div className={styles.articles}>
-          <section className={styles.section} id="crash">
+          <section className={styles.section} id="crash" tabIndex={-1}>
             <SectionHeading number="01" title="Playing Crash" detail="The outcome stays sealed while cashout requests are open." />
             <ol className={styles.steps}>
-              <li><span>01</span><div><h3>Fund and enable Play Balance</h3><p>Connect a wallet, add SOL, and approve a temporary session with a per-bet limit, total spend limit, and expiry. The temporary key cannot withdraw SOL. Reloading or leaving Crash clears this page&apos;s key and requires another approval.</p></div></li>
-              <li><span>02</span><div><h3>Bet before the start slot</h3><p>Choose an amount and cashout cap, then click Place bet while betting is open. If that round’s safe click window has passed, Bet next round queues one attempt for the exact following round in this tab. You can cancel it; it expires after five minutes and never repeats. The session signs without a wallet popup, but the wager counts only if it lands on-chain before the start slot.</p></div></li>
-              <li><span>03</span><div><h3>Request cashout during the flight</h3><p>Stay on Crash until you cash out; leaving clears the popup-free ticket. Click Cash out while your cap window is open. The button says whether it can use the popup-free session or needs a wallet approval. A sent session click is single-use; the wallet backup is shown separately while its result is uncertain. The program records the multiplier from the transaction’s inclusion slot, so the moving graph is not a locked quote.</p></div></li>
-              <li><span>04</span><div><h3>Wait for reveal and settlement</h3><p>After the flight, the seed and the exact end-slot-plus-one Solana hash determine the crash point. A recorded request wins if its multiplier is at or below that point. The engine normally settles the bet into Play Balance without another signature; anyone can trigger settlement if it stalls.</p></div></li>
+              <li><span aria-hidden="true">01</span><div><h3>Fund and enable Play Balance</h3><p>Connect a wallet, add test SOL, and approve a temporary session with a per-bet limit, total spend limit, and expiry. The key cannot withdraw SOL and stays in this tab when you visit another site page. Reloading, closing the tab, disconnecting, or changing wallet or network clears it and requires another approval.</p></div></li>
+              <li><span aria-hidden="true">02</span><div><h3>Bet before the start slot</h3><p>Choose an amount and cashout cap, then click Place bet while betting is open. If that round’s safe click window has passed, Bet next round queues one attempt for the exact following round in this tab. You can cancel it; it expires after five minutes and never repeats. Leaving Crash cancels the queue. The session signs without a wallet popup, but the wager counts only if it lands on-chain before the start slot.</p></div></li>
+              <li><span aria-hidden="true">03</span><div><h3>Request cashout during the flight</h3><p>Return to Crash before your cashout cutoff; visiting another page does not request cashout for you. Click Cash out while your cap window is open. The button says whether it can use the popup-free session or needs a wallet approval. A sent session click is single-use; the wallet backup is shown separately while its result is uncertain. The program records the multiplier from the transaction’s inclusion slot, so the moving graph is not a locked quote.</p></div></li>
+              <li><span aria-hidden="true">04</span><div><h3>Wait for reveal and settlement</h3><p>After the flight, the seed and the exact end-slot-plus-one Solana hash determine the crash point. A recorded request wins if its multiplier is at or below that point. The engine normally settles the bet into Play Balance without another signature; anyone can trigger settlement if it stalls.</p></div></li>
             </ol>
             <div className={styles.note}><strong>A cap also sets your deadline.</strong> Once the scheduled multiplier passes the cap you chose for that bet, the program cannot accept a cashout request. Ticket preparation, relay, and network delays use up eligible slots.</div>
             <div className={styles.paragraphs}>
@@ -48,7 +48,7 @@ export function DocsPage() {
             <TextLink href="/game">Play on Devnet</TextLink>
           </section>
 
-          <section className={styles.section} id="bankroll">
+          <section className={styles.section} id="bankroll" tabIndex={-1}>
             <SectionHeading number="02" title="Bankroll shares" detail="Stakers supply SOL that backs player payouts." />
             <div className={styles.paragraphs}>
               <p>A deposit mints shares in your on-chain Position account. Shares represent a proportional claim on the vault’s <strong>current net asset value</strong>, rather than a fixed amount of SOL. The share price rises with settled player losses after the protocol fee and falls when players win.</p>
@@ -59,7 +59,7 @@ export function DocsPage() {
             <TextLink href="/vault">View the bankroll</TextLink>
           </section>
 
-          <section className={styles.section} id="verify">
+          <section className={styles.section} id="verify" tabIndex={-1}>
             <SectionHeading number="03" title="Verifying results" detail="Read the saved inputs and recalculate the outcome." />
             <div className={styles.paragraphs}>
               <p>The vault stores a seed commitment before bets. After cashouts close, the program captures the hash for one exact future Solana slot. The operator reveals the seed, and the program checks it against the commitment before calculating the crash point.</p>
@@ -70,7 +70,7 @@ export function DocsPage() {
             <TextLink href="/fairness">Verify a round or bet</TextLink>
           </section>
 
-          <section className={styles.section} id="invites">
+          <section className={styles.section} id="invites" tabIndex={-1}>
             <SectionHeading number="04" title="Invites" detail="Share a link now; rewards require a separate verified campaign." />
             <div className={styles.paragraphs}>
               <p>Share <code>/?ref=joe</code> using your handle, or use your wallet address as the code. Opening the link saves the invite for seven days. The player chooses whether to link before betting; a visit alone does not bind a wallet.</p>
@@ -82,7 +82,7 @@ export function DocsPage() {
             <TextLink href="/referrals">Manage your invite</TextLink>
           </section>
 
-          <section className={styles.section} id="faq">
+          <section className={styles.section} id="faq" tabIndex={-1}>
             <SectionHeading number="05" title="FAQ" detail="The details that matter when a round does not go as expected." />
             <div className={styles.faq}>
               <details><summary>What if I do not request cashout?</summary><p>After a valid reveal, that bet loses. A rising graph alone never records a cashout for you; the request must be signed and accepted on-chain during the eligible window.</p></details>

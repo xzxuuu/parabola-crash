@@ -10,24 +10,32 @@ import {
   currentClaimLamports, formatShareReturn, formatSignedSol, houseCoverageLabel, normalizeBankrollMetrics,
   type BankrollMetricsResponse,
 } from "@/lib/bankroll-metrics";
+import styles from "./page-controls.module.css";
 
 /** Performance is sourced from confirmed program accounts, not a promised rate. */
 export function BankrollMetricsPanel({ positionShares, programId }: { positionShares: string | null; programId: string | null }) {
   const [metrics, setMetrics] = useState<BankrollMetricsResponse | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     setMetrics(null);
+    setUnavailable(false);
+    setUnavailableReason(null);
     if (!engineUrl || !programId) { setUnavailable(true); return; }
     const expectedVault = vaultPda(new PublicKey(programId)).toBase58();
     let cancelled = false;
     let inFlight = false;
+    let requestController: AbortController | null = null;
     const refresh = async () => {
       if (inFlight || cancelled) return;
       inFlight = true;
+      const controller = new AbortController();
+      requestController = controller;
+      const deadline = window.setTimeout(() => controller.abort(), 12_000);
       try {
-        const response = await fetch(`${engineUrl}/api/bankroll`, { cache: "no-store" });
+        const response = await fetch(`${engineUrl}/api/bankroll`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) {
           const body = await response.json().catch(() => null) as { error?: unknown } | null;
           throw new Error(body?.error === "Solana RPC rate-limited bankroll verification; retry when its quota recovers"
@@ -41,13 +49,15 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
         if (!cancelled) { setMetrics(next); setUnavailable(false); setUnavailableReason(null); }
       } catch (error) {
         if (!cancelled) { setMetrics(null); setUnavailable(true);
-          setUnavailableReason(error instanceof Error ? error.message : "Account data unavailable."); }
-      } finally { inFlight = false; }
+          setUnavailableReason(controller.signal.aborted ? "Verification timed out. Retry the account check."
+            : error instanceof TypeError ? "Performance service unavailable. Retry the account check."
+            : error instanceof Error ? error.message : "Account data unavailable."); }
+      } finally { window.clearTimeout(deadline); requestController = null; inFlight = false; }
     };
     void refresh();
     const timer = setInterval(() => void refresh(), 30_000);
-    return () => { cancelled = true; clearInterval(timer); };
-  }, [programId]);
+    return () => { cancelled = true; requestController?.abort(); clearInterval(timer); };
+  }, [programId, retry]);
 
   const claim = metrics ? currentClaimLamports(positionShares, metrics.share.navLamports, metrics.share.supply) : null;
   const complete = metrics?.house.status === "complete";
@@ -68,11 +78,14 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
       : `Earlier rounds omitted; showing ${roundCount} recent rounds.`);
 
   return (
-    <section className="bankroll-performance panel" aria-label="Verified bankroll performance">
+    <section className={`bankroll-performance panel ${styles.performance}`} aria-label="Verified bankroll performance">
       <div className="bankroll-performance-header">
         <h3>Performance</h3>
-        <span className="bankroll-source-badge"><ShieldCheck size={15} /> CONFIRMED ACCOUNTS</span>
+        <span className="bankroll-source-badge"><ShieldCheck size={15} aria-hidden="true" /> CONFIRMED ACCOUNTS</span>
       </div>
+      <span className={styles.status} role="status">{unavailable
+        ? "Bankroll performance verification is unavailable."
+        : metrics ? "Bankroll account check completed." : "Checking bankroll accounts…"}</span>
       <div className="bankroll-performance-grid">
         <div className="bankroll-metric">
           <div className="bankroll-metric-label"><span>SETTLED GAME NET</span><Activity size={17} aria-hidden="true" /></div>
@@ -99,6 +112,7 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
       </div>
       <div className="bankroll-performance-foot">
         <span>{metrics ? `Vault, round and bet accounts · confirmed at slot ${metrics.asOfSlot}` : "Awaiting confirmed account data"}</span>
+        {unavailable && engineUrl && programId && <button type="button" className={styles.retry} onClick={() => setRetry((attempt) => attempt + 1)}>Retry verification</button>}
       </div>
     </section>
   );

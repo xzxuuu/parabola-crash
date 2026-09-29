@@ -4,6 +4,14 @@ This file is for a new Codex thread continuing development in
 `/Users/m/Desktop/gptcrash`. The user asked for ongoing building, polishing,
 auditing, and testing. It is a handoff, not evidence of production readiness.
 
+Continuation on 29 September: read
+[`docs/v4-development-check-2026-09-29.md`](docs/v4-development-check-2026-09-29.md)
+for the subsequent receipt/ticket timing fix, scoped cross-route session,
+accessibility changes, fresh chain/journal/backup evidence, and test results.
+The original handoff snapshots below remain historical. The real Phantom
+cashout gate is still open, and the Devnet engine was not restarted by this
+continuation. Recheck service state before assuming the local site is up.
+
 ## Start here
 
 - Private repository: `https://github.com/xzxuuu/parabola-crash.git`.

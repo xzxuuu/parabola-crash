@@ -1,0 +1,87 @@
+.verifyPage :is(a, button, input, textarea, summary):focus-visible,
+.invitePage :is(a, button, input, textarea, summary):focus-visible,
+.vaultControls :is(a, button, input):focus-visible,
+.performance button:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+
+.verifyPage :global(.proof-field code) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.verifyPage :global(.proof-field button) {
+  width: 36px;
+  height: 36px;
+}
+
+.verifyPage :global(.proof-export-button) {
+  min-height: 40px;
+}
+
+.invitePage :global(.referrals-bind-review) > strong,
+.invitePage :global(.referrals-pending) > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.manualCopy {
+  display: block;
+  width: 100%;
+  min-height: 68px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #79608d;
+  border-radius: 5px;
+  background: #110f20;
+  color: #e8d6ee;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.manualCopyHint {
+  display: block;
+  margin-top: 9px;
+  color: var(--amber);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.performance :global(.bankroll-performance-header) {
+  flex-wrap: wrap;
+}
+
+.performance :global(.bankroll-performance-grid) {
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+}
+
+.retry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid #655775;
+  border-radius: 4px;
+  background: #261d39;
+  color: var(--cyan);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+@media (pointer: coarse) {
+  .verifyPage :global(.proof-field button) {
+    width: 44px;
+    height: 44px;
+  }
+}

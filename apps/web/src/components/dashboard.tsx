@@ -27,6 +27,7 @@ import { RoundCountdown } from "./round-countdown";
 import { BankrollMetricsPanel } from "./bankroll-metrics-panel";
 import { PlayBalancePanel } from "./play-balance-panel";
 import playStyles from "./play-balance-panel.module.css";
+import pageStyles from "./page-controls.module.css";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 import { useEngine } from "@/lib/engine";
 import { formatMultiplier, formatSol, formatTime, parseMultiplierBps, shortAddress } from "@/lib/format";
@@ -486,25 +487,26 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
           <section className="page-heading vault-page-heading"><div><h1>Bankroll<span className="heading-period">.</span></h1><p>Deposit SOL for a share of game gains and losses.</p></div></section>
           <section className="bankroll-section" id="bankroll" aria-label="Manage shares">
             <div className="vault-grid">
-              <div className="vault-action panel">
+              <div className={`vault-action panel ${pageStyles.vaultControls}`}>
                 <div className="vault-position-summary"><span>Your shares</span><strong>{wallet.connected
                   ? chain.positionShares === null ? "Checking…" : `${formatSol(chain.positionShares)} shares`
                   : "Connect wallet"}</strong></div>
-                <div className="vault-tabs"><button type="button" aria-pressed={vaultMode === "deposit"} className={vaultMode === "deposit" ? "selected" : ""} onClick={() => {setVaultMode("deposit"); setVaultAmount("");}}><ArrowDownLeft size={16} /> Deposit</button><button type="button" aria-pressed={vaultMode === "withdraw"} className={vaultMode === "withdraw" ? "selected" : ""} onClick={() => {setVaultMode("withdraw"); setVaultAmount("");}}><ArrowUpRight size={16} /> Withdraw</button></div>
-                <div className="vault-form-body"><label className="field-label" htmlFor="vault-amount">{vaultMode === "deposit" ? "AMOUNT" : "SHARES"}<span>{vaultMode === "deposit" ? "SOL" : "SHARES"}</span></label>
-                  <div className="input-shell vault-input"><span className="sol-orb">{vaultMode === "deposit" ? "◎" : "◈"}</span><input id="vault-amount" type="number" min="0" step="any" inputMode="decimal" placeholder="0.00" value={vaultAmount} onChange={(event) => setVaultAmount(event.target.value)} /><button type="button" className="max-button" onClick={() => setVaultAmount(vaultMode === "deposit" ? chain.walletLamports ? atomicInput(BigInt(chain.walletLamports) > 10_000_000n ? BigInt(chain.walletLamports) - 10_000_000n : 0n) : "" : chain.positionShares ? atomicInput(BigInt(chain.positionShares)) : "")}>MAX</button></div>
-                  <div className="vault-wallet-row"><span>{vaultMode === "deposit" ? "Wallet balance" : "Your vault shares"}</span><strong>{vaultMode === "deposit" ? `${formatSol(chain.walletLamports)} SOL` : chain.positionShares === null ? "—" : formatSol(chain.positionShares)}</strong></div>
+                <div className="vault-tabs" role="group" aria-label="Bankroll action"><button type="button" disabled={chain.pending} aria-pressed={vaultMode === "deposit"} className={vaultMode === "deposit" ? "selected" : ""} onClick={() => {setVaultMode("deposit"); setVaultAmount("");}}><ArrowDownLeft size={16} aria-hidden="true" /> Deposit</button><button type="button" disabled={chain.pending} aria-pressed={vaultMode === "withdraw"} className={vaultMode === "withdraw" ? "selected" : ""} onClick={() => {setVaultMode("withdraw"); setVaultAmount("");}}><ArrowUpRight size={16} aria-hidden="true" /> Withdraw</button></div>
+                <form className="vault-form-body" onSubmit={(event) => { event.preventDefault(); if (canVault) void submitVault(); }}><label className="field-label" htmlFor="vault-amount">{vaultMode === "deposit" ? "DEPOSIT AMOUNT" : "SHARES TO REDEEM"}<span>{vaultMode === "deposit" ? "SOL" : "SHARES"}</span></label>
+                  <div className="input-shell vault-input"><span className="sol-orb" aria-hidden="true">{vaultMode === "deposit" ? "◎" : "◈"}</span><input id="vault-amount" type="text" inputMode="decimal" autoComplete="off" required disabled={chain.pending} aria-invalid={Boolean(vaultAmount.trim() && !validVaultAmount)} aria-describedby={`vault-wallet-balance${vaultActionHint ? " vault-action-status" : ""}${vaultAmount.trim() && !validVaultAmount ? " vault-amount-error" : ""}`} placeholder="0.00" value={vaultAmount} onChange={(event) => setVaultAmount(event.target.value)} /><button type="button" className="max-button" aria-label={vaultMode === "deposit" ? "Use wallet balance minus 0.01 SOL for fees and rent" : "Use all vault shares"} disabled={chain.pending || !wallet.connected || (vaultMode === "deposit" ? chain.walletLamports === null : chain.positionShares === null)} onClick={() => setVaultAmount(vaultMode === "deposit" ? chain.walletLamports ? atomicInput(BigInt(chain.walletLamports) > 10_000_000n ? BigInt(chain.walletLamports) - 10_000_000n : 0n) : "" : chain.positionShares ? atomicInput(BigInt(chain.positionShares)) : "")}>MAX</button></div>
+                  <div id="vault-wallet-balance" className="vault-wallet-row"><span>{vaultMode === "deposit" ? "Wallet balance" : "Your vault shares"}</span><strong>{vaultMode === "deposit" ? `${formatSol(chain.walletLamports)} SOL` : chain.positionShares === null ? "—" : formatSol(chain.positionShares)}</strong></div>
+                  {vaultAmount.trim() && !validVaultAmount && <p id="vault-amount-error" className="vault-action-status" role="status">Enter an amount greater than zero, with at most nine decimal places.</p>}
                   {validVaultAmount && chain.vaultAbiReady && <div className="vault-quote-preview" aria-live="polite">
                     {vaultQuoteView.quoted !== null && vaultQuoteView.minimum !== null ? <>
                       <div><span>ESTIMATED {vaultMode === "deposit" ? "SHARES" : "SOL OUT"}</span><strong>{formatSol(vaultQuoteView.quoted, 9)} {vaultMode === "deposit" ? "shares" : "SOL"}</strong></div>
                       <div><span>MINIMUM RECEIVED</span><strong>{formatSol(vaultQuoteView.minimum, 9)} {vaultMode === "deposit" ? "shares" : "SOL"}</strong></div>
                       {vaultMode === "deposit" && vaultQuoteView.immediateRedeemable !== null && <p>Redeem now: ~{formatSol(vaultQuoteView.immediateRedeemable, 9)} SOL. Quote allows 0.5% movement.</p>}
-                    </> : <p role="alert">{vaultQuoteView.error || chain.vaultQuoteError || "Reading the current vault exchange rate…"}</p>}
+                    </> : <p role={vaultQuoteView.error || chain.vaultQuoteError ? "alert" : "status"}>{vaultQuoteView.error || chain.vaultQuoteError || "Reading the current vault exchange rate…"}</p>}
                   </div>}
                   {entryLossTooHigh && <p className="vault-entry-warning" role="alert">Immediate redemption would return under 99% of this deposit. Deposits are paused.</p>}
-                  <button className="secondary-button" disabled={!canVault} onClick={submitVault}>{chain.pending ? "Confirm in wallet..." : vaultMode === "deposit" ? "Deposit SOL" : "Withdraw shares"}<ArrowRight size={17} /></button>
-                  {vaultActionHint && <p className="vault-action-status" role="status">{vaultActionHint}</p>}
-                </div>
+                  <button type="submit" className="secondary-button" disabled={!canVault}>{chain.pending ? "Confirm in wallet..." : vaultMode === "deposit" ? "Deposit SOL" : "Withdraw shares"}<ArrowRight size={17} aria-hidden="true" /></button>
+                  {vaultActionHint && <p id="vault-action-status" className="vault-action-status" role="status">{vaultActionHint}</p>}
+                </form>
               </div>
               <div className="vault-overview panel">
                 <div className="vault-overview-top"><div><h3>Vault equity</h3></div><div className="vault-icon"><Landmark size={23} /></div></div>

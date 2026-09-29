@@ -2,6 +2,19 @@
 
 PARABOLA is a full-stack, **unaudited prototype** of a SOL crash game backed by a shared staking vault. It includes an Anchor program, a slot-aware round engine with an encrypted reverse seed chain, a Next.js player and LP interface, and an independent browser verifier. The default program ID and tracked deployment key are **localnet test fixtures with a public private key**. Do not deploy them or fund them on a public network. A separate devnet build and private deployment key are supported for test SOL only.
 
+**Current Devnet pilot:** the separately pinned V4 program serves standard,
+unbound Play Balance wagers for test SOL only. Paid referral routing and awards
+are disabled; a link or deposit earns no reward. The real Phantom popup-free
+cashout reliability gate remains open. Read [the transition handoff](transidition.md),
+[the current development check](docs/v4-development-check-2026-09-29.md),
+[the browser cashout audit](docs/v4-browser-cashout-audit-2026-09-28.md), and
+[the V4 engine configuration](docs/v4-engine-candidate-config.md) before
+operating the pilot. The V2 deployment instructions below are historical.
+`scripts/start-devnet-engine.sh` and the default engine npm commands run the
+legacy V2 entry point; they must not be used against the deployed V4 program.
+Recheck chain state, the existing journal, backup freshness, and the user's
+supervised-test choice before starting a process that can open rounds.
+
 The game uses *sealed rounds*: during flight a player signs a cashout request at the multiplier determined by its **on-chain inclusion slot**. The crash result becomes knowable only after the cashout window, when the exact `end_slot + 1` SlotHashes value is captured and the committed seed is revealed. The live graph is a quote schedule, not an authoritative real-time outcome.
 
 A cashout request is the player's final required transaction. It records a quote, not a guaranteed win. After reveal, the engine submits permissionless settlement transactions; the program sends a winning payout straight from the vault to the player's wallet. The player has no claim deadline. An unresolved bet prevents the next round from opening, and the 50-slot interval after final settlement is for LP exits. If the engine stops, another participant can trigger settlement or a timeout refund, but payment may be delayed until someone submits that transaction. Redundant cranks are required before a real-value launch.
@@ -85,7 +98,10 @@ NAV, and the house vault; no SOL referral payout is live on Devnet. Reported bet
 activity may be incomplete and is not an earnings balance. See the linked
 design documents for the funding, abuse, and launch gates.
 
-## Devnet test deployment
+## Historical V2 Devnet test deployment
+
+This section records the earlier V2 deployment. Use the V4 pilot and engine
+configuration linked above for current release pins and operational gates.
 
 The devnet build embeds a separate program ID, `9gVRGtjJ6kcP7d86Xy9ZdfCNqnKyz79PEANBmbqZogcB`, behind the `devnet` Cargo feature. The current V2 timing upgrade finalized at slot **504468708**. Its 689,920-byte ELF SHA-256 is `5d0ebc121af6b9bb7f9cc0db44189bd6e293c47d45b649d9cbd425bdfefecbbd`; the full finalized ProgramData SHA-256 is `ebefa5f8bb2f808e482008de0e934dae74155bc0feb9b48ed87e820b42ea3f03`. The ABI and tracked/served V2 IDL are unchanged from the earlier V2 deployment at slot **504423576**. The matching private program key and the admin, operator, LP, and player test keys stay under ignored `target/devnet` with restricted permissions. Back up the program/admin keys and encrypted seed database together before relying on this deployment. The localnet fixture binary and services remain separate.
 
