@@ -30,6 +30,19 @@ export interface BankrollMetricsResponse {
   };
 }
 
+/** A verified window is not a lifetime earnings figure unless the scan says so. */
+export function houseCoverageLabel(house: BankrollMetricsResponse["house"]): string {
+  if (house.status !== "complete") return "VERIFICATION UNAVAILABLE";
+  if (house.rounds.length === 0) return house.allHistory
+    ? "NO SETTLED ROUNDS" : "NO VERIFIED SETTLED ROUNDS · PARTIAL HISTORY";
+  const newest = house.rounds[0]!.roundId;
+  const oldest = house.rounds[house.rounds.length - 1]!.roundId;
+  const range = `#${oldest}${newest === oldest ? "" : `–#${newest}`}`;
+  return house.allHistory
+    ? `ALL SETTLED ROUNDS ${range}`
+    : `VERIFIED ROUNDS ${range} · PARTIAL HISTORY`;
+}
+
 function signedInteger(text: string): bigint {
   if (!/^-?(0|[1-9]\d*)$/.test(text)) throw new Error("invalid signed on-chain amount");
   return BigInt(text);

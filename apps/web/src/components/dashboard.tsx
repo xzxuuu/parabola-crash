@@ -479,6 +479,9 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
           <section className="bankroll-section" id="bankroll" aria-label="Manage shares">
             <div className="vault-grid">
               <div className="vault-action panel">
+                <div className="vault-position-summary"><span>Your shares</span><strong>{wallet.connected
+                  ? chain.positionShares === null ? "Checking…" : `${formatSol(chain.positionShares)} shares`
+                  : "Connect wallet"}</strong></div>
                 <div className="vault-tabs"><button type="button" aria-pressed={vaultMode === "deposit"} className={vaultMode === "deposit" ? "selected" : ""} onClick={() => {setVaultMode("deposit"); setVaultAmount("");}}><ArrowDownLeft size={16} /> Deposit</button><button type="button" aria-pressed={vaultMode === "withdraw"} className={vaultMode === "withdraw" ? "selected" : ""} onClick={() => {setVaultMode("withdraw"); setVaultAmount("");}}><ArrowUpRight size={16} /> Withdraw</button></div>
                 <div className="vault-form-body"><label className="field-label" htmlFor="vault-amount">{vaultMode === "deposit" ? "AMOUNT" : "SHARES"}<span>{vaultMode === "deposit" ? "SOL" : "SHARES"}</span></label>
                   <div className="input-shell vault-input"><span className="sol-orb">{vaultMode === "deposit" ? "◎" : "◈"}</span><input id="vault-amount" type="number" min="0" step="any" inputMode="decimal" placeholder="0.00" value={vaultAmount} onChange={(event) => setVaultAmount(event.target.value)} /><button type="button" className="max-button" onClick={() => setVaultAmount(vaultMode === "deposit" ? chain.walletLamports ? atomicInput(BigInt(chain.walletLamports) > 10_000_000n ? BigInt(chain.walletLamports) - 10_000_000n : 0n) : "" : chain.positionShares ? atomicInput(BigInt(chain.positionShares)) : "")}>MAX</button></div>
@@ -492,17 +495,17 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
                   </div>}
                   {entryLossTooHigh && <p className="vault-entry-warning" role="alert">Immediate redemption would return under 99% of this deposit. Deposits are paused.</p>}
                   <button className="secondary-button" disabled={!canVault} onClick={submitVault}>{chain.pending ? "Confirm in wallet..." : vaultMode === "deposit" ? "Deposit SOL" : "Withdraw shares"}<ArrowRight size={17} /></button>
-                  {vaultActionHint && <p className="action-hint">{vaultActionHint}</p>}
+                  {vaultActionHint && <p className="vault-action-status" role="status">{vaultActionHint}</p>}
                 </div>
               </div>
               <div className="vault-overview panel">
-                <div className="vault-overview-top"><div><h3>Staker equity</h3></div><div className="vault-icon"><Landmark size={23} /></div></div>
+                <div className="vault-overview-top"><div><h3>Vault equity</h3></div><div className="vault-icon"><Landmark size={23} /></div></div>
                 <div className="vault-big-number">{vault?.stakerNavLamports !== undefined ? formatSol(vault.stakerNavLamports, 2) : "—"}<span> SOL</span></div>
                 <div className="vault-rule" />
                 <div className="vault-stat-row"><span>Gross balance</span><strong>{vault?.vaultLamports !== undefined ? `${formatSol(vault.vaultLamports)} SOL` : "—"}</strong></div>
                 <div className="vault-stat-row"><span>Reserved payouts</span><strong>{vault?.lockedExposureLamports !== undefined ? `${formatSol(vault.lockedExposureLamports)} SOL` : "—"}</strong></div>
                 <div className="vault-stat-row"><span>Total shares</span><strong>{vault?.shareSupply !== undefined ? formatSol(vault.shareSupply) : "—"}</strong></div>
-                <div className="vault-callout"><ShieldCheck size={17} /><span>Players are paid from this vault; shares can lose value. Withdrawals need free SOL and pause until bets settle. The next round then waits at least 50 slots.</span></div>
+                <div className="vault-callout"><ShieldCheck size={17} /><span>Shares gain or lose value with settled play. Withdrawals wait for free SOL and settled bets. <Link href="/docs#bankroll">How it works <ArrowUpRight size={12} /></Link></span></div>
               </div>
             </div>
           </section>

@@ -14,6 +14,8 @@ import { decodePlayBetAccount, PLAY_BET_ACCOUNT_BYTES } from "@/lib/play-bet-acc
 import { playBetPda } from "@/lib/play-session";
 import { portableFairnessProofJson } from "@/lib/portable-fairness-proof";
 import { readV4BetProof } from "@/lib/v4-bet-proof";
+import { copyVerificationText, LatestVerificationRequest,
+  verificationModeFromSearch, type VerificationMode } from "@/lib/verifier-ui";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 
 type Proof = {
@@ -29,6 +31,7 @@ type Proof = {
 
 type BetProof = {
   address: string;
+  roundAddress: string;
   betType: "Wallet bet" | "Play balance bet" |
     "V4 invite wallet" | "V4 invite Play balance" |
     "V4 standard Play balance";
@@ -42,22 +45,32 @@ type BetProof = {
   ok: boolean;
   errors: string[];
   portableProof: string;
+  commitment: string;
+  seed: string | null;
+  slotHash: string | null;
+  digest: string | null;
 };
 
 function MonoField({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
-  return <div className="proof-field"><span>{label}</span><div><code>{value}</code><button aria-label={`Copy ${label}`} onClick={async () => { await navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1600); }}>{copied ? <Check size={14} /> : <Copy size={14} />}</button></div></div>;
+  const [copyFailed, setCopyFailed] = useState(false);
+  useEffect(() => { setCopied(false); setCopyFailed(false); }, [value]);
+  return <div className="proof-field"><span>{label}</span><div><code title={value}>{value}</code><button type="button" aria-label={`Copy ${label}`} onClick={async () => {
+    const ok = await copyVerificationText(navigator.clipboard, value);
+    setCopied(ok); setCopyFailed(!ok);
+    if (ok) setTimeout(() => setCopied(false), 1600);
+  }}>{copied ? <Check size={14} /> : <Copy size={14} />}</button></div>{copyFailed && <small role="status">Copy unavailable. Select the value above.</small>}</div>;
 }
 
 function CopyProof({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
-  return <button type="button" className="proof-export-button" onClick={async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    } catch { setCopied(false); }
-  }}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copied" : "Copy proof JSON"}</button>;
+  const [copyFailed, setCopyFailed] = useState(false);
+  useEffect(() => { setCopied(false); setCopyFailed(false); }, [value]);
+  return <><button type="button" className="proof-export-button" onClick={async () => {
+    const ok = await copyVerificationText(navigator.clipboard, value);
+    setCopied(ok); setCopyFailed(!ok);
+    if (ok) setTimeout(() => setCopied(false), 1600);
+  }}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copied" : copyFailed ? "Copy unavailable" : "Copy proof JSON"}</button>{copyFailed && <textarea className="proof-manual-copy" readOnly aria-label="Proof JSON for manual copy" value={value} onFocus={(event) => event.currentTarget.select()} />}</>;
 }
 
 export function FairnessVerifier() {
@@ -65,6 +78,7 @@ export function FairnessVerifier() {
   const { rounds, connectionStatus, state } = useEngine();
   const live = connectionStatus === "live" && state?.status === "ok";
   const [roundId, setRoundId] = useState("");
+  const [mode, setMode] = useState<VerificationMode>("round");
   const [proof, setProof] = useState<Proof | null>(null);
   const [betAddress, setBetAddress] = useState("");
   const [betProof, setBetProof] = useState<BetProof | null>(null);
@@ -73,12 +87,15 @@ export function FairnessVerifier() {
   const [error, setError] = useState<string | null>(null);
   const [betError, setBetError] = useState<string | null>(null);
   const latestLoaded = useRef(false);
+  const roundRequest = useRef(new LatestVerificationRequest());
+  const betRequest = useRef(new LatestVerificationRequest());
   const programId = configuredProgramId();
   const network = process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet";
   const explorerSuffix = network === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(network)}`;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    setMode(verificationModeFromSearch(window.location.search));
     const requested = params.get("round");
     if (requested && /^\d+$/.test(requested)) {
       setRoundId(requested);
@@ -90,8 +107,14 @@ export function FairnessVerifier() {
       void verifyBet(requestedBet);
     }
   }, []);
+  useEffect(() => () => {
+    roundRequest.current.invalidate();
+    betRequest.current.invalidate();
+  }, []);
   useEffect(() => {
-    if (!latestLoaded.current && !roundId && !new URLSearchParams(window.location.search).has("round")) {
+    if (!latestLoaded.current && !roundId &&
+        !new URLSearchParams(window.location.search).has("round") &&
+        verificationModeFromSearch(window.location.search) === "round") {
       const latest = rounds.find((round) => round.phase === "revealed");
       if (latest) {
         latestLoaded.current = true;
@@ -102,6 +125,7 @@ export function FairnessVerifier() {
   }, [rounds, roundId]);
 
   async function verify(selectedRoundId = roundId) {
+    const request = roundRequest.current.begin();
     setProof(null);
     setError(null);
     if (!programId) { setError("Configure NEXT_PUBLIC_PROGRAM_ID to verify an on-chain round."); return; }
@@ -135,14 +159,17 @@ export function FairnessVerifier() {
           computedCommitment: verification.computedCommitment,
           digest: verification.digest, errors: verification.errors },
       });
-      setProof({ roundId: selectedRoundId, address: address.toBase58(), commitment,
-        seed, slotHash, crashBps, verification, portableProof });
+      if (roundRequest.current.isCurrent(request)) setProof({ roundId: selectedRoundId,
+        address: address.toBase58(), commitment, seed, slotHash, crashBps,
+        verification, portableProof });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Verification failed.");
-    } finally { setWorking(false); }
+      if (roundRequest.current.isCurrent(request)) setError(
+        cause instanceof Error ? cause.message : "Verification failed.");
+    } finally { if (roundRequest.current.isCurrent(request)) setWorking(false); }
   }
 
   async function verifyBet(selectedBetAddress = betAddress) {
+    const request = betRequest.current.begin();
     setBetProof(null);
     setBetError(null);
     if (!programId) { setBetError("Configure NEXT_PUBLIC_PROGRAM_ID to verify a bet."); return; }
@@ -158,7 +185,8 @@ export function FairnessVerifier() {
       if ([234, 298].includes(betInfo.data.length) ||
           process.env.NEXT_PUBLIC_V4_GAME_ENABLED === "true" &&
             betInfo.data.length === 186) {
-        setBetProof(await verifyV4Bet(address));
+        const result = await verifyV4Bet(address);
+        if (betRequest.current.isCurrent(request)) setBetProof(result);
         return;
       }
       const coder = new BorshAccountsCoder(await loadProgramIdl());
@@ -221,12 +249,18 @@ export function FairnessVerifier() {
           computedCrashBps: roundVerification?.computedCrashBps ?? null,
           digest: roundVerification?.digest ?? null, errors },
       });
-      setBetProof({ address: address.toBase58(), betType: isPlayBet ? "Play balance bet" : "Wallet bet",
+      if (betRequest.current.isCurrent(request)) setBetProof({ address: address.toBase58(),
+        roundAddress: roundAddress.toBase58(), betType: isPlayBet ? "Play balance bet" : "Wallet bet",
         roundId, player: player.toBase58(), stakeLamports, requestedBps, payoutLamports,
         expectedPayoutLamports: settlement.expectedPayoutLamports,
-        roundState, ok: errors.length === 0, errors, portableProof });
-    } catch (cause) { setBetError(cause instanceof Error ? cause.message : "Bet verification failed."); }
-    finally { setBetWorking(false); }
+        roundState, ok: errors.length === 0, errors, portableProof,
+        commitment: hex(round.seedCommitment),
+        seed: roundState === "revealed" ? hex(round.revealedSeed) : null,
+        slotHash: roundState === "revealed" ? hex(round.entropyHash) : null,
+        digest: roundVerification?.digest ?? null });
+    } catch (cause) { if (betRequest.current.isCurrent(request)) setBetError(
+      cause instanceof Error ? cause.message : "Bet verification failed."); }
+    finally { if (betRequest.current.isCurrent(request)) setBetWorking(false); }
   }
 
   async function verifyV4Bet(address: PublicKey): Promise<BetProof> {
@@ -308,7 +342,7 @@ export function FairnessVerifier() {
         computedCrashBps: roundVerification?.computedCrashBps ?? null,
         digest: roundVerification?.digest ?? null, errors },
     });
-    return { address: address.toBase58(),
+    return { address: address.toBase58(), roundAddress: position.round.toBase58(),
       betType: evidence.route === "referral" ? "V4 invite Play balance"
         : evidence.route === "wallet-referral" ? "V4 invite wallet"
           : "V4 standard Play balance",
@@ -317,21 +351,31 @@ export function FairnessVerifier() {
       requestedBps: position.requestedBps,
       payoutLamports: position.payout.toString(),
       expectedPayoutLamports: settlement.expectedPayoutLamports,
-      roundState, ok: errors.length === 0, errors, portableProof };
+      roundState, ok: errors.length === 0, errors, portableProof,
+      commitment: hex(round.seedCommitment),
+      seed: roundState === "revealed" ? hex(round.revealedSeed) : null,
+      slotHash: roundState === "revealed" ? hex(round.entropyHash) : null,
+      digest: roundVerification?.digest ?? null };
   }
 
   return <div className="site-frame verifier-page">
     <SiteHeader live={live} />
     <main id="main-content" tabIndex={-1} className="verifier-main">
       <PrototypeNotice />
-      <div className="verifier-hero"><h1>Verify<span className="heading-period">.</span></h1><p>Recalculate a round or payout from this site&apos;s Solana RPC.</p></div>
-      <div className="verifier-grid">
-        <section className="verify-card panel"><h2>Round</h2><label className="field-label" htmlFor="round-id">ROUND ID</label><div className="input-shell"><Hash size={17} color="#8ce8f3" /><input id="round-id" type="text" inputMode="numeric" pattern="[0-9]*" value={roundId} onChange={(event) => setRoundId(event.target.value)} placeholder="e.g. 42" /></div><button className="primary-button verify-button" onClick={() => void verify()} disabled={working || !programId}>{working ? "Checking chain..." : "Verify round"}<Search size={17} /></button>{error && <div className="verification-error" role="alert"><CircleAlert size={17} />{error}</div>}{!programId && <div className="verification-hint">Program not configured. Set NEXT_PUBLIC_PROGRAM_ID after deployment.</div>}</section>
-        <section className="verify-results panel"><div className="verify-results-top"><h2>Result</h2><ShieldCheck size={23} color="#8ce8f3" /></div>{proof ? <><div className={`proof-verdict ${proof.verification.ok ? "passed" : "failed"}`}><div className="proof-verdict-icon">{proof.verification.ok ? <Check size={23} /> : <CircleAlert size={23} />}</div><div><strong>{proof.verification.ok ? "Math matches" : "Verification failed"}</strong><span>{proof.verification.ok ? "Finalized account values returned by this site's RPC agree with the formula." : proof.verification.errors.join(" · ")}</span></div></div><div className="proof-comparison"><div><span>RPC RESULT</span><strong>{formatMultiplier(proof.crashBps, 4)}</strong></div><div><span>RECALCULATED</span><strong>{formatMultiplier(proof.verification.computedCrashBps, 4)}</strong></div></div><MonoField label="ROUND ACCOUNT" value={proof.address} /><MonoField label="SEED COMMITMENT" value={proof.commitment} /><MonoField label="REVEALED SEED" value={proof.seed} /><MonoField label="POSTFLIGHT SLOT HASH" value={proof.slotHash} />{proof.verification.digest && <MonoField label="CRASH DIGEST" value={proof.verification.digest} />}<div className="proof-export-row"><CopyProof value={proof.portableProof} /><span>Compare with another finalized RPC.</span></div><a className="explorer-link" href={`https://explorer.solana.com/address/${proof.address}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect round on Solana Explorer <ArrowUpRight size={17} /></a></> : <div className="proof-empty"><LockKeyhole size={34} /><strong>No result yet</strong><p>Choose a revealed round.</p></div>}</section>
+      <div className="verifier-hero"><h1>Verify<span className="heading-period">.</span></h1><p>Check a round or settled bet against finalized Solana accounts.</p></div>
+      <div className="verify-mode-switch" role="group" aria-label="Proof type">
+        <button type="button" aria-pressed={mode === "round"} onClick={() => setMode("round")}>Round</button>
+        <button type="button" aria-pressed={mode === "bet"} onClick={() => setMode("bet")}>Bet payout</button>
       </div>
-      <details className="verify-method-details"><summary>How it works</summary><section className="verify-method"><div><span>COMMIT</span><p>The round stores a hash of the hidden seed before betting.</p></div><div><span>ENTROPY</span><p>After the flight, the program captures a future slot hash. Validators may influence it.</p></div><div><span>REVEAL</span><p>The browser checks the seed and recomputes the crash point.</p></div></section></details>
+      {mode === "round" && <>
+        <div className="verifier-grid">
+          <section className="verify-card panel"><h2>Round</h2><label className="field-label" htmlFor="round-id">ROUND ID</label><div className="input-shell"><Hash size={17} color="#8ce8f3" /><input id="round-id" type="text" inputMode="numeric" pattern="[0-9]*" value={roundId} onChange={(event) => { roundRequest.current.invalidate(); setWorking(false); setProof(null); setError(null); setRoundId(event.target.value); }} placeholder="e.g. 42" /></div><button className="primary-button verify-button" onClick={() => void verify()} disabled={working || !programId}>{working ? "Checking chain…" : "Verify round"}<Search size={17} /></button>{error && <div className="verification-error" role="alert"><CircleAlert size={17} />{error}</div>}{!programId && <div className="verification-hint">Program not configured for verification.</div>}</section>
+          <section className="verify-results panel"><div className="verify-results-top"><h2>Result</h2><ShieldCheck size={23} color="#8ce8f3" /></div>{proof ? <><div className={`proof-verdict ${proof.verification.ok ? "passed" : "failed"}`}><div className="proof-verdict-icon">{proof.verification.ok ? <Check size={23} /> : <CircleAlert size={23} />}</div><div><strong>{proof.verification.ok ? "Math matches" : "Verification failed"}</strong><span>{proof.verification.ok ? "Finalized RPC account values agree with the formula." : proof.verification.errors.join(" · ")}</span></div></div><div className="proof-comparison"><div><span>RPC RESULT</span><strong>{formatMultiplier(proof.crashBps, 4)}</strong></div><div><span>RECALCULATED</span><strong>{formatMultiplier(proof.verification.computedCrashBps, 4)}</strong></div></div><MonoField label="ROUND ACCOUNT" value={proof.address} /><MonoField label="SEED COMMITMENT" value={proof.commitment} /><MonoField label="REVEALED SEED" value={proof.seed} /><MonoField label="POSTFLIGHT SLOT HASH" value={proof.slotHash} />{proof.verification.digest && <MonoField label="CRASH DIGEST" value={proof.verification.digest} />}<div className="proof-export-row"><CopyProof value={proof.portableProof} /><span>Compare with another finalized RPC.</span></div><a className="explorer-link" href={`https://explorer.solana.com/address/${proof.address}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect round on Solana Explorer <ArrowUpRight size={17} /></a></> : <div className="proof-empty"><LockKeyhole size={34} /><strong>No result yet</strong><p>Choose a revealed round.</p></div>}</section>
+        </div>
+        <details className="verify-method-details"><summary>How it works</summary><section className="verify-method"><div><span>COMMIT</span><p>The round stores a hash of the hidden seed before betting.</p></div><div><span>ENTROPY</span><p>After the flight, the program captures a future slot hash. Validators may influence it.</p></div><div><span>REVEAL</span><p>The browser checks the seed and recomputes the crash point.</p></div></section></details>
+      </>}
+      {mode === "bet" && <section className="bet-verifier panel"><div className="bet-verifier-heading"><h2>Bet payout</h2><ShieldCheck size={23} color="#8ce8f3" /></div><div className="bet-verify-row"><div className="input-shell"><Hash size={17} color="#8ce8f3" /><input aria-label="Bet account address" type="text" value={betAddress} onChange={(event) => { betRequest.current.invalidate(); setBetWorking(false); setBetProof(null); setBetError(null); setBetAddress(event.target.value); }} placeholder="Bet account address" /></div><button className="secondary-button" disabled={!programId || !betAddress.trim() || betWorking} onClick={() => void verifyBet()}>{betWorking ? "Checking…" : "Verify bet"}<Search size={16} /></button></div><p className="bet-retention-note">Available while the bet account remains on-chain.</p>{betError && <div className="verification-error" role="alert"><CircleAlert size={17} />{betError}</div>}{betProof && <div className="bet-proof-result"><div className={`proof-verdict ${betProof.ok ? "passed" : "failed"}`}><div className="proof-verdict-icon">{betProof.ok ? <Check size={21} /> : <CircleAlert size={21} />}</div><div><strong>{betProof.ok ? "Payout math matches" : "Bet verification failed"}</strong><span>{betProof.ok ? `${betProof.roundState === "cancelled" ? "Refund" : "Settlement"} arithmetic matches this site's RPC values.` : betProof.errors.join(" · ")}</span></div></div><div className="proof-comparison"><div><span>RPC PAYOUT</span><strong>{formatSol(betProof.payoutLamports, 9)} SOL</strong></div><div><span>RECALCULATED</span><strong>{formatSol(betProof.expectedPayoutLamports, 9)} SOL</strong></div></div><div className="bet-proof-meta"><span>{betProof.betType}</span><span>Round #{betProof.roundId}</span><span>Stake {formatSol(betProof.stakeLamports, 9)} SOL</span><span>{betProof.requestedBps > 0 ? `Requested ${formatMultiplier(betProof.requestedBps, 4)}` : "No cashout request"}</span></div><MonoField label="BET ACCOUNT" value={betProof.address} /><MonoField label="PLAYER" value={betProof.player} /><MonoField label="ROUND ACCOUNT" value={betProof.roundAddress} /><MonoField label="SEED COMMITMENT" value={betProof.commitment} />{betProof.seed && <MonoField label="REVEALED SEED" value={betProof.seed} />}{betProof.slotHash && <MonoField label="POSTFLIGHT SLOT HASH" value={betProof.slotHash} />}{betProof.digest && <MonoField label="CRASH DIGEST" value={betProof.digest} />}<div className="proof-export-row"><CopyProof value={betProof.portableProof} /><span>Compare account bytes with another finalized RPC.</span></div><a className="explorer-link" href={`https://explorer.solana.com/address/${betProof.address}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet on Solana Explorer <ArrowUpRight size={17} /></a></div>}</section>}
       <div className="trust-limit" id="trust-limits"><CircleAlert size={18} /><p><strong>Proof limit:</strong> this checks arithmetic on finalized account bytes reported by this site&apos;s configured RPC. It does not independently prove canonical transaction history, timely capture, or unbiased entropy. Compare the copied bytes with another finalized RPC or archival node. <a href="/docs/fairness.md" target="_blank" rel="noreferrer">Details <ArrowUpRight size={13} /></a></p></div>
-      <section className="bet-verifier panel"><div className="bet-verifier-heading"><h2>Bet payout</h2><ShieldCheck size={23} color="#8ce8f3" /></div><div className="bet-verify-row"><div className="input-shell"><Hash size={17} color="#8ce8f3" /><input aria-label="Bet account address" type="text" value={betAddress} onChange={(event) => setBetAddress(event.target.value)} placeholder="Bet account address" /></div><button className="secondary-button" disabled={!programId || !betAddress.trim() || betWorking} onClick={() => void verifyBet()}>{betWorking ? "Checking..." : "Verify bet"}<Search size={16} /></button></div><p className="bet-retention-note">Available while the bet account remains on-chain.</p>{betError && <div className="verification-error" role="alert"><CircleAlert size={17} />{betError}</div>}{betProof && <div className="bet-proof-result"><div className={`proof-verdict ${betProof.ok ? "passed" : "failed"}`}><div className="proof-verdict-icon">{betProof.ok ? <Check size={21} /> : <CircleAlert size={21} />}</div><div><strong>{betProof.ok ? "Payout math matches" : "Bet verification failed"}</strong><span>{betProof.ok ? `${betProof.roundState === "cancelled" ? "Refund" : "Settlement"} arithmetic matches this site's RPC values.` : betProof.errors.join(" · ")}</span></div></div><div className="proof-comparison"><div><span>RPC PAYOUT</span><strong>{formatSol(betProof.payoutLamports, 9)} SOL</strong></div><div><span>RECALCULATED</span><strong>{formatSol(betProof.expectedPayoutLamports, 9)} SOL</strong></div></div><div className="bet-proof-meta"><span>{betProof.betType}</span><span>Round #{betProof.roundId}</span><span>Stake {formatSol(betProof.stakeLamports, 9)} SOL</span><span>{betProof.requestedBps > 0 ? `Requested ${formatMultiplier(betProof.requestedBps, 4)}` : "No cashout request"}</span></div><div className="proof-export-row"><CopyProof value={betProof.portableProof} /><span>Compare account bytes with another finalized RPC.</span></div><a className="explorer-link" href={`https://explorer.solana.com/address/${betProof.address}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet on Solana Explorer <ArrowUpRight size={17} /></a></div>}</section>
     </main>
     <SiteFooter />
   </div>;

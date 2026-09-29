@@ -7,7 +7,7 @@ import { engineUrl } from "@/lib/engine";
 import { formatSol } from "@/lib/format";
 import { vaultPda } from "@/lib/solana-program";
 import {
-  currentClaimLamports, formatShareReturn, formatSignedSol, normalizeBankrollMetrics,
+  currentClaimLamports, formatShareReturn, formatSignedSol, houseCoverageLabel, normalizeBankrollMetrics,
   type BankrollMetricsResponse,
 } from "@/lib/bankroll-metrics";
 
@@ -52,11 +52,8 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
   const claim = metrics ? currentClaimLamports(positionShares, metrics.share.navLamports, metrics.share.supply) : null;
   const complete = metrics?.house.status === "complete";
   const roundCount = metrics?.house.rounds.length ?? 0;
-  const newest = metrics?.house.rounds[0]?.roundId;
   const oldest = metrics?.house.rounds[roundCount - 1]?.roundId;
-  const windowLabel = roundCount > 0
-    ? `${metrics?.house.allHistory ? "ALL" : "SETTLED"} ROUNDS #${oldest}${newest !== oldest ? `–#${newest}` : ""}`
-    : "NO SETTLED ROUNDS";
+  const windowLabel = metrics ? houseCoverageLabel(metrics.house) : "VERIFYING ACCOUNTS";
   const bondSlash = complete ? metrics.house.operatorBondSlashedLamports : null;
   const gameNet = complete && bondSlash !== null && metrics.house.netToSharesLamports !== null
     ? (BigInt(metrics.house.netToSharesLamports) - BigInt(bondSlash)).toString()
@@ -64,7 +61,7 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
   const pendingNote = metrics?.house.pendingNewestRoundId
     ? `Round #${metrics.house.pendingNewestRoundId} pending. `
     : "";
-  const historyScope = pendingNote + (metrics?.house.allHistory || oldest === "0"
+  const historyScope = pendingNote + (metrics?.house.allHistory
     ? ""
     : metrics?.house.truncatedReason
       ? `Earlier rounds omitted: ${metrics.house.truncatedReason}.`
@@ -78,7 +75,7 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
       </div>
       <div className="bankroll-performance-grid">
         <div className="bankroll-metric">
-          <div className="bankroll-metric-label"><span>NET TO SHARES</span><Activity size={17} aria-hidden="true" /></div>
+          <div className="bankroll-metric-label"><span>SETTLED GAME NET</span><Activity size={17} aria-hidden="true" /></div>
           <strong>{complete ? formatSignedSol(metrics.house.netToSharesLamports, 6) : "—"}</strong>
           <span className="bankroll-metric-period">{complete ? windowLabel : metrics || unavailable ? "VERIFICATION UNAVAILABLE" : "VERIFYING ACCOUNTS"}</span>
           <p>{complete
@@ -88,10 +85,10 @@ export function BankrollMetricsPanel({ positionShares, programId }: { positionSh
             : metrics?.house.reason || (unavailable ? unavailableReason || "Account data unavailable." : "Checking settled bets…")}</p>
         </div>
         <div className="bankroll-metric">
-          <div className="bankroll-metric-label"><span>SHARE VALUE</span><TrendingUp size={17} aria-hidden="true" /></div>
+          <div className="bankroll-metric-label"><span>SHARE VALUE CHANGE</span><TrendingUp size={17} aria-hidden="true" /></div>
           <strong>{metrics ? formatShareReturn(metrics.share.returnPpm) : "—"}</strong>
           <span className="bankroll-metric-period">SINCE FIRST SHARE MINT</span>
-          <p>Game results change share value. No fixed dividend or APR; this is not your personal return.{metrics?.share.pendingSettlement ? " Open bets may change it." : ""}</p>
+          <p>Historical vault return, not your personal return or a promised rate.{metrics?.share.pendingSettlement ? " Open bets may change it." : ""}</p>
         </div>
         {positionShares !== null && <div className="bankroll-metric bankroll-metric-claim">
           <div className="bankroll-metric-label"><span>YOUR SHARES VALUE</span><ShieldCheck size={17} aria-hidden="true" /></div>
