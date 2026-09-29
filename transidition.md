@@ -22,33 +22,33 @@ and the original-hash expiry evidence review, is recorded in
 
 ## Homepage redesign — 30 September 2026
 
-The homepage was redesigned from clean `main` at `236f7ee` at the user's
-request. It now has oversized type, a deterministic neon orbital SVG,
-a separate advisory engine readout, three route cards, a commit/request/reveal
-explanation, and a verification callout. Homepage styles live in
-`apps/web/src/components/landing.module.css`; shared financial flows are
-unchanged. The orbital graphic is explicitly an illustration, carries no
-live quote, and uses only a one-second entrance that stops under reduced
-motion. The pilot notice, test-SOL loss language, proof limits, and disabled
-referral rewards remain visible.
+The initial homepage redesign was committed as `a1bb8c3`. The user's subsequent
+review requested two participation routes, a liquid curve, and less copy. The
+revision started from clean `main` at that commit. The homepage now presents
+**Crash and Bankroll** under “One protocol. Two ways in.” Verify and Guide are
+supporting links. The third card, process section, and proof callout were
+removed. A decorative liquid SVG follows a parabolic centerline, carries no
+live quote, and disables its brief entrance under reduced motion. Homepage
+styles remain scoped to `apps/web/src/components/landing.module.css`.
 
-The new `landing-feed.ts` presentation helper hides stale/degraded values,
-distinguishes a fresh feed with no round from a sealed result, rejects invalid
-reported identity/multiplier/window data, and labels a revealed result as
-reported advisory evidence. It displays no synthesized quote and changes no
-feed age, sponsor, protocol, or recovery predicate.
+The unaudited/test-SOL notice, concise loss language, proof limits, and saved
+invite's no-reward statement remain. The `landing-feed.ts` helper is unchanged:
+it hides stale/degraded values, distinguishes a fresh feed with no round from
+a sealed result, rejects invalid reported data, and labels a revealed result
+as reported advisory evidence. The feed renders only its status when unusable.
+No sponsor, protocol, or ambiguous-transaction recovery predicate changed.
 
-The web suite passed **270/270 tests**, including eight new feed-state
-regressions; the focused eight passed again after source freeze. Web
-typecheck and the final production build passed. Fresh production-browser
-checks showed no document or text-control horizontal overflow at 320 CSS
-pixels, no document overflow at 390 and 1440 pixels, correct mobile menu
-Enter/Escape focus, the process-anchor focus target, and the Verify route and
-Back return. Reduced-motion emulation disabled the artwork entrance.
-Temporary viewport/media overrides were reset. Screen-reader use and 200%
-text-only resizing were not exercised; the heading permits wrapping instead
-of clipping an enlarged word. All 210 review source pins and the immutable
-bundle verifier passed. This is internal engineering review, not an audit.
+The initial redesign passed **270/270 web tests**, including eight feed-state
+regressions. For this simplification, the focused **8/8 feed tests**, web
+typecheck, and final production build passed. Fresh production-browser checks
+showed no document or checked text-control overflow at 320, 390, and 1440 CSS
+pixels, two participation cards, mobile menu Enter/Escape focus, and the Verify
+link and Back return. Reduced-motion emulation disabled the artwork entrance;
+temporary viewport/media overrides were reset. Desktop and mobile screenshots
+were visually reviewed. Screen-reader use and 200% text-only resizing were not
+exercised; the heading permits wrapping. Independent internal source review
+found no blocker. The source pin and immutable bundle checks passed. This is
+internal engineering review, not an audit.
 
 The rebuilt local web server responded HTTP 200. The Devnet engine remained
 stopped, and no wallet approval, wager, cashout, deposit, withdrawal, binding,
