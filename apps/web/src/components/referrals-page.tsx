@@ -15,6 +15,7 @@ import { assertBindingCapability, bindReferrerInstruction, loadReferralPreviewId
 import { loadConfiguredV4DeploymentReview } from "@/lib/v4-game-browser";
 import { readV4ReferralStats, type V4ReferralStats } from "@/lib/v4-referral-stats";
 import { prepareV4ReferralClaim } from "@/lib/v4-referral-claim";
+import { readReviewedV4ReferralBinding } from "@/lib/v4-invite-binding";
 import { configuredProgramId, PROGRAM_ID_TEXT } from "@/lib/solana-program";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 
@@ -114,7 +115,10 @@ export function ReferralsPage() {
   const [bindingAvailability, setBindingAvailability] = useState("Checking on-chain invite deployment…");
   const [capabilityRetry, setCapabilityRetry] = useState(0);
   const [finalizedBinding, setFinalizedBinding] = useState<FinalizedReferralBinding | null>(null);
-  const [bindingLoading, setBindingLoading] = useState(false);
+  const [bindingReadState, setBindingReadState] = useState<"idle" | "checking" | "verified" | "error">("idle");
+  const [bindingReadWallet, setBindingReadWallet] = useState<string | null>(null);
+  const [bindingReadError, setBindingReadError] = useState<string | null>(null);
+  const [bindingRefresh, setBindingRefresh] = useState(0);
   const [reviewedInvite, setReviewedInvite] = useState<{ code: string; wallet: string } | null>(null);
   const [bindingRentLamports, setBindingRentLamports] = useState<number | null>(null);
   const [bindingConsent, setBindingConsent] = useState(false);
@@ -135,7 +139,7 @@ export function ReferralsPage() {
     setPendingInvite(pending);
     setReferrerInput(pending?.code || "");
   }, []);
-  useEffect(() => { setFinalizedBinding(null); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); setPendingBinding(null); setHandle(null); setHandleInput(""); setHandleError(null); setFeedback(null); setPendingAwardClaim(null); }, [walletAddress]);
+  useEffect(() => { setFinalizedBinding(null); setBindingReadState("idle"); setBindingReadWallet(null); setBindingReadError(null); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); setPendingBinding(null); setHandle(null); setHandleInput(""); setHandleError(null); setFeedback(null); setPendingAwardClaim(null); }, [walletAddress]);
   useEffect(() => {
     if (!v4GameEnabled || !walletAddress) {
       setV4Stats(null); setV4Error(null); setV4Loading(false);
@@ -208,7 +212,11 @@ export function ReferralsPage() {
   }, [statusRetry]);
 
   useEffect(() => {
-    if (!status?.enabled || !walletAddress || !engineUrl) return;
+    if (!status?.enabled || !walletAddress || !engineUrl) {
+      setHandle(null);
+      setHandleError(null);
+      return;
+    }
     const controller = new AbortController();
     void (async () => {
       try {
@@ -227,7 +235,12 @@ export function ReferralsPage() {
   }, [status?.enabled, walletAddress]);
 
   useEffect(() => {
-    if (!status?.enabled || !engineUrl) return;
+    if (!status?.enabled || !engineUrl) {
+      setBindingCapability(null);
+      setBindingIdl(null);
+      setBindingAvailability(serviceError || "Binding actions need the invite service.");
+      return;
+    }
     const controller = new AbortController();
     void (async () => {
       try {
@@ -262,21 +275,36 @@ export function ReferralsPage() {
       }
     })();
     return () => controller.abort();
-  }, [connection, status?.enabled, capabilityRetry]);
+  }, [connection, status?.enabled, serviceError, capabilityRetry]);
 
   useEffect(() => {
-    if (!bindingCapability?.enabled || !walletAddress) return;
-    const configured = configuredProgramId();
-    if (!configured) return;
+    if (!v4GameEnabled || !walletAddress) {
+      setFinalizedBinding(null);
+      setBindingReadState("idle");
+      setBindingReadWallet(null);
+      setBindingReadError(null);
+      return;
+    }
     let cancelled = false;
-    setFinalizedBinding(null);
-    setBindingLoading(true);
-    void readFinalizedReferralBinding(connection, configured, new PublicKey(walletAddress), bindingCapability.genesisHash)
-      .then((binding) => { if (!cancelled) { setFinalizedBinding(binding); setBindingAvailability(""); } })
-      .catch((error) => { if (!cancelled) setBindingAvailability(error instanceof Error ? error.message : "Could not verify your on-chain invite."); })
-      .finally(() => { if (!cancelled) setBindingLoading(false); });
+    setBindingReadWallet(walletAddress);
+    setBindingReadState("checking");
+    setBindingReadError(null);
+    void readReviewedV4ReferralBinding(connection, new PublicKey(walletAddress))
+      .then((binding) => {
+        if (!cancelled) {
+          setFinalizedBinding(binding);
+          setBindingReadState("verified");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setFinalizedBinding(null);
+          setBindingReadError(error instanceof Error ? error.message : "Could not verify your on-chain invite.");
+          setBindingReadState("error");
+        }
+      });
     return () => { cancelled = true; };
-  }, [bindingCapability, connection, walletAddress]);
+  }, [v4GameEnabled, connection, walletAddress, bindingRefresh]);
 
   useEffect(() => {
     if (!finalizedBinding || !pendingInvite) return;
@@ -301,7 +329,9 @@ export function ReferralsPage() {
   const validReferrer = canonicalReferralCode(referrer) !== null;
   const requestedHandle = handleInput.trim().toLowerCase();
   const validHandle = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(requestedHandle) && requestedHandle.length >= 3 && requestedHandle.length <= 24;
-  const onchainReady = Boolean(enabled && bindingCapability?.enabled && bindingIdl && programId && !bindingAvailability);
+  const walletBindingReadState = bindingReadWallet === walletAddress ? bindingReadState : "idle";
+  const onchainReady = Boolean(enabled && bindingCapability?.enabled && bindingIdl &&
+    programId && !bindingAvailability && walletBindingReadState === "verified" && !finalizedBinding);
 
   async function reviewInvite() {
     if (!enabled || busy || !validReferrer) return;
@@ -332,13 +362,15 @@ export function ReferralsPage() {
   }
 
   async function refreshBinding() {
-    if (!bindingCapability?.enabled || !programId || !walletAddress) return;
-    setBindingLoading(true);
+    if (!v4GameEnabled || !walletAddress || walletBindingReadState === "checking") return;
+    setBindingReadWallet(walletAddress);
+    setBindingReadState("checking");
+    setBindingReadError(null);
     try {
-      const binding = await readFinalizedReferralBinding(connection, programId, new PublicKey(walletAddress), bindingCapability.genesisHash);
+      const binding = await readReviewedV4ReferralBinding(connection, new PublicKey(walletAddress));
       if (walletContextRef.current !== walletAddress) return;
       setFinalizedBinding(binding);
-      setBindingAvailability("");
+      setBindingReadState("verified");
       if (binding) {
         setPendingBinding(null);
         if (reviewedInvite?.wallet === binding.referrer) {
@@ -365,9 +397,11 @@ export function ReferralsPage() {
         }
       }
     } catch (error) {
-      setBindingAvailability(error instanceof Error ? error.message : "Could not verify your on-chain invite.");
+      if (walletContextRef.current !== walletAddress) return;
+      setBindingReadError(error instanceof Error ? error.message : "Could not verify your on-chain invite.");
+      setBindingReadState("error");
       setFeedback({ type: "error", text: "Could not read finalized binding yet. Please refresh before trying again." });
-    } finally { setBindingLoading(false); }
+    }
   }
 
   async function lockInvite() {
@@ -540,7 +574,6 @@ export function ReferralsPage() {
         <div><h1>Invite<span className="heading-period">.</span></h1>
           <p>Share a link. Check binding and on-chain awards.</p></div>
       </section>
-      {serviceError && <div className="referrals-alert" role="alert"><span>{serviceError}</span><button type="button" onClick={() => { setServiceError(null); setStatus(null); setStatusRetry((attempt) => attempt + 1); }}>Retry</button></div>}
       <div className="referrals-current-note" role="status">A link or deposit earns no reward. Only a funded campaign with an eligible settled V4 wager route can produce an award. <Link href="/docs#invites">Details <ArrowUpRight size={13} /></Link></div>
       {pendingInvite && <div className="referrals-pending" role="status"><Link2 size={16} /><span>Invite <strong>{pendingInvite.code}</strong> saved. Review or remove it before betting; a link alone pays nothing.</span><button type="button" onClick={() => { clearPendingReferral(); setPendingInvite(null); setReferrerInput(""); }}>Remove</button></div>}
       {feedback && <div className={"referrals-feedback " + feedback.type} role={feedback.type === "error" ? "alert" : "status"}>{feedback.type === "success" ? <Check size={16} /> : <Fingerprint size={16} />}<span>{feedback.text}{feedback.signature && <a href={`https://explorer.solana.com/tx/${feedback.signature}${(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet") === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet")}`}`} target="_blank" rel="noreferrer"> View transaction <ArrowUpRight size={13} /></a>}</span></div>}
@@ -550,27 +583,33 @@ export function ReferralsPage() {
           <div className="referrals-link-box"><span>{inviteUrl || "Connect a wallet to get your link."}</span><button type="button" onClick={() => void copyInvite()} disabled={!inviteUrl} aria-label="Copy invite link">{copied ? <Check size={18} /> : <Copy size={18} />}</button></div>
           {handleError && <div className="referrals-inline-error" role="status">Handle lookup is unavailable: {handleError}. The address link still works.</div>}
           <div className="referrals-handle"><label htmlFor="referral-handle">OPTIONAL HANDLE</label><div><input id="referral-handle" autoComplete="off" spellCheck={false} maxLength={24} value={handle || handleInput} onChange={(event) => setHandleInput(event.target.value)} placeholder="joe" disabled={!!handle} /><button type="button" onClick={() => void claimHandle()} disabled={!enabled || !walletAddress || !validHandle || !!handle || busy !== null}>{busy === "handle" ? "Check wallet…" : handle ? "Claimed" : "Claim handle"}</button></div><small>Permanent · 3–24 lowercase letters, numbers, or hyphens.</small></div>
+          {serviceError && <div className="referrals-inline-error" role="status">Handle service unavailable. {walletAddress ? "Your wallet-address link still works." : "Connect a wallet to use an address link."} <button type="button" onClick={() => setStatusRetry((attempt) => attempt + 1)}>Retry</button></div>}
         </section>
         <section className="panel referrals-join" aria-labelledby="join-heading">
           <h2 id="join-heading">Lock an invite</h2>
-          <p>{bindingCapability?.enabled
-            ? "One wallet approval permanently locks your referrer on Solana."
-            : "On-chain invite binding is unavailable until the deployment and service are verified."}</p>
-          {bindingCapability?.enabled && <><label htmlFor="referrer-address">INVITE CODE</label>
-          <input id="referrer-address" autoComplete="off" spellCheck={false} value={referrerInput} onChange={(event) => { setReferrerInput(event.target.value); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); }} placeholder="joe or Solana public address" disabled={!!finalizedBinding} /></>}
-          {bindingCapability?.enabled ? <>
-            {bindingLoading && <p className="referrals-binding-state" role="status">Checking finalized wallet binding…</p>}
-            {finalizedBinding ? <div className="referrals-binding-state is-finalized" role="status"><ShieldCheck size={17} /><span>Locked to <strong>{shortAddress(finalizedBinding.referrer, 7)}</strong> at slot {finalizedBinding.boundAtSlot}. This referrer cannot be changed. {reviewedInvite && reviewedInvite.wallet !== finalizedBinding.referrer && "The entered invite is different and cannot replace it."}</span><a href={`https://explorer.solana.com/address/${finalizedBinding.address}${(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet") === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet")}`}`} target="_blank" rel="noreferrer">View account <ArrowUpRight size={13} /></a></div> : <>
-              <button className="referrals-action" type="button" onClick={() => void reviewInvite()} disabled={!onchainReady || bindingLoading || busy !== null || !walletAddress || !validReferrer || walletAddress === referrer || !!pendingBinding}>
+          {!walletAddress ? <p className="referrals-binding-unavailable">Connect a wallet to check its on-chain binding.</p>
+            : !v4GameEnabled ? <p className="referrals-binding-unavailable">V4 binding verification is not enabled on this deployment.</p>
+              : walletBindingReadState === "checking" || walletBindingReadState === "idle"
+                ? <p className="referrals-binding-state" role="status">Checking finalized on-chain binding…</p>
+                : walletBindingReadState === "error"
+                  ? <div className="referrals-inline-error" role="alert">Existing binding could not be verified: {bindingReadError} {pendingBinding && <span>A submitted binding may still finalize; check its account before trying again. </span>}<button type="button" className="referrals-refresh-binding" onClick={() => setBindingRefresh((value) => value + 1)}>Retry chain read</button></div>
+                  : finalizedBinding
+                    ? <div className="referrals-binding-state is-finalized" role="status"><ShieldCheck size={17} /><span>Locked to <strong>{shortAddress(finalizedBinding.referrer, 7)}</strong> at slot {finalizedBinding.boundAtSlot}. This referrer cannot be changed.</span><a href={`https://explorer.solana.com/address/${finalizedBinding.address}${(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet") === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet")}`}`} target="_blank" rel="noreferrer">View account <ArrowUpRight size={13} /></a></div>
+                    : <>
+            <p>No invite locked on-chain yet. One wallet approval can lock a referrer when the invite service is available.</p>
+            {pendingBinding && <div className="referrals-binding-state" role="status"><span>Binding transaction sent; finalized account proof is pending.</span><button type="button" onClick={() => void refreshBinding()}>Check transaction</button></div>}
+            {bindingCapability?.enabled && <><label htmlFor="referrer-address">INVITE CODE</label>
+              <input id="referrer-address" autoComplete="off" spellCheck={false} value={referrerInput} onChange={(event) => { setReferrerInput(event.target.value); setReviewedInvite(null); setBindingRentLamports(null); setBindingConsent(false); }} placeholder="joe or Solana public address" />
+              <button className="referrals-action" type="button" onClick={() => void reviewInvite()} disabled={!onchainReady || busy !== null || !validReferrer || walletAddress === referrer || !!pendingBinding}>
                 {busy === "review" ? "Resolving…" : reviewedInvite ? "Review again" : "Review invite"}<ArrowUpRight size={17} />
               </button>
               {reviewedInvite && <div className="referrals-bind-review"><span>PERMANENT ON-CHAIN CHOICE</span><strong>{reviewedInvite.code}</strong><code>{reviewedInvite.wallet}</code><p>Your wallet pays {bindingRentLamports === null ? "account rent" : `${exactSol(String(bindingRentLamports))} SOL rent`} plus a network fee. No SOL goes to the referrer. This binding cannot be changed or closed through this app.</p><label><input type="checkbox" checked={bindingConsent} onChange={(event) => setBindingConsent(event.target.checked)} disabled={!!pendingBinding || busy !== null} /> I understand this referrer is permanent.</label><button type="button" onClick={() => void lockInvite()} disabled={!onchainReady || !bindingConsent || bindingRentLamports === null || !!pendingBinding || busy !== null || !walletAddress}>{busy === "bind" ? "Confirm in wallet…" : busy === "finalize" ? "Finalizing on Solana…" : "Lock referrer on Solana"}</button></div>}
-              {pendingBinding && <div className="referrals-binding-state" role="status"><span>Transaction sent; waiting for finalized on-chain proof.</span><button type="button" onClick={() => void refreshBinding()} disabled={bindingLoading}>{bindingLoading ? "Checking…" : "Refresh binding"}</button></div>}
-              {!pendingBinding && <button type="button" className="referrals-refresh-binding" onClick={() => void refreshBinding()} disabled={bindingLoading}>{bindingLoading ? "Checking wallet…" : "Refresh wallet binding"}</button>}
             </>}
-            {bindingAvailability && <div className="referrals-inline-error" role="alert">Binding proof unavailable: {bindingAvailability} <button type="button" className="referrals-refresh-binding" onClick={() => setCapabilityRetry((value) => value + 1)}>Retry check</button></div>}
+            {!pendingBinding && <button type="button" className="referrals-refresh-binding" onClick={() => void refreshBinding()}>Refresh chain binding</button>}
+            {!bindingCapability?.enabled && <div className="referrals-binding-unavailable" role="status">New binding is unavailable: {bindingAvailability || "invite service check pending"}. Existing bindings and awards still read from Solana. <button type="button" className="referrals-refresh-binding" onClick={() => setCapabilityRetry((value) => value + 1)}>Retry action check</button></div>}
+            {bindingCapability?.enabled && bindingAvailability && <div className="referrals-inline-error" role="alert">Binding action unavailable: {bindingAvailability} <button type="button" className="referrals-refresh-binding" onClick={() => setCapabilityRetry((value) => value + 1)}>Retry action check</button></div>}
             <small>Binding alone pays nothing. <Link href="/docs#invites">How awards work</Link></small>
-          </> : <div className="referrals-binding-unavailable" role="status">{serviceError ? "On-chain binding needs the invite service. Retry when it reconnects." : bindingAvailability || "On-chain invite binding is unavailable."}</div>}
+          </>}
         </section>
       </div>
       {v4GameEnabled ? <section className="panel referrals-activity" aria-labelledby="activity-heading">
