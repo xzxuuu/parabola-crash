@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { V4_BET_CLICK_LEAD_SLOTS } from "@crash/fairness";
 import { AnchorProvider, BorshAccountsCoder, Program, type Idl } from "@coral-xyz/anchor";
 import { useAnchorWallet, useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, SystemProgram, type Connection, type Transaction } from "@solana/web3.js";
@@ -49,9 +50,6 @@ type MethodBuilder = { accountsStrict: (accounts: Record<string, PublicKey>) =>
   { transaction: () => Promise<Transaction> } };
 const MAX_U64 = (1n << 64n) - 1n;
 const HINT_PREFIX = "parabola-v4-position:";
-// Keep enough time for the browser preflight, sponsor checks, and inclusion.
-// The on-chain start slot remains the authoritative acceptance boundary.
-const BET_CLICK_LEAD_SLOTS = 80n;
 
 function method(program: Program, name: string, ...args: unknown[]): MethodBuilder {
   const builder = (program.methods as unknown as Record<string,
@@ -196,7 +194,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     balance.balance >= 10_000_000n);
   const betClickSlotsLeft = round?.phase === "betting" && round.startSlot &&
     observed !== null
-    ? BigInt(round.startSlot) - BET_CLICK_LEAD_SLOTS - observed : null;
+    ? BigInt(round.startSlot) - V4_BET_CLICK_LEAD_SLOTS - observed : null;
   const betBasicsReady = Boolean(active && activation && playRoute && owner && live && accountLoaded &&
     !accountError && !positionError && !pendingInvite && !busy &&
     !flowRef.current && !anyOpenPosition && sessionReady && balance &&

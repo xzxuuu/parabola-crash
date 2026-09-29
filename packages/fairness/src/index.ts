@@ -8,6 +8,9 @@
 export const HOUSE_FACTOR_BPS = 9_900n;
 export const MIN_CRASH_BPS = 10_000n;
 export const MAX_CRASH_BPS = 1_000_000n;
+/** V4 pilot timing: leave sponsor preflight room before on-chain takeoff. */
+export const V4_BET_CLICK_LEAD_SLOTS = 80n;
+export const V4_PILOT_ENGINE_LEAD_SLOTS = 140;
 const TWO_POW_52 = 1n << 52n;
 const DOMAIN = new TextEncoder().encode("CRASH_V1");
 

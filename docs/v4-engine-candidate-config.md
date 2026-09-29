@@ -106,6 +106,16 @@ providers. Keep URLs and key material out of Git and shell logs. The process
 uses the same bounded round timing settings as the V2 engine and defaults to
 requiring a viewer before opening a new round.
 
+For the V4 pilot, set `ENGINE_LEAD_SLOTS=140`. Startup rejects a smaller
+value before opening the engine database. The browser stops new bet clicks
+80 slots before the start slot, and the unbound sponsor requires at least
+50 slots at its own quote. Opening transaction latency and RPC processing
+consume some of the 60-slot nominal gap between round creation and the
+browser cutoff, so the displayed BETTING phase is not itself a promise that
+a new click can still land. The one-shot “Bet next round” queue is available
+after the safe click window closes. Check the logged `leadSlots` at startup;
+the V2 default of 50 slots is not suitable for this V4 pilot.
+
 Before any run, stop the V2 engine, confirm the lease is released, finish the
 Devnet upgrade and IDL review, verify the final full ProgramData pin on both
 providers, check the sponsor journal/backup and archival retention gates, and

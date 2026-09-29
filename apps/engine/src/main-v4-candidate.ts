@@ -16,6 +16,9 @@ import { attachSourceOnlyV4ControllerApi,
   createSourceOnlyV4CutoverRuntime } from "./v4-cutover-runtime.ts";
 import { assertExistingV4SponsorJournal, loadV4EngineConfig }
   from "./v4-engine-config.ts";
+import { assertV4PilotBettingLead } from "./v4-betting-timing.ts";
+import { V4_PILOT_ENGINE_LEAD_SLOTS, V4_BET_CLICK_LEAD_SLOTS }
+  from "../../../packages/fairness/src/index.ts";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -40,6 +43,9 @@ function diagnostic(error: unknown): string {
 }
 
 async function main() {
+  // Validate the pilot timing before opening the database or sponsor journal.
+  const leadSlots = assertV4PilotBettingLead(integer("ENGINE_LEAD_SLOTS",
+    V4_PILOT_ENGINE_LEAD_SLOTS, 10, 140));
   const databasePath = resolve(process.env.ENGINE_DB_PATH ?? "./data/engine.sqlite");
   const encryptionKey = parseEncryptionKey(process.env.ENGINE_SEED_KEY_HEX);
   let store: EngineStore;
@@ -127,7 +133,7 @@ async function main() {
       bankroll: new OnchainBankrollMetrics(gateway.connection,
         gateway.programId, gateway.vaultAddress, store),
       settings: {
-        leadSlots: integer("ENGINE_LEAD_SLOTS", DEFAULT_SETTINGS.leadSlots, 10, 140),
+        leadSlots,
         durationSlots: integer("ENGINE_DURATION_SLOTS",
           DEFAULT_SETTINGS.durationSlots, 10, 300),
         pollMs: integer("ENGINE_POLL_MS", DEFAULT_SETTINGS.pollMs, 100, 10_000),
@@ -149,6 +155,7 @@ async function main() {
     process.stdout.write(JSON.stringify({ event: "v4_candidate_engine_started",
       address: attached.api.address(), programId: runtime.programId,
       operator: runtime.operatorAddress, sponsor: config.sponsor,
+      leadSlots, browserBetClickLeadSlots: V4_BET_CLICK_LEAD_SLOTS.toString(),
       placementAdmissionOpen: runtime.admissionOpen() }) + "\n");
     const signal = () => void shutdown().then(() => process.exit(0),
       () => process.exit(1));
