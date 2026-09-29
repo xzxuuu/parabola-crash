@@ -373,16 +373,12 @@ body { background: var(--bg); color: var(--text); font-family: "Avenir Next", Av
 .wallet-adapter-modal-wrapper { background: #1a172d; color: #f7f1ff; border: 1px solid #604b77; }
 .wallet-adapter-modal-list .wallet-adapter-button:hover { background: #332745; }
 
-/* Invite activity is signed; campaign totals appear only when the engine publishes an eligible offer. */
-.referrals-content { max-width: 1360px; padding-bottom: 52px; }
-.referrals-content { max-width: 1510px; }
-.referrals-grid-legacy { grid-template-columns: minmax(0, 1fr); }
-.referrals-legacy-content .referrals-join { max-width: 850px; }
+/* V4 invite binding and verified on-chain awards. */
+.referrals-content { max-width: 1510px; padding-bottom: 52px; }
 .referrals-current-note { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; padding: 11px 14px; border: 1px solid #56456d; border-radius: 5px; background: #1c172b; color: #c2b5d2; font-size: 11px; line-height: 1.45; }
-.referrals-current-note a, .referrals-view-link a { display: inline-flex; align-items: center; gap: 4px; color: var(--cyan); font-weight: 750; }
+.referrals-current-note a { display: inline-flex; align-items: center; gap: 4px; color: var(--cyan); font-weight: 750; }
 .referrals-join small a { color: var(--cyan); text-decoration: underline; text-underline-offset: 2px; }
-.referrals-view-link { display: flex; justify-content: flex-end; margin-top: 17px; font-size: 11px; }
-.referrals-share :is(input, button):focus-visible, .referrals-join :is(input, button):focus-visible, .referrals-activity button:focus-visible, .referrals-view-link a:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.referrals-share :is(input, button):focus-visible, .referrals-join :is(input, button):focus-visible, .referrals-activity button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .referrals-heading { margin-bottom: 24px; }
 .referrals-heading h1 { font-size: clamp(45px, 5.4vw, 78px); letter-spacing: -.083em; }
 .referrals-heading p { max-width: 630px; line-height: 1.55; }

@@ -63,7 +63,7 @@ export function SiteHeader({ live = false }: { live?: boolean }) {
         </Link>
         <nav id="main-navigation" className={`site-nav ${menuOpen ? "is-open" : ""}`} aria-label="Main navigation">
           {routes.map((route) => (
-            <Link key={route.href} href={route.href} className={path === route.href || route.href === "/referrals" && path.startsWith("/referrals/") ? "is-active" : ""} aria-current={path === route.href || route.href === "/referrals" && path.startsWith("/referrals/") ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+            <Link key={route.href} href={route.href} className={path === route.href ? "is-active" : ""} aria-current={path === route.href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
               {route.label}
             </Link>
           ))}
