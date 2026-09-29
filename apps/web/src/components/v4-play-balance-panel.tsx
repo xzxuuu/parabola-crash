@@ -11,6 +11,7 @@ import type { Round } from "@/lib/engine";
 import { engineUrl } from "@/lib/engine-origin";
 import { formatMultiplier, formatSol, parseMultiplierBps, shortAddress } from "@/lib/format";
 import { cashoutWindow, cashoutWindowPhase } from "@/lib/cashout-window";
+import { shouldWarnBeforeLeavingGame } from "@/lib/game-leave-guard";
 import { sendPreparedWalletTransactionHttp, sendWalletTransactionHttp,
   UnknownSignedTransactionError } from "@/lib/http-transaction";
 import { validatePlayAccountSnapshot, type PlayBalance } from "@/lib/play-account-snapshot";
@@ -180,6 +181,10 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   const currentFlow = Boolean(flowRef.current && position?.kind === "present" &&
     flowRoundRef.current === position.roundId && position.route === flowRoute);
   const pendingPlacement = Boolean(flowRef.current && !currentFlow);
+  const departureRisk = pendingPlacement || queuedBet !== null || anyOpenPosition;
+  const departureWarning = pendingPlacement || anyOpenPosition
+    ? "Leaving Crash clears this tab's play key and cashout ticket. An unresolved bet may still be on-chain. Leave anyway?"
+    : "Leaving Crash cancels the queued bet. Leave anyway?";
   const cashoutAction = chooseV4CashoutAction({ flightOpen,
     currentFlow, ticketState });
   const sessionDelegateMatches = Boolean(sessionRef.current && grant?.active &&
@@ -817,6 +822,38 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   }, [queuedBet]);
 
   useEffect(() => {
+    if (!departureRisk) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const beforeLink = (event: MouseEvent) => {
+      if (event.defaultPrevented) return;
+      const target = event.target;
+      const element = target instanceof Element ? target
+        : target instanceof Node ? target.parentElement : null;
+      const link = element?.closest("a[href]");
+      if (!(link instanceof HTMLAnchorElement)) return;
+      const warn = shouldWarnBeforeLeavingGame({
+        atRisk: true, currentUrl: window.location.href,
+        destinationUrl: link.href, target: link.target,
+        download: link.hasAttribute("download"), button: event.button,
+        modified: event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
+      });
+      if (warn && !window.confirm(departureWarning)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    document.addEventListener("click", beforeLink, true);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      document.removeEventListener("click", beforeLink, true);
+    };
+  }, [departureRisk, departureWarning]);
+
+  useEffect(() => {
     if (!queuedBet) return;
     const nowMs = Date.now();
     const termsMatch = stake === queuedBet.stakeLamports &&
@@ -878,7 +915,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         onMax={() => balance && setWithdrawAmount(atomicInput(balance.balance))}
         onWithdraw={() => void ownerAction("withdraw")}
         disabled={!canWithdraw} busy={busy} />
-      {owner && pendingPlacement && <div className={`${styles.position} ${styles.positionActive}`} role="status"><div className={styles.positionHead}><strong>Bet in progress</strong>{flowRoundRef.current !== null && <span>Round #{flowRoundRef.current.toString()}</span>}</div><p>{busy === "place" ? "Preparing and submitting your bet…" : "Checking whether your bet landed on-chain…"}</p><small>Do not place another bet while this attempt is unresolved. A missing account in a fresh read does not prove failure.</small></div>}
+      {owner && pendingPlacement && <div className={`${styles.position} ${styles.positionActive}`} role="status"><div className={styles.positionHead}><strong>Bet in progress</strong>{flowRoundRef.current !== null && <span>Round #{flowRoundRef.current.toString()}</span>}</div><p>{busy === "place" ? "Preparing and submitting your bet…" : "Checking whether your bet landed on-chain…"}</p><small>Stay on Crash while this attempt is unresolved. A missing account in a fresh read does not prove failure.</small></div>}
       {owner && !pendingPlacement && position?.kind === "present" && <div className={`${styles.position} ${openPosition ? styles.positionActive : ""}`}><div className={styles.positionHead}><strong>{openPosition ? "Your bet" : "Last bet"}</strong><span>Round #{position.roundId.toString()}</span></div><p role="status">{positionText(position)}</p>
         {presentPositions.length > 1 && <label htmlFor="v4-position-choice">Position<select id="v4-position-choice" value={positionChoice} onChange={(event) => setPositionChoice(event.target.value)}><option value="auto">Current position</option>{presentPositions.map((item) => <option key={positionKey(item)} value={positionKey(item)}>Round #{item.roundId.toString()} · {item.route === "referral" ? "invite" : "standard"}</option>)}</select></label>}
         {position?.kind === "present" && <><small>{formatSol(position.stake, 3)} SOL · {formatMultiplier(position.maxCashoutBps, 4)} cap · {position.route === "referral" ? "invite" : "standard"}{journalKind && flowRoundRef.current === position.roundId && flowRoute === position.route ? ` · sponsor ${journalKind}` : ""}</small>
@@ -886,8 +923,8 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
             <button type="button" className={styles.cashout} disabled={!!busy || cashoutAction === "closed" || cashoutAction === "pending"} onClick={() => void (cashoutAction === "session" ? cashout() : ownerCashout())}>{cashoutAction === "session" ? "Cash out · no wallet popup" : cashoutAction === "wallet" ? "Cash out · approve in wallet" : cashoutAction === "pending" ? "Checking cashout request" : windowClosed ? "Cashout window closed" : cashoutPhase === "before" ? "Cashout opens during flight" : "Checking cashout window…"}<ArrowUpRight size={16} /></button>
             {cashoutAction === "wallet" && currentFlow && <small>The popup-free ticket is not ready. This route asks Phantom to approve a cashout transaction.</small>}
             {cashoutAction === "pending" && <details className={styles.cashoutRecovery}><summary>Need wallet backup?</summary><p>The earlier click may still land. A wallet request can race it and cost a fee even if rejected.</p><button type="button" className={styles.textButton} disabled={!!busy || !flightOpen} onClick={() => void ownerCashout()}>Request with wallet approval</button></details>}
-            <small>Execution slot sets the quote. Network delay can miss the limit.</small></>}
-          <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}&bet=${encodeURIComponent(position.address.toBase58())}`}>Verify payout <ArrowUpRight size={13} /></Link><a href={`https://explorer.solana.com/address/${position.address.toBase58()}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet account <ArrowUpRight size={13} /></a></>}
+            <small>Execution slot sets the quote. Stay on Crash until you cash out; leaving clears the popup-free ticket.</small></>}
+          <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}&bet=${encodeURIComponent(position.address.toBase58())}`} target="_blank" rel="noopener noreferrer">Verify payout <ArrowUpRight size={13} /></Link><a href={`https://explorer.solana.com/address/${position.address.toBase58()}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet account <ArrowUpRight size={13} /></a></>}
       </div>}
       {owner && <details className={`${styles.module} ${styles.pastBets}`}><summary>Find a past bet</summary><label htmlFor="v4-find-round">Round number</label><div className={styles.inputRow}><input id="v4-find-round" type="text" inputMode="numeric" value={manualRound} onChange={(event) => setManualRound(event.target.value)} placeholder="Round #" /><button type="button" onClick={() => void refresh(true)} disabled={!!busy}>Find</button></div></details>}
     </>}
