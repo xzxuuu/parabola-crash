@@ -40,6 +40,10 @@ const certified = new WeakMap<V4CashoutQuote, {
   messageSha256: string; certifiedAt: number }>();
 const fail = (reason: string): never => { throw new V4CashoutQuoteError(`V4 cashout quote: ${reason}`); };
 const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+// Independent processed account batches can be three slots apart even while
+// their bytes match and later tips agree. The later tip/floor checks stay at
+// two slots; this tolerance applies only to identical account snapshots.
+const MAX_IDENTICAL_ACCOUNT_SKEW_SLOTS = 4n;
 const disc = (name: string) => createHash("sha256").update(`account:${name}`)
   .digest().subarray(0, 8);
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -141,7 +145,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const snapshotSlots = snapshots.map((value) => safe(value.context.slot, "processed context"));
   if (snapshots.some((value) => value.value.length !== keys.length) ||
       snapshotSlots.some((value) => value < BigInt(minContextSlot)) ||
-      difference(snapshotSlots[0]!, snapshotSlots[1]!) > 2n ||
+      difference(snapshotSlots[0]!, snapshotSlots[1]!) > MAX_IDENTICAL_ACCOUNT_SKEW_SLOTS ||
       keys.some((_, index) => !sameAccount(snapshots[0].value[index] ?? null,
         snapshots[1].value[index] ?? null))) {
     fail("processed account batches disagree or are stale");

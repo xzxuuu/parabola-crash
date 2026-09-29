@@ -146,7 +146,8 @@ function fixture(routeKind: "referral" | "unbound" = "referral") {
     processedSlotCalls: 0, auditBetMismatch: false,
     wrongProgram: false, throwWithSecret: false,
     auditLatestHash: false, signedHashInvalid: false,
-    invalidateAfterFirst: false, validityCalls: 0 };
+    invalidateAfterFirst: false, validityCalls: 0,
+    finalizedContextSlot: 520, auditProcessedContextSlot: 550 };
   function rpc(host: string, audit: boolean): Connection {
     return {
       rpcEndpoint: `https://${host}/private-api-key`,
@@ -156,7 +157,8 @@ function fixture(routeKind: "referral" | "unbound" = "referral") {
       },
       async getMultipleAccountsInfoAndContext(addresses: PublicKey[], config: unknown) {
         const finalized = config === "finalized";
-        return { context: { slot: finalized ? 520 : 550 },
+        return { context: { slot: finalized ? state.finalizedContextSlot
+          : audit ? state.auditProcessedContextSlot : 550 },
           value: addresses.map((address) => {
             const info = infos.get(address.toBase58()) ?? null;
             if (audit && state.auditBetMismatch && address.equals(bet[0])) {
@@ -211,6 +213,28 @@ test("V4 Play cashout quote binds code, bet, session, fee, and finalized floor a
   assert.throws(() => assertCertifiedV4CashoutQuote({ ...result }), /not produced intact/);
   result.inspected.message[0] ^= 1;
   assert.throws(() => assertCertifiedV4CashoutQuote(result), /not produced intact/);
+});
+
+test("cashout rejects a processed snapshot preceding the finalized deployment", async () => {
+  const f = fixture("unbound");
+  f.state.finalizedContextSlot = 551;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs), /processed account batches disagree or are stale/);
+});
+
+test("identical processed accounts tolerate measured provider skew but fail closed beyond four slots", async () => {
+  const f = fixture("unbound");
+  f.state.auditProcessedContextSlot = 547;
+  const quote = await quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs);
+  assert.equal(quote.observedSlot, 552n);
+  f.state.auditProcessedContextSlot = 545;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs), /processed account batches disagree or are stale/);
+  f.state.auditProcessedContextSlot = 547;
+  f.state.auditBetMismatch = true;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs), /processed account batches disagree or are stale/);
 });
 
 test("unbound quote verifies legacy PlayBet and the same delegate authority", async () => {

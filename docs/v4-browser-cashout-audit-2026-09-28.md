@@ -43,6 +43,36 @@ The changes passed 184 web tests, 480 engine tests, web typecheck, and a
 production web build. They have **not** passed a new live popup-free cashout
 trial. Betting is paused at the user's request.
 
+## Read-only follow-up — 29 September 2026
+
+The two configured independent Devnet RPCs passed the existing read-only
+archival preflight, including matching deployed ProgramData and recent and
+historical finalized blocks. A new credential-redacting probe at
+`scripts/probe-v4-cashout-rpc.mjs` sampled the main cashout quote read stages
+without a bet, a signer, or a transaction. Over 12 sequential samples, the
+finalized ProgramData batch had a 1.119 s median and 1.707 s sample p95;
+the processed ProgramData batch had a 1.149 s median and 5.128 s sample p95.
+These are small-sample observations, not release-grade p95 estimates. They
+exclude browser candidate construction, exact-message fee and blockhash
+checks, sponsor signing, and inclusion.
+
+The processed account context gap between providers reached three slots in
+the same 12 samples, even though their later processed tips differed by at
+most one slot. The cashout quote now accepts up to four slots of context skew
+**only when all account bytes, owner, executable flag, and lamports match**.
+It still requires both processed contexts to follow the finalized deployment
+context and later requires processed tips to agree within two slots. A focused
+regression covers a three-slot acceptance, a five-slot rejection, and a
+three-slot rejection when bet account bytes differ. Concurrent ProgramData
+reads were tried and reverted after a separate six-sample probe showed no
+latency gain and larger provider load.
+
+The measured skew explains one possible intermittent quote rejection, but it
+does not establish why round 653's two generic provider exceptions occurred.
+The revised quote passed 482 engine tests and engine typecheck. The read-only
+site is served locally while the betting engine remains stopped. No live
+cashout was attempted during this follow-up. The P0 blocker remains.
+
 ## Remaining release blockers
 
 | Priority | Finding | Required evidence or action |
