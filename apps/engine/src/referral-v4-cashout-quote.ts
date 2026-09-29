@@ -35,6 +35,43 @@ export type V4CashoutQuote = Readonly<{
   sessionExpiresAtSlot: bigint; maxCashoutBps: number;
   minimumRemainingSlots: bigint; minimumRemainingBlockHeights: bigint;
 }>;
+type QuoteStage = "input" | "reviewed deployment" | "processed accounts" |
+  "fee, blockhash, and tip" | "finalized floor" | "post-floor tip" |
+  "post-floor blockhash validity";
+export type V4CashoutQuoteTiming = Readonly<{
+  event: "v4_cashout_quote_timing";
+  outcome: "ready" | "rejected" | "unavailable";
+  stage: QuoteStage;
+  elapsedMs: number;
+  stages: readonly Readonly<{ stage: QuoteStage; elapsedMs: number }>[];
+}>;
+type QuoteProgress = {
+  stage: QuoteStage; startedAt: number; stageStartedAt: number;
+  stages: { stage: QuoteStage; elapsedMs: number }[];
+};
+const milliseconds = (value: number) => Math.max(0, Math.round(value));
+function nextStage(progress: QuoteProgress, stage: QuoteStage): void {
+  const now = performance.now();
+  progress.stages.push({ stage: progress.stage,
+    elapsedMs: milliseconds(now - progress.stageStartedAt) });
+  progress.stage = stage;
+  progress.stageStartedAt = now;
+}
+function reportTiming(progress: QuoteProgress,
+  outcome: V4CashoutQuoteTiming["outcome"],
+  observe?: (timing: V4CashoutQuoteTiming) => void): void {
+  if (!observe) return;
+  const now = performance.now();
+  const timing = Object.freeze({ event: "v4_cashout_quote_timing" as const,
+    outcome, stage: progress.stage,
+    elapsedMs: milliseconds(now - progress.startedAt),
+    stages: Object.freeze([...progress.stages, { stage: progress.stage,
+      elapsedMs: milliseconds(now - progress.stageStartedAt) }]
+      .map((entry) => Object.freeze(entry))) });
+  // Operator telemetry cannot make a quote eligible or fail a valid quote.
+  // This payload contains only fixed labels and monotonic elapsed times.
+  try { observe(timing); } catch { /* Keep admission independent of logging. */ }
+}
 export class V4CashoutQuoteError extends Error {}
 class V4CashoutProviderReadError extends Error {
   readonly stage: string;
@@ -107,7 +144,7 @@ function curve(elapsed: bigint): bigint {
 async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   requested: V4CashoutExpected, review: V4CashoutReview,
   rpcs: readonly [CashoutRpc, CashoutRpc],
-  progress: { stage: string }): Promise<V4CashoutQuote> {
+  progress: QuoteProgress): Promise<V4CashoutQuote> {
   if (!Array.isArray(rpcs) || rpcs.length !== 2 || !rpcs[0] || !rpcs[1] ||
       rpcs[0] === rpcs[1]) fail("two distinct RPC providers are required");
   assertIndependentReferralRpc(rpcs[0].rpcEndpoint, rpcs[1].rpcEndpoint, "devnet");
@@ -136,7 +173,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const sessionAddress = new PublicKey(inspected.session);
   const expectedRoundId = requested.roundId;
   const [dataAddress] = PublicKey.findProgramAddressSync([program.toBuffer()], LOADER);
-  progress.stage = "reviewed deployment";
+  nextStage(progress, "reviewed deployment");
   const [genesis, finalized] = await Promise.all([
     Promise.all(rpcs.map((rpc, index) => providerRead("genesis", index as 0 | 1,
       () => rpc.getGenesisHash()))),
@@ -160,7 +197,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const minContextSlot = Number(finalizedSlots[0]! > finalizedSlots[1]!
     ? finalizedSlots[0] : finalizedSlots[1]);
   const keys = [program, dataAddress, roundAddress, betAddress, sessionAddress, sponsor];
-  progress.stage = "processed accounts";
+  nextStage(progress, "processed accounts");
   const snapshots = await Promise.all(rpcs.map((rpc, index) =>
     providerRead("processed accounts", index as 0 | 1,
       () => rpc.getMultipleAccountsInfoAndContext(keys, {
@@ -216,7 +253,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       !sponsorInfo.owner.equals(SystemProgram.programId) ||
       sponsorInfo.data.length !== 0) fail("sponsor is not a System wallet");
   const sponsorBalance = safe(sponsorInfo!.lamports, "sponsor balance");
-  progress.stage = "fee, blockhash, and tip";
+  nextStage(progress, "fee, blockhash, and tip");
   const [fees, latest, validity, tipsAndHeights] = await Promise.all([
     Promise.all(rpcs.map((rpc, index) => providerRead("message fee",
       index as 0 | 1,
@@ -283,13 +320,25 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       observedBlockHeight + heightLead >= lastValidBlockHeight) {
     fail("cashout or blockhash is too near its cutoff");
   }
-  progress.stage = "finalized floor";
-  const floor = await pairedFinalizedFloor(rpcs,
+  nextStage(progress, "finalized floor");
+  const floorRpcs = rpcs.map((rpc, index) => ({
+    getSlot: (...args: Parameters<CashoutRpc["getSlot"]>) =>
+      providerRead("finalized floor slot", index as 0 | 1,
+        () => rpc.getSlot(...args)),
+    getBlocks: (...args: Parameters<CashoutRpc["getBlocks"]>) =>
+      providerRead("finalized floor blocks", index as 0 | 1,
+        () => rpc.getBlocks(...args)),
+    getBlock: (...args: Parameters<CashoutRpc["getBlock"]>) =>
+      providerRead("finalized floor header", index as 0 | 1,
+        () => rpc.getBlock(...args)),
+  })) as [Pick<CashoutRpc, "getSlot" | "getBlocks" | "getBlock">,
+    Pick<CashoutRpc, "getSlot" | "getBlocks" | "getBlock">];
+  const floor = await pairedFinalizedFloor(floorRpcs,
     observedSlot, observedBlockHeight,
     finalizedSlots[0]! > finalizedSlots[1]! ? finalizedSlots[0]! : finalizedSlots[1]!);
   // The archive-floor read can consume the final flight slots. Check again
   // before the quote can be used to reserve sponsor fees or sign.
-  progress.stage = "post-floor tip";
+  nextStage(progress, "post-floor tip");
   const [finalSlotA, finalSlotB, finalHeightA, finalHeightB] = await Promise.all([
     providerRead("post-floor slot", 0, () => rpcs[0].getSlot("processed")),
     providerRead("post-floor slot", 1, () => rpcs[1].getSlot("processed")),
@@ -319,7 +368,7 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
       finalHeight + heightLead >= lastValidBlockHeight) {
     fail("cashout cutoff advanced while proving the finalized floor");
   }
-  progress.stage = "post-floor blockhash validity";
+  nextStage(progress, "post-floor blockhash validity");
   const finalValidity = await Promise.all(rpcs.map((rpc, index) =>
     providerRead("post-floor validity", index as 0 | 1,
       () => rpc.isBlockhashValid(inspected.recentBlockhash, {
@@ -347,11 +396,22 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
 export async function quoteV4PlayCashout(raw: Uint8Array,
   pins: V4SponsorPlacementPins, expected: V4CashoutExpected,
   review: V4CashoutReview,
-  rpcs: readonly [CashoutRpc, CashoutRpc]): Promise<V4CashoutQuote> {
-  const progress = { stage: "input" };
-  try { return await produce(raw, pins, expected, review, rpcs, progress); }
+  rpcs: readonly [CashoutRpc, CashoutRpc],
+  observeTiming?: (timing: V4CashoutQuoteTiming) => void): Promise<V4CashoutQuote> {
+  const startedAt = performance.now();
+  const progress: QuoteProgress = { stage: "input", startedAt,
+    stageStartedAt: startedAt, stages: [] };
+  try {
+    const quote = await produce(raw, pins, expected, review, rpcs, progress);
+    reportTiming(progress, "ready", observeTiming);
+    return quote;
+  }
   catch (error) {
-    if (error instanceof V4CashoutQuoteError) throw error;
+    if (error instanceof V4CashoutQuoteError) {
+      reportTiming(progress, "rejected", observeTiming);
+      throw error;
+    }
+    reportTiming(progress, "unavailable", observeTiming);
     // Provider errors can embed private RPC URLs. Keep the public failure
     // generic and log only a controlled stage and error class for operators.
     process.stderr.write(JSON.stringify({ event: "v4_cashout_quote_provider_error",

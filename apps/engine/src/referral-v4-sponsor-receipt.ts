@@ -430,8 +430,26 @@ export async function reconcileV4SponsorPlacement(ledger: V4SponsorLedger, key: 
       Promise.all(rpcs.map((rpc) => rpc.getSignatureStatuses([sig],
         { searchTransactionHistory: true }))),
     ]);
+    // Browser ticket preparation begins from a processed PlayBet. A matching
+    // processed/confirmed status with no finalized receipt is expected during
+    // that interval; it must keep waiting rather than halt the whole sponsor.
+    // This is not a success or absence certificate: exact bytes and every fee
+    // reservation remain held until the existing dual finalized proof passes.
+    const nonfinal = statuses.map((result) => result.value[0]);
+    const matchingNonfinal = statuses.every((result, index) => {
+      const status = nonfinal[index];
+      return result.value.length === 1 && status != null &&
+        Number.isSafeInteger(result.context.slot) &&
+        Number.isSafeInteger(status.slot) &&
+        BigInt(status.slot) >= u64(row.observed_slot, "observed slot") &&
+        result.context.slot >= status.slot && status.err === null &&
+        (status.confirmationStatus === "processed" ||
+          status.confirmationStatus === "confirmed");
+    }) && nonfinal[0]!.slot === nonfinal[1]!.slot &&
+      nonfinal[0]!.confirmationStatus === nonfinal[1]!.confirmationStatus;
     if (receipts[0] === null && receipts[1] === null &&
-        statuses.every((result) => result.value.length === 1 && result.value[0] === null)) {
+        (statuses.every((result) => result.value.length === 1 && result.value[0] === null) ||
+          matchingNonfinal)) {
       const heights = await Promise.all(rpcs.map((rpc) => rpc.getBlockHeight("finalized")));
       if (heights.every((height) => Number.isSafeInteger(height) && height >= 0 &&
           BigInt(height) <= u64(row.last_valid_block_height, "last valid height"))) {

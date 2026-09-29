@@ -236,6 +236,36 @@ test("pending and unsigned unbound placements require receipt or archive evidenc
   } finally { unsignedJournal.close(); }
 });
 
+test("processed unbound placement remains signed until matching finalized receipts arrive", async () => {
+  const journal = ledger();
+  try {
+    const { tx, key } = placed(journal);
+    const left = fixture(tx), right = fixture(tx);
+    left.receipt = right.receipt = null;
+    left.status!.confirmationStatus = right.status!.confirmationStatus = "processed";
+    const [primary, audit] = endpoints(left, right);
+    const snapshot = journal.snapshot(1_000_002);
+    for (const status of ["processed", "confirmed"] as const) {
+      left.status!.confirmationStatus = right.status!.confirmationStatus = status;
+      const result = await reconcileV4SponsorPlacement(journal, key,
+        primary, audit, "localnet");
+      assert.equal(result.kind, "pending");
+      assert.equal(journal.haltReason(), null);
+      assert.deepEqual(journal.snapshot(1_000_002), snapshot);
+      const saved = journal.db.prepare(`SELECT status,signed_transaction
+        FROM v4_sponsor_intents WHERE intent_key=?`).get(key) as {
+        status: string; signed_transaction: Uint8Array };
+      assert.equal(saved.status, "signed");
+      assert.deepEqual(Buffer.from(saved.signed_transaction), tx.serialize());
+    }
+    Object.assign(left, fixture(tx));
+    Object.assign(right, fixture(tx));
+    const finalized = await reconcileV4SponsorPlacement(journal, key,
+      primary, audit, "localnet");
+    assert.equal(finalized.kind, "finalized_success");
+  } finally { journal.close(); }
+});
+
 test("referral exact-byte retry cannot broadcast an unbound placement", async () => {
   const journal = ledger();
   try {

@@ -40,6 +40,18 @@ export type V4CashoutCapabilities = Readonly<{
   version: 4; enabled: boolean; programId: string; genesisHash: string;
   sponsor: string; programDataSha256: string; idlSha256: string;
 }>;
+type OfferStage = "admission" | "placement receipt" | "candidate" |
+  "cached ticket" | "pending quote" | "quote" | "ticket issue";
+export type V4CashoutOfferTiming = Readonly<{
+  event: "v4_cashout_ticket_offer_timing"; stage: OfferStage;
+  outcome: "ready" | "cached" | "shared" | "unavailable";
+  elapsedMs: number; receiptMs: number; quoteMs: number;
+}>;
+type OfferProgress = { stage: OfferStage;
+  outcome: Exclude<V4CashoutOfferTiming["outcome"], "unavailable">;
+  receiptMs: number; quoteMs: number };
+const elapsed = (startedAt: number) => Math.max(0,
+  Math.round(performance.now() - startedAt));
 
 const MAX_ENTRIES = 4_096;
 const MAX_INFLIGHT_QUOTES = 32;
@@ -59,9 +71,11 @@ export class SourceOnlyV4CashoutTicketPool {
   private readonly inflightClicks = new Set<string>();
   private readonly pins: V4SponsorPlacementPins;
   private readonly review: V4CashoutReview;
+  private readonly observeOfferTiming?: (timing: V4CashoutOfferTiming) => void;
 
   constructor(ledger: V4SponsorLedger, worker: TicketWorker,
-    pins: V4SponsorPlacementPins, review: V4CashoutReview) {
+    pins: V4SponsorPlacementPins, review: V4CashoutReview,
+    observeOfferTiming?: (timing: V4CashoutOfferTiming) => void) {
     if (!ledger.journalPath ||
         ledger.identity.programId !== pins.programId.toBase58() ||
         ledger.identity.genesisHash !== pins.genesisHash ||
@@ -74,6 +88,7 @@ export class SourceOnlyV4CashoutTicketPool {
       programId: new PublicKey(pins.programId),
       idlBytes: Uint8Array.from(pins.idlBytes) });
     this.review = Object.freeze({ ...review });
+    this.observeOfferTiming = observeOfferTiming;
   }
 
   capabilities(): V4CashoutCapabilities {
@@ -141,13 +156,39 @@ export class SourceOnlyV4CashoutTicketPool {
 
   async offer(placementKey: string, roundId: bigint,
     delegateSignedTransaction: Uint8Array): Promise<V4PreparedCashout> {
+    const startedAt = performance.now();
+    const progress: OfferProgress = { stage: "admission", outcome: "ready",
+      receiptMs: 0, quoteMs: 0 };
+    let outcome: V4CashoutOfferTiming["outcome"] = "unavailable";
+    try {
+      const result = await this.produceOffer(placementKey, roundId,
+        delegateSignedTransaction, progress);
+      outcome = progress.outcome;
+      return result;
+    } finally {
+      const timing = Object.freeze({ event: "v4_cashout_ticket_offer_timing" as const,
+        ...progress, outcome, elapsedMs: elapsed(startedAt) });
+      // Fixed stages and durations reveal a stalled receipt gate without
+      // including placement identity, transaction bytes, or provider URLs.
+      try { this.observeOfferTiming?.(timing); } catch { /* Logging is observational. */ }
+    }
+  }
+
+  private async produceOffer(placementKey: string, roundId: bigint,
+    delegateSignedTransaction: Uint8Array,
+    progress: OfferProgress): Promise<V4PreparedCashout> {
     this.prune();
     if (this.ledger.haltReason() !== null ||
         this.inflightClicks.has(placementKey) ||
         (this.entries.size >= MAX_ENTRIES && !this.entries.has(placementKey))) {
       throw new Error("V4 cashout ticket preparation is unavailable");
     }
-    const row = await this.placementAfterReceipt(placementKey);
+    progress.stage = "placement receipt";
+    const receiptStartedAt = performance.now();
+    let row: PlacementRow;
+    try { row = await this.placementAfterReceipt(placementKey); }
+    finally { progress.receiptMs = elapsed(receiptStartedAt); }
+    progress.stage = "candidate";
     if (typeof roundId !== "bigint" || roundId < 0n ||
         roundId > 0xffff_ffff_ffff_ffffn) {
       throw new Error("V4 cashout round id is invalid");
@@ -172,9 +213,15 @@ export class SourceOnlyV4CashoutTicketPool {
       .find((entry) => entry.scope.signedTransactionSha256 === digest &&
         entry.expiresAtMono - now > 2_000 &&
         entry.prepared.expiresAtMs - Date.now() > 2_000);
-    if (cached) return cached.prepared;
+    if (cached) {
+      progress.stage = "cached ticket";
+      progress.outcome = "cached";
+      return cached.prepared;
+    }
     const pending = this.pending.get(placementKey);
     if (pending?.digest === digest && pending.roundId === roundId) {
+      progress.stage = "pending quote";
+      progress.outcome = "shared";
       return pending.job;
     }
     if (this.inflightQuotes >= MAX_INFLIGHT_QUOTES) {
@@ -185,8 +232,13 @@ export class SourceOnlyV4CashoutTicketPool {
     this.inflightQuotes++;
     const job = (async () => {
       try {
-        const ticket = await this.worker.prepareCashoutTicket(
-          delegateSignedTransaction, this.pins, expected, this.review);
+        progress.stage = "quote";
+        const quoteStartedAt = performance.now();
+        let ticket: SourceOnlyV4CashoutTicket;
+        try { ticket = await this.worker.prepareCashoutTicket(
+          delegateSignedTransaction, this.pins, expected, this.review); }
+        finally { progress.quoteMs = elapsed(quoteStartedAt); }
+        progress.stage = "ticket issue";
         const identity = ticket.identity;
         if (this.ledger.haltReason() !== null) {
           throw new Error("V4 cashout sponsor journal halted during ticket preparation");

@@ -259,6 +259,60 @@ test("pending, expired or pruned, and unsigned restart states retain the reserva
   } finally { unsigned.close(); }
 });
 
+test("matching nonfinal placement statuses wait for receipts without halting or releasing exact bytes", async () => {
+  for (const confirmationStatus of ["processed", "confirmed"] as const) {
+    const ledger = makeLedger();
+    try {
+      const { tx, key } = prepared(ledger);
+      const left = fixture(tx), right = fixture(tx);
+      left.receipt = right.receipt = null;
+      left.status!.confirmationStatus = right.status!.confirmationStatus = confirmationStatus;
+      const before = ledger.snapshot(1_000_002);
+      const saved = ledger.db.prepare(`SELECT status,signed_transaction,signature_hex
+        FROM v4_sponsor_intents WHERE intent_key=?`).get(key);
+      const [primary, audit] = endpoints(left, right);
+      const pending = await reconcileV4SponsorPlacement(ledger, key,
+        primary, audit, "localnet");
+      assert.equal(pending.kind, "pending", confirmationStatus);
+      assert.equal(ledger.haltReason(), null, confirmationStatus);
+      assert.deepEqual(ledger.snapshot(1_000_002), before, confirmationStatus);
+      assert.deepEqual(ledger.db.prepare(`SELECT status,signed_transaction,signature_hex
+        FROM v4_sponsor_intents WHERE intent_key=?`).get(key), saved,
+      "waiting must retain the journaled transaction and full reservation");
+      Object.assign(left, fixture(tx));
+      Object.assign(right, fixture(tx));
+      assert.equal((await reconcileV4SponsorPlacement(ledger, key,
+        primary, audit, "localnet")).kind, "finalized_success");
+    } finally { ledger.close(); }
+  }
+});
+
+test("nonfinal status conflicts and missing finalized receipts still halt with all fees held", async () => {
+  for (const mutation of ["missing", "slot", "old-slot", "finality", "error",
+    "finalized", "expired"] as const) {
+    const ledger = makeLedger();
+    try {
+      const { tx, key } = prepared(ledger);
+      const left = fixture(tx), right = fixture(tx);
+      left.receipt = right.receipt = null;
+      left.status!.confirmationStatus = right.status!.confirmationStatus = "confirmed";
+      if (mutation === "missing") right.status = null;
+      if (mutation === "slot") right.status!.slot = 649;
+      if (mutation === "old-slot") left.status!.slot = right.status!.slot = 449;
+      if (mutation === "finality") right.status!.confirmationStatus = "processed";
+      if (mutation === "error") right.status!.err = { InstructionError: [0, "InvalidArgument"] };
+      if (mutation === "finalized") left.status!.confirmationStatus =
+        right.status!.confirmationStatus = "finalized";
+      if (mutation === "expired") left.height = right.height = 701;
+      const [primary, audit] = endpoints(left, right);
+      await assert.rejects(reconcileV4SponsorPlacement(ledger, key,
+        primary, audit, "localnet"), /V4 sponsor receipt:/, mutation);
+      assert.equal(ledger.snapshot(1_000_002).pendingIntentCount, 1, mutation);
+      assert.match(ledger.haltReason() ?? "", /ambiguous/, mutation);
+    } finally { ledger.close(); }
+  }
+});
+
 test("provider conflict, wrong rent payer, closed bet, and changed ProgramData halt", async () => {
   for (const mutation of ["fee", "status", "payer", "closed", "program"] as const) {
     const ledger = makeLedger();

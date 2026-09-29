@@ -224,7 +224,8 @@ export async function createSourceOnlyV4SponsorRuntime(input: {
         resolveWitness: createSourceOnlyV4UnboundWitnessResolver({
           rpc: providers[0] }), canAdmit: admissionOpen }) : null;
     const cashout = new SourceOnlyV4CashoutTicketPool(ledger, worker,
-      pins, cashoutReview);
+      pins, cashoutReview,
+      (timing) => { process.stderr.write(JSON.stringify(timing) + "\n"); });
     const timer = setInterval(() => { void refreshRetention().catch(() => {}); },
       30_000);
     timer.unref();

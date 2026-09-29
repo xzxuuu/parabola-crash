@@ -10,7 +10,8 @@ import { Keypair, PublicKey, SystemProgram, Transaction,
   from "@solana/web3.js";
 import { DEVNET_GENESIS_HASH, DEVNET_PROGRAM_ID } from "../src/cluster.ts";
 import { assertCertifiedV4CashoutQuote,
-  quoteV4PlayCashout } from "../src/referral-v4-cashout-quote.ts";
+  quoteV4PlayCashout, type V4CashoutQuoteTiming }
+  from "../src/referral-v4-cashout-quote.ts";
 import { assertClaimedV4CashoutTicketWindow, SourceOnlyV4CashoutTicket }
   from "../src/referral-v4-cashout-ticket.ts";
 import { reserveClaimedV4CashoutFee, sponsorSignableV4Cashout,
@@ -21,7 +22,9 @@ import { V4SponsorLedger, V4_UNBOUND_CAMPAIGN }
 import { V4SponsorWorkerLock } from "../src/referral-v4-sponsor-worker-lock.ts";
 import { V4SponsorSerialWorker }
   from "../src/referral-v4-sponsor-serial-worker.ts";
-import { SourceOnlyV4CashoutTicketPool }
+import { reconcileV4SponsorPlacement, type V4SponsorReceiptRpc }
+  from "../src/referral-v4-sponsor-receipt.ts";
+import { SourceOnlyV4CashoutTicketPool, type V4CashoutOfferTiming }
   from "../src/referral-v4-cashout-ticket-pool.ts";
 import { signClaimedV4CashoutWithLocalKey }
   from "../src/referral-v4-sponsor-local-signer.ts";
@@ -262,6 +265,64 @@ test("cashout quote logs a bounded provider and method without leaking a malicio
   assert.ok(!log.includes("private-api-key"));
 });
 
+test("cashout quote timing identifies completed RPC phases and fail-closed account rejection", async (t) => {
+  const f = fixture("unbound");
+  let monotonic = 100;
+  t.mock.method(performance, "now", () => monotonic += 10);
+  const timings: V4CashoutQuoteTiming[] = [];
+  const quote = await quoteV4PlayCashout(f.raw, f.pins, f.expected,
+    f.review, f.rpcs, (timing) => { timings.push(timing); });
+  assert.doesNotThrow(() => assertCertifiedV4CashoutQuote(quote));
+  const ready = timings[0]!;
+  assert.equal(ready.event, "v4_cashout_quote_timing");
+  assert.equal(ready.outcome, "ready");
+  assert.deepEqual(ready.stages.map((value) => value.stage), ["input",
+    "reviewed deployment", "processed accounts", "fee, blockhash, and tip",
+    "finalized floor", "post-floor tip", "post-floor blockhash validity"]);
+  assert.equal(ready.elapsedMs, ready.stages.reduce((sum, phase) =>
+    sum + phase.elapsedMs, 0));
+  assert.ok(ready.stages.every((phase) => Number.isSafeInteger(phase.elapsedMs) &&
+    phase.elapsedMs >= 0));
+  assert.ok(Object.isFrozen(ready) && Object.isFrozen(ready.stages) &&
+    ready.stages.every(Object.isFrozen));
+  f.state.auditProcessedContextSlot = 545;
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins, f.expected,
+    f.review, f.rpcs, (timing) => { timings.push(timing); }),
+  /processed account batches disagree or are stale/);
+  assert.equal(timings[1]!.outcome, "rejected");
+  assert.equal(timings[1]!.stage, "processed accounts");
+  assert.ok(!JSON.stringify(timings).includes("private-api-key"));
+  f.state.auditProcessedContextSlot = 550;
+  assert.doesNotThrow(() => assertCertifiedV4CashoutQuote(quote));
+  await quoteV4PlayCashout(f.raw, f.pins, f.expected, f.review, f.rpcs,
+    () => { throw new Error("telemetry observer unavailable"); });
+});
+
+test("cashout floor provider failures identify the fixed method and provider without secrets", async (t) => {
+  const f = fixture("unbound");
+  let log = "";
+  let timing: V4CashoutQuoteTiming | undefined;
+  t.mock.method(process.stderr, "write", (chunk: string) => {
+    log += String(chunk);
+    return true;
+  });
+  t.mock.method(f.rpcs[1], "getBlocks", async () => {
+    const error = new Error("https://secret/private-api-key");
+    error.name = "https://secret/private-api-key";
+    throw error;
+  });
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs, (value) => { timing = value; }),
+  /independent provider or candidate inspection is unavailable/);
+  assert.deepEqual(JSON.parse(log.trim()), {
+    event: "v4_cashout_quote_provider_error", stage: "finalized floor blocks",
+    provider: "audit", type: "unknown" });
+  assert.equal(timing?.outcome, "unavailable");
+  assert.equal(timing?.stage, "finalized floor");
+  assert.ok(!log.includes("private-api-key"));
+  assert.ok(!JSON.stringify(timing).includes("private-api-key"));
+});
+
 test("unbound quote verifies legacy PlayBet and the same delegate authority", async () => {
   const f = fixture("unbound");
   const quote = await quoteV4PlayCashout(f.raw, f.pins, f.expected,
@@ -324,8 +385,18 @@ test("cashout ticket pool reconciles a signed unbound placement before offering"
   try {
     const placement = new Transaction({ feePayer: f.sponsor.publicKey,
       recentBlockhash: Keypair.generate().publicKey.toBase58() });
-    placement.add(SystemProgram.transfer({ fromPubkey: f.sponsor.publicKey,
-      toPubkey: Keypair.generate().publicKey, lamports: 1 }));
+    const placementData = Buffer.alloc(20);
+    disc("global", "place_play_bet").copy(placementData);
+    placementData.writeBigUInt64LE(10_000_000n, 8);
+    placementData.writeUInt32LE(30_000, 16);
+    const placementKeys = [pda("vault")[0], f.round,
+      pda("play", f.owner.toBuffer())[0],
+      pda("play_session", f.owner.toBuffer())[0], f.bet,
+      f.delegate.publicKey, f.sponsor.publicKey, SystemProgram.programId];
+    placement.add(new TransactionInstruction({ programId: program,
+      data: placementData, keys: placementKeys.map((pubkey, index) => ({ pubkey,
+        isWritable: index <= 4 || index === 6,
+        isSigner: index === 5 || index === 6 })) }));
     const placed = ledger.reserve({ routeKind: "unbound",
       campaign: V4_UNBOUND_CAMPAIGN, round: f.round.toBase58(),
       owner: f.owner.toBase58(), referrer: f.owner.toBase58(),
@@ -336,39 +407,82 @@ test("cashout ticket pool reconciles a signed unbound placement before offering"
       playBetRentLamports: 200n, maximumFeeLamports: 10n,
       observedSponsorBalanceLamports: 2_000_000n,
       observedSlot: 520n, observedBlockHeight: 750n }, 1_000_000);
-    placement.sign(f.sponsor);
+    placement.sign(f.sponsor, f.delegate);
     const signed = ledger.recordSigned(placed.key, placement.serialize(),
       { nowMs: 1_000_001, observedBlockHeight: 751n });
     let route: string | undefined;
     let reconciles = 0;
+    let quotes = 0;
+    let clicks = 0;
     let finalized = false;
+    const timings: V4CashoutOfferTiming[] = [];
+    const message = placement.compileMessage();
+    const preBalances = message.accountKeys.map((address) =>
+      address.equals(f.sponsor.publicKey) ? 2_000_000 : 0);
+    const postBalances = message.accountKeys.map((address) =>
+      address.equals(f.sponsor.publicKey) ? 1_999_792 :
+        address.equals(f.bet) ? 200 : 0);
+    const receipt = { slot: 530, transaction: { message,
+      signatures: placement.signatures.map((entry) => base58(entry.signature!)) },
+    meta: { err: null, fee: 8, preBalances, postBalances }, version: "legacy" };
+    const receiptRpcs = f.rpcs.map((rpc) => ({ ...rpc,
+      async getTransaction() { return finalized ? receipt : null; },
+      async getSignatureStatuses() { return { context: { slot: 552 },
+        value: [{ slot: 530, err: null,
+          confirmationStatus: finalized ? "finalized" : "confirmed" }] }; },
+      async getAccountInfoAndContext(address: PublicKey) {
+        return { context: { slot: 552 },
+          value: f.infos.get(address.toBase58()) ?? null };
+      },
+    })) as unknown as [V4SponsorReceiptRpc, V4SponsorReceiptRpc];
     const pool = new SourceOnlyV4CashoutTicketPool(ledger, {
       async reconcilePlacement(key) {
         assert.equal(key, placed.key);
         reconciles++;
-        if (!finalized) return { kind: "pending" };
-        ledger.recordFinalizedSuccess(placed.key, {
-          signatureHex: signed.signatureHex!, finalizedSlot: 530n,
-          sponsorPreLamports: 2_000_000n,
-          sponsorPostLamports: 1_999_792n,
-          feeLamports: 8n, ownerRentLamports: 0n,
-          playBetRentLamports: 200n });
-        return { kind: "finalized_success" };
+        return reconcileV4SponsorPlacement(ledger, key,
+          receiptRpcs[0], receiptRpcs[1], "devnet");
       },
       async prepareCashoutTicket(_raw, _pins, expected) {
+        quotes++;
         route = expected.routeKind;
         const quote = await quoteV4PlayCashout(f.raw, f.pins,
           expected, f.review, f.rpcs);
         return new SourceOnlyV4CashoutTicket(quote, f.raw);
       },
-      async cashout() { throw new Error("unused"); },
-    }, f.pins, f.review);
+      async cashout() { clicks++; throw new Error("unused"); },
+    }, f.pins, f.review, (timing) => { timings.push(timing); });
+    const snapshot = ledger.snapshot(1_000_002);
     await assert.rejects(pool.offer(placed.key, 0n, f.raw),
       /requires a finalized sponsored placement/);
     assert.equal(route, undefined);
+    assert.equal(quotes, 0, "pending finality cannot prepare a quote or ticket");
+    assert.equal(clicks, 0);
+    assert.equal(ledger.haltReason(), null);
+    assert.deepEqual(ledger.snapshot(1_000_002), snapshot);
+    const pending = ledger.db.prepare(`SELECT status,signed_transaction,signature_hex
+      FROM v4_sponsor_intents WHERE intent_key=?`).get(placed.key) as {
+      status: string; signed_transaction: Uint8Array; signature_hex: string };
+    assert.equal(pending.status, "signed");
+    assert.equal(pending.signature_hex, signed.signatureHex);
+    assert.deepEqual(Buffer.from(pending.signed_transaction), placement.serialize());
+    assert.deepEqual(pool.status(placed.key), { kind: "none" });
+    assert.equal(timings[0]!.event, "v4_cashout_ticket_offer_timing");
+    assert.equal(timings[0]!.outcome, "unavailable");
+    assert.equal(timings[0]!.stage, "placement receipt");
+    assert.equal(timings[0]!.quoteMs, 0);
+    await assert.rejects(pool.click(placed.key, "A".repeat(43), "A".repeat(86)),
+      /ticket is unavailable or expired/);
     finalized = true;
     const prepared = await pool.offer(placed.key, 0n, f.raw);
     assert.equal(reconciles, 2);
+    assert.equal(quotes, 1);
+    assert.equal(clicks, 0, "an offer alone cannot sign or broadcast cashout");
+    assert.equal(timings[1]!.outcome, "ready");
+    assert.equal(timings[1]!.stage, "ticket issue");
+    assert.ok(timings.every((timing) => Object.isFrozen(timing) &&
+      [timing.elapsedMs, timing.receiptMs, timing.quoteMs].every((value) =>
+        Number.isSafeInteger(value) && value >= 0)));
+    assert.ok(!JSON.stringify(timings).includes(placed.key));
     assert.equal(route, "unbound");
     assert.equal(prepared.playBet, f.bet.toBase58());
   } finally { ledger.close(); rmSync(directory, { recursive: true, force: true }); }

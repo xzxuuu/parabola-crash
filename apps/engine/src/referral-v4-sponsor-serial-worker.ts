@@ -198,7 +198,8 @@ export class V4SponsorSerialWorker {
   prepareCashoutTicket(raw: Uint8Array, pins: V4SponsorPlacementPins,
     expected: V4CashoutExpected, review: V4CashoutReview) {
     const candidate = Buffer.from(raw);
-    return quoteV4PlayCashout(candidate, pins, expected, review, this.closeRpcs)
+    return quoteV4PlayCashout(candidate, pins, expected, review, this.closeRpcs,
+      (timing) => { process.stderr.write(JSON.stringify(timing) + "\n"); })
       .then((quote) => new SourceOnlyV4CashoutTicket(quote, candidate));
   }
 
