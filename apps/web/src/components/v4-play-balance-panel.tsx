@@ -559,7 +559,8 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   async function place() {
     if (actionLock.current || !canPlace || !owner || !round ||
         stake === null || capBps === null) return;
-    actionLock.current = true; setBusy("place"); setNotice(null);
+    actionLock.current = true; setBusy("place");
+    setNotice({ tone: "info", message: "Bet click received. Checking the wager before it is sent." });
     let placementObserved = false;
     try {
       const signer = sessionRef.current;
@@ -731,7 +732,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         <p className={styles.note}>{!owner ? "Connect a wallet to begin" : playRoute === "referral" ? "Invite bound · referral route" : playRoute === "unbound" ? "No invite bound · standard route" : "Checking invite binding"}. The cap ends the cashout window; it does not request cashout.</p>
         {round?.phase === "betting" && round.startSlot && <div className={styles.cutoff}>Click by slot <strong>{(BigInt(round.startSlot) - BET_CLICK_LEAD_SLOTS).toString()}</strong> · bet must land by {round.startSlot}.</div>}
         <button type="button" className={styles.primary} disabled={!canPlace} onClick={() => void place()}>{busy === "place" ? "Checking bet…" : "Place bet · no wallet popup"}<ArrowUpRight size={16} /></button>
-        {!canPlace && <p className={styles.note}>{!owner ? "Connect a wallet to play." : pendingInvite ? "Review or dismiss the invite before betting." : !activation ? "V4 sponsor unavailable." : !sessionReady ? !balance ? "Fund and enable a session." : sessionDelegateMatches && observed === null ? "Waiting for a current chain slot." : "Reauthorize this tab." : flowRef.current ? "Resolve the previous placement first." : anyOpenPosition ? "Resolve the open position first." : positionError ? "Refresh position recovery before betting." : round?.phase !== "betting" ? "Betting opens next round." : observed !== null && round.startSlot && observed + BET_CLICK_LEAD_SLOTS >= BigInt(round.startSlot) ? "Too close to the start slot. Wait for the next round." : "Check balance, cap, and start-slot cutoff."}</p>}
+        {!canPlace && <p className={styles.note}>{busy === "place" ? "Checking this bet. Do not click again." : !owner ? "Connect a wallet to play." : pendingInvite ? "Review or dismiss the invite before betting." : !live ? "Waiting for the live engine." : !activation ? "V4 sponsor unavailable." : !sessionReady ? !balance ? "Fund and enable a session." : sessionDelegateMatches && observed === null ? "Waiting for a current chain slot." : "Reauthorize this tab." : flowRef.current ? "Resolve the previous placement first." : anyOpenPosition ? "Resolve the open position first." : positionError ? "Refresh position recovery before betting." : round?.phase !== "betting" ? "Betting opens next round." : observed !== null && round.startSlot && observed + BET_CLICK_LEAD_SLOTS >= BigInt(round.startSlot) ? "Betting click window closed. Wait for the next round." : "Check balance, cap, and start-slot cutoff."}</p>}
       </div>
       {owner && <div className={styles.position}><div className={styles.positionHead}><strong>V4 position</strong>{position?.kind === "present" && <span>Round #{position.roundId.toString()}</span>}</div><p role="status">{positionText(position)}</p>
         {(presentPositions.length > 1 ||

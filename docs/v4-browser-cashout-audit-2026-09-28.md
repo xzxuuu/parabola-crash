@@ -219,6 +219,20 @@ is measured on the intended providers. Recovery, ingress, and HTTP tests and
 both engine and web typechecks passed. A live cashout still has not been
 observed.
 
+The user then authorized one more supervised trial and reauthorized a session
+with a 12,000-slot life, 0.01 SOL per-bet limit, and 0.01 SOL total allowance.
+Rounds 664 and 665 revealed with no journaled placement, no canonical PlayBet,
+and zero settlement backlog. Both finalized providers read the PlayAccount at
+20,000,000 lamports after round 665. The user reported clicking immediately
+but seeing `Too close to the start slot`; no separate placement notice was
+visible afterward. The 80-slot click guard leaves about 60 of the 140 lead
+slots usable, and the helper text could switch to the cutoff message during
+an accepted click without confirming that the click handler ran. The UI now
+shows `Bet click received` immediately on handler entry, keeps a distinct
+`Checking this bet` helper while the handler is active, and names engine
+unavailability before the cutoff reason. The engine is stopped. No cashout
+trial was reached in these two rounds.
+
 ## Remaining release blockers
 
 | Priority | Finding | Required evidence or action |
@@ -232,8 +246,8 @@ observed.
 
 ## Safe pilot state
 
-Round 663 revealed and settled with zero backlog. The operator engine is
-stopped; its 83-round daily opening cap has been reached. The sponsor journal
+Round 665 revealed and settled with zero backlog. The operator engine is
+stopped; its 85-round daily opening cap has been reached. The sponsor journal
 is clear after the checked absence recovery. The player's Play Balance is
 0.0200 SOL on two independent finalized RPCs. The website remains available
 for read-only review and wallet balance controls. The local encrypted backup
