@@ -2,6 +2,7 @@ import type { Idl } from "@coral-xyz/anchor";
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { decodePlaySessionGrant, playSessionPda,
   type V4SponsoredCashoutInput } from "./play-session.ts";
+import { readFreshV4ProcessedSnapshot } from "./v4-processed-snapshot.ts";
 
 type SnapshotRpc = Pick<Connection,
   "getGenesisHash" | "getMultipleAccountsInfoAndContext" |
@@ -37,14 +38,15 @@ export async function readV4CashoutSnapshot(input: {
     new TextEncoder().encode("play_bet_v4"), round.toBytes(), owner.toBytes(),
   ], programId)[0];
   const session = playSessionPda(programId, owner);
-  const [genesisHash, accounts, slot, blockHeight, blockhash] = await Promise.all([
+  const [genesisHash, fresh, blockHeight, blockhash] = await Promise.all([
     connection.getGenesisHash(),
-    connection.getMultipleAccountsInfoAndContext([round, playBet, session],
-      { commitment: "processed" }),
-    connection.getSlot("processed"),
+    // Sample the tip after the response, as on the unbound path. A parallel
+    // tip can finish before a newer bank and reject a valid early ticket.
+    readFreshV4ProcessedSnapshot(connection, [round, playBet, session], 3),
     connection.getBlockHeight("processed"),
     connection.getLatestBlockhash("processed"),
   ]);
+  const { snapshot: accounts, tip: slot } = fresh;
   if (genesisHash !== input.expectedGenesisHash) {
     throw new Error("V4 cashout RPC network differs from the session.");
   }

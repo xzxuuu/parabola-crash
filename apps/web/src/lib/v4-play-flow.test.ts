@@ -213,6 +213,49 @@ test("V4 flow keeps a failed offer alive for its automatic ticket retry", async 
   }
 });
 
+test("V4 referral cashout samples its tip after the processed account response", async () => {
+  const f = await fixture();
+  const read = f.connection.getMultipleAccountsInfoAndContext;
+  let snapshotFinished = false;
+  f.connection.getMultipleAccountsInfoAndContext = async (keys, config) => {
+    const snapshot = await read(keys, config);
+    if (keys.length === 3) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      snapshotFinished = true;
+      return { ...snapshot, context: { slot: 123 } };
+    }
+    return snapshot;
+  };
+  f.connection.getSlot = async () => {
+    assert.ok(snapshotFinished, "parallel tip may predate the account response");
+    return 124;
+  };
+  try {
+    await f.flow.prepareCashout();
+    assert.equal(f.flow.cashoutState, "ready");
+    assert.equal(f.offers(), 1);
+  } finally { f.flow.dispose(); f.session.dispose(); }
+});
+
+test("V4 referral cashout keeps the three-slot freshness bound with limited rereads", async () => {
+  const f = await fixture();
+  const read = f.connection.getMultipleAccountsInfoAndContext;
+  const floors: Array<number | undefined> = [];
+  f.connection.getMultipleAccountsInfoAndContext = async (keys, config) => {
+    if (keys.length === 3) {
+      floors.push(typeof config === "object" ? config.minContextSlot : undefined);
+    }
+    return read(keys, config);
+  };
+  f.connection.getSlot = async () => 124;
+  try {
+    await assert.rejects(f.flow.prepareCashout(), /snapshot is stale/);
+    assert.deepEqual(floors, [undefined, 124, 124]);
+    assert.equal(f.offers(), 0);
+    assert.notEqual(f.flow.cashoutState, "ready");
+  } finally { f.flow.dispose(); f.session.dispose(); }
+});
+
 test("V4 flow refuses a campaign mismatch and an altered candidate IDL", async () => {
   const f = await fixture();
   try {

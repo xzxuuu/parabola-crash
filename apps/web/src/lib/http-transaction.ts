@@ -5,6 +5,12 @@ import { isRateLimitError, retryRateLimited } from "./rpc-resilience.ts";
 
 const CONFIRM_TIMEOUT_MS = 75_000;
 const STATUS_POLL_MS = 3_000;
+type WalletSendOptions = {
+  sleep?: (ms: number) => Promise<void>;
+  /** Reject a stale wallet/network scope before prompting and before the
+   * first send. Once bytes may have been sent, exact-signature recovery wins. */
+  assertCurrentContext?: () => void;
+};
 
 /** The wallet signed bytes, but the RPC could not establish whether they landed. */
 export class UnknownSignedTransactionError extends Error {
@@ -71,15 +77,17 @@ export async function broadcastWalletTransactionHttp(
   wallet: AnchorWallet,
   owner: PublicKey,
   transaction: Transaction,
-  options: { sleep?: (ms: number) => Promise<void> } = {},
+  options: WalletSendOptions = {},
 ): Promise<{ signature: string; lastValidBlockHeight: number }> {
   const { blockhash, lastValidBlockHeight } = await retryRateLimited(() => connection.getLatestBlockhash("confirmed"));
   transaction.feePayer = owner;
   transaction.recentBlockhash = blockhash;
+  options.assertCurrentContext?.();
   const signed = await wallet.signTransaction(transaction);
   if (!signed.signature) throw new Error("Wallet did not sign the transaction.");
   const signature = utils.bytes.bs58.encode(signed.signature);
   const raw = signed.serialize();
+  options.assertCurrentContext?.();
   let acknowledged = false;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -117,7 +125,7 @@ export async function sendWalletTransactionHttp(
   wallet: AnchorWallet,
   owner: PublicKey,
   transaction: Transaction,
-  options: { sleep?: (ms: number) => Promise<void> } = {},
+  options: WalletSendOptions = {},
 ): Promise<string> {
   const { signature, lastValidBlockHeight } = await broadcastWalletTransactionHttp(connection, wallet, owner, transaction, options);
   await confirmSignatureHttp(connection, signature, lastValidBlockHeight);
@@ -132,6 +140,7 @@ export async function sendPreparedWalletTransactionHttp(
   owner: PublicKey,
   transaction: Transaction,
   lastValidBlockHeight: number,
+  options: Pick<WalletSendOptions, "assertCurrentContext"> = {},
 ): Promise<string> {
   if (!transaction.feePayer?.equals(owner) ||
       !transaction.recentBlockhash ||
@@ -140,6 +149,7 @@ export async function sendPreparedWalletTransactionHttp(
     throw new Error("Prepared wallet transaction identity or lifetime is invalid.");
   }
   const message = transaction.serializeMessage();
+  options.assertCurrentContext?.();
   const signed = await wallet.signTransaction(transaction);
   if (!signed.feePayer?.equals(owner) ||
       !signed.recentBlockhash ||
@@ -149,6 +159,7 @@ export async function sendPreparedWalletTransactionHttp(
   }
   const signature = utils.bytes.bs58.encode(signed.signature);
   const raw = signed.serialize();
+  options.assertCurrentContext?.();
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const returned = await connection.sendRawTransaction(raw, {

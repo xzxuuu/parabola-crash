@@ -383,11 +383,11 @@ test("V4 browser reads round, bet, and program-owned grant in one RPC bank", asy
   const regressed = { ...rpc, getSlot: async () => 119 };
   await assert.rejects(readV4CashoutSnapshot({
     ...input, connection: regressed,
-  }), /incomplete or regressed/);
+  }), /snapshot is stale/);
   const stale = { ...rpc, getSlot: async () => 124 };
   await assert.rejects(readV4CashoutSnapshot({
     ...input, connection: stale,
-  }), /incomplete or regressed/);
+  }), /snapshot is stale/);
   client.dispose();
 });
 

@@ -5,6 +5,7 @@ import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { usePathname, useSearchParams } from "next/navigation";
 import { capturePendingReferralFromUrl } from "@/lib/referral-invite";
+import { V4PlayMemoryProvider } from "@/components/v4-play-memory-provider";
 
 function ReferralUrlCapture() {
   const pathname = usePathname();
@@ -30,7 +31,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>
           <Suspense fallback={null}><ReferralUrlCapture /></Suspense>
-          {children}
+          <V4PlayMemoryProvider>{children}</V4PlayMemoryProvider>
         </WalletModalProvider>
       </WalletProvider>
     </ConnectionProvider>

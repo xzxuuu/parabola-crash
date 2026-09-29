@@ -43,6 +43,7 @@ import { decideOneShotBetQueue, type OneShotBetQueue }
 import { chooseV4CashoutAction } from "@/lib/v4-cashout-action";
 import { V4BetModule, V4FundsModule, V4WithdrawModule }
   from "./v4-play-modules";
+import { useV4PlayMemory } from "./v4-play-memory-provider";
 import styles from "./play-balance-panel.module.css";
 
 type Notice = { tone: "success" | "error" | "info"; message: string;
@@ -114,8 +115,17 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   const { connection } = useConnection();
   const wallet = useWallet();
   const anchorWallet = useAnchorWallet();
-  const owner = wallet.publicKey;
+  const owner = wallet.connected ? wallet.publicKey : null;
   const ownerText = owner?.toBase58() || null;
+  const memory = useV4PlayMemory();
+  const sessionRef = memory.session;
+  const flowRef = memory.flow;
+  const flowRoundRef = memory.flowRound;
+  const actionLock = memory.actionLock;
+  const refreshEpoch = memory.refreshEpoch;
+  const ticketPrepRef = memory.ticketPreparing;
+  const busy = memory.busy.current;
+  const setBusy = memory.setBusy;
   const [deployment, setDeployment] = useState<V4DeploymentReview | null>(null);
   const [activation, setActivation] = useState<V4GameActivation | null>(null);
   const [playRoute, setPlayRoute] = useState<"referral" | "unbound" | null>(null);
@@ -137,20 +147,20 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   const [expiryInput, setExpiryInput] = useState("12000");
   const [queuedBet, setQueuedBet] = useState<OneShotBetQueue | null>(null);
   const [queueClockMs, setQueueClockMs] = useState(() => Date.now());
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNoticeState] = useState<Notice | null>(null);
   const [journalKind, setJournalKind] = useState<string | null>(null);
-  const [ticketState, setTicketState] = useState("idle");
+  const [ticketFallback, setTicketState] = useState(() =>
+    flowRef.current?.cashoutState ?? "idle");
+  const ticketState = flowRef.current?.cashoutState ?? ticketFallback;
   const [ticketRetry, setTicketRetry] = useState(0);
-  const sessionRef = useRef<InMemoryPlaySession | null>(null);
-  const flowRef = useRef<SourceOnlyV4PlayFlow |
-    SourceOnlyV4UnboundPlayFlow | null>(null);
-  const flowRoundRef = useRef<bigint | null>(null);
-  const actionLock = useRef(false);
-  const refreshEpoch = useRef(0);
   const scanRef = useRef<{ at: number; ids: bigint[] }>({ at: 0, ids: [] });
-  const ticketPrepRef = useRef(false);
   const ticketRetryTimerRef = useRef<number | null>(null);
+  const attachedRef = useRef(true);
+  function setNotice(value: Notice | null, lease = memory.lease()) {
+    if (attachedRef.current && memory.isCurrent(lease)) {
+      setNoticeState(value);
+    }
+  }
   const idl = useMemo(() => deployment ? idlOf(deployment) : null, [deployment]);
   const programId = deployment?.review.programId || null;
   const stake = useMemo(() => { try { return toAtomic(betAmount); }
@@ -181,10 +191,10 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   const currentFlow = Boolean(flowRef.current && position?.kind === "present" &&
     flowRoundRef.current === position.roundId && position.route === flowRoute);
   const pendingPlacement = Boolean(flowRef.current && !currentFlow);
-  const departureRisk = pendingPlacement || queuedBet !== null || anyOpenPosition;
-  const departureWarning = pendingPlacement || anyOpenPosition
-    ? "Leaving Crash clears this tab's play key and cashout ticket. An unresolved bet may still be on-chain. Leave anyway?"
-    : "Leaving Crash cancels the queued bet. Leave anyway?";
+  const departureRisk = pendingPlacement || queuedBet !== null || anyOpenPosition || busy !== null;
+  const departureWarning = queuedBet !== null
+    ? "Leaving Crash cancels the queued bet. Leave anyway?"
+    : "Return to Crash before the cashout cutoff. This tab keeps the play key and exact pending attempt while you visit another page. Leave anyway?";
   const cashoutAction = chooseV4CashoutAction({ flightOpen,
     currentFlow, ticketState });
   const sessionDelegateMatches = Boolean(sessionRef.current && grant?.active &&
@@ -242,13 +252,13 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     } catch { return false; }
   })();
   const canFund = Boolean(owner && activation && accountLoaded &&
-    !accountError && !anyOpenPosition && !busy && limitInputsValid &&
+    !accountError && !anyOpenPosition && !flowRef.current && !busy && limitInputsValid &&
     (() => { try { const amount = toAtomic(fundAmount);
       return amount >= 1_000_000n && walletLamports !== null &&
         amount + 10_000_000n <= BigInt(walletLamports); }
       catch { return false; } })());
   const canEnable = Boolean(owner && activation && balance && balance.balance > 0n &&
-    !accountError && !anyOpenPosition && !busy && limitInputsValid);
+    !accountError && !anyOpenPosition && !flowRef.current && !busy && limitInputsValid);
   const canWithdraw = Boolean(owner && balance && !busy && !accountError &&
     (() => { try { const amount = toAtomic(withdrawAmount);
       return amount > 0n && amount <= balance.balance; }
@@ -275,6 +285,17 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
                               : "Checking this round’s betting window.";
 
   useEffect(() => {
+    // Local display state belongs to the current wallet scope. The controller
+    // owns retained signing/one-shot state; a wallet change shows no old funds.
+    setNoticeState(null); setBalance(null); setGrant(null);
+    setAccountLoaded(false); setAccountError(null);
+    setPosition(null); setPositions([]); setPositionError(null);
+    setPositionChoice("auto"); setQueuedBet(null);
+    setJournalKind(null); setTicketState(flowRef.current?.cashoutState ?? "idle");
+    setActivation(null); setPlayRoute(null);
+  }, [memory]);
+
+  useEffect(() => {
     let disposed = false;
     let timer: number | null = null;
     async function check() {
@@ -282,6 +303,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       try {
         const next = await loadConfiguredV4DeploymentReview(connection);
         if (disposed) return;
+        memory.retainForReview(next.review.programId.toBase58(), next.review.genesisHash);
         setDeployment(next);
         setDeploymentError("");
         try {
@@ -313,19 +335,25 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     }
     void check();
     return () => { disposed = true; if (timer !== null) window.clearTimeout(timer); };
-  }, [connection, ownerText]);
+  }, [connection, ownerText, memory]);
 
-  useEffect(() => () => {
-    sessionRef.current?.dispose(); sessionRef.current = null;
-    flowRef.current?.dispose(); flowRef.current = null;
-    if (ticketRetryTimerRef.current !== null) {
-      window.clearTimeout(ticketRetryTimerRef.current);
-      ticketRetryTimerRef.current = null;
-    }
-  }, [ownerText]);
+  useEffect(() => {
+    attachedRef.current = true;
+    return () => {
+      attachedRef.current = false;
+      // Route departure invalidates UI reads and cancels its one-shot queue.
+      // The root provider keeps the exact signer/flow for a client-side return.
+      refreshEpoch.current += 1;
+      if (ticketRetryTimerRef.current !== null) {
+        window.clearTimeout(ticketRetryTimerRef.current);
+        ticketRetryTimerRef.current = null;
+      }
+    };
+  }, [ownerText, memory]);
 
   const refresh = useCallback(async (forceScan = false) => {
     const epoch = ++refreshEpoch.current;
+    const lease = memory.lease();
     if (!deployment || !idl || !owner || !programId) {
       setBalance(null); setGrant(null); setAccountLoaded(false);
       setPosition(null); setPositions([]);
@@ -345,7 +373,9 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
             observed.position.outcome !== "open") {
           observed = await activeFlow.observe("finalized");
         }
-        if (epoch !== refreshEpoch.current || flowRef.current !== activeFlow) return;
+        if (!memory.isCurrent(lease) || epoch !== refreshEpoch.current ||
+            flowRef.current !== activeFlow) return;
+        setTicketState(activeFlow.cashoutState);
         const route = activeFlow instanceof SourceOnlyV4UnboundPlayFlow
           ? "unbound" as const : "referral" as const;
         if (positionChoice === "auto" ||
@@ -358,13 +388,15 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
           positionKind: observed.position.kind,
           outcome: observed.position.kind === "present"
             ? observed.position.outcome : undefined })) {
-          activeFlow.dispose(); flowRef.current = null; flowRoundRef.current = null;
+          memory.releaseFlow(activeFlow);
           setTicketState("idle");
         }
       } catch (error) {
         activePositionError = error instanceof Error
           ? error.message : "Active V4 position read unavailable.";
-        if (epoch === refreshEpoch.current) setPositionError(activePositionError);
+        if (memory.isCurrent(lease) && epoch === refreshEpoch.current) {
+          setPositionError(activePositionError);
+        }
       }
     }
     try {
@@ -381,16 +413,24 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         play.data) as Record<string, unknown> : null;
       const checked = validatePlayAccountSnapshot(raw, accounts.value[1],
         idl, programId, owner);
-      if (epoch !== refreshEpoch.current) return;
+      if (!memory.isCurrent(lease) || epoch !== refreshEpoch.current) return;
       setBalance(checked.balance); setGrant(checked.grant);
       setAccountLoaded(true); setAccountError(null);
       if (checked.grant && sessionRef.current?.delegate.equals(checked.grant.delegate)) {
-        try { sessionRef.current.activate(checked.grant,
-          BigInt(await connection.getSlot("processed"))); }
-        catch { sessionRef.current.deactivate(); }
+        const retainedSession = sessionRef.current;
+        try {
+          const slot = BigInt(await connection.getSlot("processed"));
+          if (!memory.canApplyObservation(lease, epoch, retainedSession)) return;
+          retainedSession.activate(checked.grant, slot);
+        }
+        catch {
+          if (memory.canApplyObservation(lease, epoch, retainedSession)) {
+            retainedSession.deactivate();
+          }
+        }
       } else sessionRef.current?.deactivate();
     } catch (error) {
-      if (epoch === refreshEpoch.current) {
+      if (memory.isCurrent(lease) && epoch === refreshEpoch.current) {
         setAccountError(error instanceof Error ? error.message : "Play account read unavailable.");
         setAccountLoaded(false);
       }
@@ -456,6 +496,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
           commitment: "finalized" });
       }));
       const foundPositions = reads.flatMap((item) => item ?? []);
+      if (!memory.isCurrent(lease) || epoch !== refreshEpoch.current) return;
       const activeRoute = flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
         ? "unbound" : "referral";
       if (positionChoice !== "auto" &&
@@ -476,7 +517,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         foundPositions.find((item) => item.kind === "present") ||
         foundPositions.find((item) => item.roundId === flowRoundRef.current &&
           item.route === activeRoute) || null;
-      if (epoch === refreshEpoch.current) {
+      if (memory.isCurrent(lease) && epoch === refreshEpoch.current) {
         setPositions(foundPositions);
         if (activePositionError || !activeFlow || flowRef.current !== activeFlow ||
             (positionChoice !== "auto" &&
@@ -486,10 +527,10 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         setPositionError(activePositionError);
       }
     } catch (error) {
-      if (epoch === refreshEpoch.current) setPositionError(error instanceof Error
+      if (memory.isCurrent(lease) && epoch === refreshEpoch.current) setPositionError(error instanceof Error
         ? error.message : "V4 position recovery unavailable.");
     }
-  }, [connection, deployment, idl, ownerText, programId, manualRound,
+  }, [connection, deployment, idl, ownerText, programId, manualRound, memory,
     positionChoice,
     round?.id]);
 
@@ -514,16 +555,23 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         position?.route !== flowRoute) return;
     ticketPrepRef.current = true;
     void flow.prepareCashout(() => {
+      if (flowRef.current !== flow) return;
+      memory.notify();
+      if (!attachedRef.current) return;
       setTicketState(flow.cashoutState);
       if (flow.cashoutState === "ready") setSponsorError(null);
     })
       .then(() => {
         if (flowRef.current !== flow) return;
+        memory.notify();
+        if (!attachedRef.current) return;
         setTicketState(flow.cashoutState);
         setSponsorError(null);
       })
       .catch((error) => {
         if (flowRef.current !== flow) return;
+        memory.notify();
+        if (!attachedRef.current) return;
         setSponsorError(error instanceof Error
           ? error.message : "V4 cashout ticket unavailable.");
         // A processed-bank mismatch or temporary provider failure must not
@@ -535,7 +583,9 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
           }, 2_000);
         }
       })
-      .finally(() => { ticketPrepRef.current = false; });
+      .finally(() => {
+        if (flowRef.current === flow) ticketPrepRef.current = false;
+      });
   }, [journalKind, openPosition, windowClosed, position?.roundId,
     position?.observedSlot, position?.route,
     ticketState, ticketRetry]);
@@ -543,6 +593,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   async function ownerAction(kind: "fund-authorize" | "authorize" |
     "revoke" | "withdraw") {
     if (actionLock.current) return;
+    let lease = memory.lease();
     setQueuedBet(null);
     actionLock.current = true; setBusy(kind); setNotice(null);
     let candidate: InMemoryPlaySession | null = null;
@@ -552,7 +603,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         throw new Error("V4 sponsor is unavailable. Funding and session changes are paused.");
       }
       if ((kind === "fund-authorize" || kind === "authorize") &&
-          anyOpenPosition) throw new Error("Wait for open bets to settle before changing the session.");
+          (anyOpenPosition || flowRef.current)) throw new Error("Resolve open bets and uncertain submissions before changing the session.");
       const current = await loadConfiguredV4DeploymentReview(connection);
       const idl = idlOf(current);
       const programId = current.review.programId;
@@ -604,32 +655,37 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         transaction = await method(program, "withdrawPlay", toBN(amount))
           .accountsStrict({ play, owner }).transaction();
       }
+      memory.assertCurrent(lease);
       const signature = await sendWalletTransactionHttp(connection,
-        anchorWallet, owner, transaction);
+        anchorWallet, owner, transaction, {
+          assertCurrentContext: () => memory.assertCurrent(lease),
+        });
+      memory.assertCurrent(lease);
       if (candidate) {
-        sessionRef.current?.dispose(); sessionRef.current = candidate;
-        candidate = null;
         const verified = await readVerifiedPlaySessionGrant(connection,
           idl, programId, owner, current.review.genesisHash);
-        sessionRef.current.activate(verified.grant, verified.observedSlot);
+        memory.assertCurrent(lease);
+        candidate.activate(verified.grant, verified.observedSlot);
+        memory.adoptSession(candidate, lease);
+        candidate = null;
       }
       if (kind === "revoke") {
-        sessionRef.current?.dispose(); sessionRef.current = null;
-        flowRef.current?.dispose(); flowRef.current = null;
+        memory.clearResources();
+        lease = memory.lease();
       }
-      if (kind === "withdraw") setWithdrawAmount("");
+      if (kind === "withdraw" && attachedRef.current) setWithdrawAmount("");
       setNotice({ tone: "success", signature,
         message: kind === "fund-authorize" ? "Funds added. Play is enabled in this tab."
           : kind === "authorize" ? "Play enabled in this tab."
               : kind === "revoke" ? "Session revoked."
-                : "SOL returned to wallet." });
-      await refresh();
+                : "SOL returned to wallet." }, lease);
+      if (attachedRef.current) await refresh();
     } catch (error) {
       candidate?.dispose();
       setNotice({ tone: "error",
         signature: error instanceof UnknownSignedTransactionError
           ? error.signature : undefined,
-        message: error instanceof Error ? error.message : "Wallet action failed." });
+        message: error instanceof Error ? error.message : "Wallet action failed." }, lease);
     } finally { actionLock.current = false; setBusy(null); }
   }
 
@@ -643,6 +699,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       return;
     }
     actionLock.current = true; setBusy("place");
+    const lease = memory.lease();
     setNotice({ tone: "info", message: "Bet click received. Checking the wager before it is sent." });
     let placementObserved = false;
     try {
@@ -701,23 +758,21 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         flow = createActivatedV4UnboundPlayFlow({ activation: current,
           session: signer, prepared, connection, engineOrigin: engineUrl });
       }
-      flowRef.current = flow; flowRoundRef.current = roundId;
-      setPositionChoice(`${route}:${roundId.toString()}`);
+      memory.adoptFlow(flow, roundId, signer, lease);
+      if (attachedRef.current) setPositionChoice(`${route}:${roundId.toString()}`);
       rememberRound(current.review, owner, roundId);
       const result = await flow.place();
+      memory.assertCurrent(lease);
       placementObserved = true;
       if (result.kind === "rejected") {
-        flow.dispose();
-        if (flowRef.current === flow) {
-          flowRef.current = null;
-          flowRoundRef.current = null;
+        memory.releaseFlow(flow);
+        if (attachedRef.current) {
+          setJournalKind("none"); setPositionChoice("auto");
         }
-        setJournalKind("none");
-        setPositionChoice("auto");
         setNotice({ tone: "error", message:
-          "Betting closed before the sponsor signed. No bet was sent; try the next round." });
+          "Betting closed before the sponsor signed. No bet was sent; try the next round." }, lease);
       } else {
-        setJournalKind(result.kind);
+        if (attachedRef.current) setJournalKind(result.kind);
         setNotice(result.kind === "processing"
           ? { tone: "info", message: "Sponsor checking the bet. Watch this round's on-chain position." }
           : result.kind === "submitted"
@@ -726,23 +781,25 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
             ? { tone: "error", message: "Bet submission is uncertain. The signed attempt will not be repeated; check this round on-chain." }
             : result.kind === "finalized_failure"
               ? { tone: "error", message: "Bet failed on-chain. Checking the position and sponsor journal." }
-              : { tone: "info", message: "Bet finalized. Checking the on-chain position." });
+              : { tone: "info", message: "Bet finalized. Checking the on-chain position." }, lease);
       }
     } catch (error) {
-      if (flowRef.current && flowRef.current.placementState !== "attempted") {
-        flowRef.current.dispose(); flowRef.current = null;
-        flowRoundRef.current = null;
+      if (memory.isCurrent(lease) && flowRef.current &&
+          flowRef.current.placementState !== "attempted") {
+        memory.releaseFlow(flowRef.current);
       }
       setNotice({ tone: "error", message: flowRef.current
         ? "Bet submission is uncertain. The signed attempt will not be repeated. Check this round on-chain."
-        : error instanceof Error ? error.message : "Could not prepare V4 bet." });
+        : error instanceof Error ? error.message : "Could not prepare V4 bet." }, lease);
     } finally { actionLock.current = false; setBusy(null); }
-    if (placementObserved || flowRef.current) void refresh();
+    if (attachedRef.current && memory.isCurrent(lease) &&
+        (placementObserved || flowRef.current)) void refresh();
   }
 
   async function cashout() {
     if (actionLock.current || !flowRef.current) return;
     const flow = flowRef.current;
+    const lease = memory.lease();
     if (flow.cashoutState !== "ready") {
       setTicketState(flow.cashoutState);
       setNotice({ tone: "info", message: flow.cashoutState === "clicked"
@@ -755,14 +812,15 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     try {
       await flow.clickCashout();
       clickAcknowledged = true;
-      setNotice({ tone: "info", message: "Cashout sent. The on-chain inclusion slot sets the quote." });
+      setNotice({ tone: "info", message: "Cashout sent. The on-chain inclusion slot sets the quote." }, lease);
     } catch (error) {
       setNotice(error instanceof V4CashoutClickUncertainError
         ? { tone: "error", message: "Cashout acknowledgement is uncertain. The click is single-use; check the on-chain position." }
-        : { tone: "info", message: "No cashout click was sent. Wait for a fresh ticket or use wallet approval." });
+        : { tone: "info", message: "No cashout click was sent. Wait for a fresh ticket or use wallet approval." }, lease);
     } finally { actionLock.current = false; setBusy(null);
-      setTicketState(flow.cashoutState); }
-    if (clickAcknowledged) void refresh();
+      if (attachedRef.current && memory.isCurrent(lease)) setTicketState(flow.cashoutState);
+      memory.notify(); }
+    if (clickAcknowledged && attachedRef.current && memory.isCurrent(lease)) void refresh();
   }
 
   async function ownerCashout() {
@@ -774,6 +832,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       return;
     }
     actionLock.current = true; setBusy("owner-cashout"); setNotice(null);
+    const lease = memory.lease();
     try {
       const current = await loadConfiguredV4DeploymentReview(connection);
       const prepared = position.route === "referral"
@@ -786,17 +845,21 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
           idlBytes: current.review.idlBytes })
         : await prepareV4UnboundOwnerCashout({ connection,
           review: current.review, owner, roundId: position.roundId });
+      memory.assertCurrent(lease);
       const signature = await sendPreparedWalletTransactionHttp(connection,
         anchorWallet, owner, prepared.transaction,
-        prepared.lastValidBlockHeight);
+        prepared.lastValidBlockHeight, {
+          assertCurrentContext: () => memory.assertCurrent(lease),
+        });
+      memory.assertCurrent(lease);
       setNotice({ tone: "success", signature,
-        message: "Cashout request confirmed. Settlement follows reveal." });
-      await refresh();
+        message: "Cashout request confirmed. Settlement follows reveal." }, lease);
+      if (attachedRef.current) await refresh();
     } catch (error) {
       setNotice({ tone: "error",
         signature: error instanceof UnknownSignedTransactionError
           ? error.signature : undefined,
-        message: error instanceof Error ? error.message : "Owner cashout failed." });
+        message: error instanceof Error ? error.message : "Owner cashout failed." }, lease);
     } finally { actionLock.current = false; setBusy(null); }
   }
 
@@ -923,7 +986,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
             <button type="button" className={styles.cashout} disabled={!!busy || cashoutAction === "closed" || cashoutAction === "pending"} onClick={() => void (cashoutAction === "session" ? cashout() : ownerCashout())}>{cashoutAction === "session" ? "Cash out · no wallet popup" : cashoutAction === "wallet" ? "Cash out · approve in wallet" : cashoutAction === "pending" ? "Checking cashout request" : windowClosed ? "Cashout window closed" : cashoutPhase === "before" ? "Cashout opens during flight" : "Checking cashout window…"}<ArrowUpRight size={16} /></button>
             {cashoutAction === "wallet" && currentFlow && <small>The popup-free ticket is not ready. This route asks Phantom to approve a cashout transaction.</small>}
             {cashoutAction === "pending" && <details className={styles.cashoutRecovery}><summary>Need wallet backup?</summary><p>The earlier click may still land. A wallet request can race it and cost a fee even if rejected.</p><button type="button" className={styles.textButton} disabled={!!busy || !flightOpen} onClick={() => void ownerCashout()}>Request with wallet approval</button></details>}
-            <small>Execution slot sets the quote. Stay on Crash until you cash out; leaving clears the popup-free ticket.</small></>}
+            <small>Execution slot sets the quote. Return to Crash before the cutoff to request cashout. Reloading clears this tab&apos;s play key and ticket.</small></>}
           <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}&bet=${encodeURIComponent(position.address.toBase58())}`} target="_blank" rel="noopener noreferrer">Verify payout <ArrowUpRight size={13} /></Link><a href={`https://explorer.solana.com/address/${position.address.toBase58()}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet account <ArrowUpRight size={13} /></a></>}
       </div>}
       {owner && <details className={`${styles.module} ${styles.pastBets}`}><summary>Find a past bet</summary><label htmlFor="v4-find-round">Round number</label><div className={styles.inputRow}><input id="v4-find-round" type="text" inputMode="numeric" value={manualRound} onChange={(event) => setManualRound(event.target.value)} placeholder="Round #" /><button type="button" onClick={() => void refresh(true)} disabled={!!busy}>Find</button></div></details>}

@@ -1,4 +1,5 @@
-/** An in-tab play signer and cashout ticket are disposed when Crash unmounts. */
+/** Warn on same-tab route departure while a queue or slot-bound action needs
+ * attention. The root layout keeps the in-memory signer and exact V4 flow. */
 export function shouldWarnBeforeLeavingGame(input: {
   atRisk: boolean;
   currentUrl: string;

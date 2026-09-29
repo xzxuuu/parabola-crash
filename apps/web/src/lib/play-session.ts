@@ -316,7 +316,7 @@ async function validateActionInstruction(
 /**
  * Holds an ephemeral signing key only in this JS object. Never put it in browser
  * storage, an API request, telemetry, or an exported key file. Dispose on wallet
- * disconnect, account/network change, revoke, and component teardown.
+ * disconnect, account/network change, revoke, and owning scope teardown.
  *
  * This client is a preflight guard. The on-chain program must independently
  * enforce the grant, account scope, balance, and slot limits.
