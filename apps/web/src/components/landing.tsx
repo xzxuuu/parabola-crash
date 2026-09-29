@@ -2,9 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowRight, ArrowUpRight, Landmark, Link2 } from "lucide-react";
-import { useEngine } from "@/lib/engine";
-import { landingFeedPresentation } from "@/lib/landing-feed";
+import { Activity, ArrowRight, ArrowUpRight, Landmark, Link2, Pause, Play } from "lucide-react";
 import { clearPendingReferral, readPendingReferral, REFERRAL_CHANGE_EVENT, type PendingReferral } from "@/lib/referral-invite";
 import { PrototypeNotice, SiteFooter, SiteHeader } from "./site-chrome";
 import styles from "./landing.module.css";
@@ -60,20 +58,21 @@ function LiquidParabola() {
       <path d={ribbonRail(-.48)} fill="none" stroke={`url(#${id}-shine)`} strokeWidth="7" opacity=".7" filter={`url(#${id}-polish)`} />
       <path d={ribbonRail(.17)} fill="none" stroke={`url(#${id}-edge)`} strokeWidth="1.5" opacity=".65" />
       <path d={ribbonRail(1)} fill="none" stroke={`url(#${id}-shine)`} strokeWidth="1" opacity=".5" />
+      <path className={styles.liquidFlow} d={ribbonRail(-.25)} pathLength="100" fill="none" stroke="#fff1fb" strokeWidth="13" strokeLinecap="round" strokeDasharray="12 88" opacity=".35" filter={`url(#${id}-polish)`} />
+      <path className={styles.liquidEdgeFlow} d={ribbonRail(-.93)} pathLength="100" fill="none" stroke="#d4ffff" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="24 76" opacity=".65" />
     </g>
   </svg>;
 }
 
 const destinations = [
   { number: "01", name: "Crash.", href: "/game", action: "Play Crash", Icon: Activity,
-    copy: "Request cashout during the flight. A request can still lose.", className: styles.playCard },
+    copy: "Choose your stake. Time your cashout.", className: styles.playCard },
   { number: "02", name: "Bankroll.", href: "/vault", action: "Open Bankroll", Icon: Landmark,
-    copy: "Hold vault shares. Their test-SOL value can rise or fall.", className: styles.vaultCard },
+    copy: "Back the game. Hold your share of the vault.", className: styles.vaultCard },
 ] as const;
 
 export function Landing() {
-  const { connectionStatus, feedFresh, state } = useEngine();
-  const feed = landingFeedPresentation({ connectionStatus, feedFresh, state });
+  const [ribbonPaused, setRibbonPaused] = useState(false);
   const [invite, setInvite] = useState<PendingReferral | null>(null);
   useEffect(() => {
     const refresh = () => setInvite(readPendingReferral());
@@ -81,8 +80,8 @@ export function Landing() {
     window.addEventListener(REFERRAL_CHANGE_EVENT, refresh);
     return () => window.removeEventListener(REFERRAL_CHANGE_EVENT, refresh);
   }, []);
-  return <div className={`site-frame ${styles.page}`}>
-    <SiteHeader live={feed.usable} />
+  return <div className={`site-frame ${styles.page}`} data-ribbon-paused={ribbonPaused}>
+    <SiteHeader />
     <main id="main-content" tabIndex={-1} className={styles.main}>
       <div className={styles.notice}><PrototypeNotice /></div>
       {invite && <div className={styles.inviteNotice} role="status">
@@ -100,17 +99,12 @@ export function Landing() {
             <Link href="/game" className={styles.primary}>Play Crash <ArrowUpRight size={20} aria-hidden="true" /></Link>
             <Link href="/vault" className={styles.secondary}>Bankroll <ArrowUpRight size={18} aria-hidden="true" /></Link>
           </div>
-          <p className={styles.heroRisk}>Devnet only. Bets and vault shares can lose test SOL.</p>
         </div>
         <div className={styles.heroVisual}>
-          <div className={styles.artwork} aria-hidden="true"><LiquidParabola /><span className={styles.artCaption}>ILLUSTRATION</span></div>
-          <div className={styles.feed} role="group" aria-label="Advisory engine feed">
-            <div className={styles.feedHeader}>
-              <span>Advisory feed</span>
-              <span className={styles.feedStatus} role="status"><i className={feed.usable ? styles.connected : ""} aria-hidden="true" />{feed.statusLabel}{feed.phase ? ` · ${feed.phase.toUpperCase()}` : ""}</span>
-            </div>
-            {feed.usable && <div className={styles.feedReadout}><span>ROUND {feed.roundLabel}</span><strong>{feed.reading}</strong><small>{feed.readingLabel}</small></div>}
-          </div>
+          <div className={styles.artwork} aria-hidden="true"><LiquidParabola /></div>
+          <button className={styles.motionControl} type="button" aria-label={ribbonPaused ? "Resume ribbon animation" : "Pause ribbon animation"} title={ribbonPaused ? "Resume animation" : "Pause animation"} onClick={() => setRibbonPaused((paused) => !paused)}>
+            {ribbonPaused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+          </button>
         </div>
       </section>
 
@@ -124,9 +118,8 @@ export function Landing() {
             <span className={styles.cardAction}>{action} <ArrowRight size={16} aria-hidden="true" /></span>
           </Link>)}
         </div>
-        <div className={styles.supportLinks}><Link href="/fairness">Check the math <ArrowUpRight size={16} aria-hidden="true" /></Link><Link href="/docs">Read the guide <ArrowUpRight size={16} aria-hidden="true" /></Link></div>
       </section>
     </main>
-    <SiteFooter />
+    <SiteFooter compact />
   </div>;
 }

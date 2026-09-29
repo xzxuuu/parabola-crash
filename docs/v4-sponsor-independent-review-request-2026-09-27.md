@@ -38,8 +38,8 @@ header match.
 
 | File | SHA-256 |
 | --- | --- |
-| `apps/web/src/components/landing.tsx` | `9c6dc7b73fc659804386b83e976593dc4622679a98984b7049cac0648d742a8c` |
-| `apps/web/src/components/landing.module.css` | `eab5ebaa052d768b130d9ab71c4339b604f22e943719a044bab4d690935225d8` |
+| `apps/web/src/components/landing.tsx` | `9a1f164ef978c0c87f9c20533e4f20605eb850be6710a8e3cc61c5f1101a0261` |
+| `apps/web/src/components/landing.module.css` | `4ab9ebb514cc14f3c0b1b7ab872c82868b80337fd3e7e20b769eaceedf0c9142` |
 | `apps/web/src/lib/landing-feed.ts` | `a96bf06207e863d87882f14727e6ebecf9772369e3763b05d86d0222a2293db9` |
 | `apps/web/src/lib/landing-feed.test.ts` | `7a3f1c8858ec07698c1285d8b6d92e88511493be7d261b73444e695a506a5fb8` |
 | `apps/engine/src/referral-v4-sponsor-close-absence.ts` | `98632a684953cfcd0af49ea881a0189b63de6dad24c2cfcc33916df5552842e2` |
@@ -238,7 +238,7 @@ header match.
 | `apps/web/src/lib/referral-service-read.test.ts` | `61a957179228f71e9e8fefc339ede1cf6dfd8668fdfc2a9caa396e5307061a0e` |
 | `apps/web/src/lib/referral-service-read.ts` | `c009518f7c6f3e4dda983b449c55757283097f1be37e3f54043a10980ca4d13d` |
 | `scripts/probe-v4-cashout-rpc.mjs` | `a48218bb481430d523a4440fe1ff61627e2cfee8c88d1765a15bb38f16128623` |
-| `apps/web/src/components/site-chrome.tsx` | `2d8e0a9b97c49460f821c49123c39edf3e7a32decd8b832fa79150ccf5dde58a` |
+| `apps/web/src/components/site-chrome.tsx` | `525853ecbd007b65bf4e952dd954cf19fafae70c1731e44510c9ed3815b5e18b` |
 | `apps/web/src/lib/bankroll-metrics.test.ts` | `3796c1ebba02067e8477dd39e4c43b56f30027370e3299dd78d65a7d3bd75d01` |
 | `apps/web/src/lib/bankroll-metrics.ts` | `9872b50cc7b134570660c1d5b97ad4eab63cfb01eb442a71e13807665a694df6` |
 | `apps/web/src/lib/crash-program-read-scope.test.ts` | `489b395fe2f3cfd8b3ac0f98307a292d8393bfb8a4a72eb8e43c79ad2924e557` |

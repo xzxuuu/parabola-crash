@@ -29,21 +29,17 @@
 .primary:hover { background: #ffd0f8; box-shadow: 0 0 35px #ce60c04d; }
 .secondary { color: #e7dbf2; border: 1px solid #b68ccb55; background: #20162e55; }
 .secondary:hover { background: #2b1d3a; border-color: #b68ccb; }
-.heroRisk { margin: 21px 0 0; color: #bca9c9; font-size: 11px; line-height: 1.6; }
 .heroVisual { position: relative; min-width: 0; height: 530px; }
 .artwork { position: absolute; inset: -12px -30px 0 -35px; pointer-events: none; }
 .liquidSvg { display: block; width: 100%; height: 100%; overflow: visible; }
-.liquidRibbon { animation: arrive .8s ease-out both; }
-.artCaption { position: absolute; bottom: 22px; right: 36px; color: #ab97be; font: 500 8px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; }
-.feed { position: absolute; z-index: 2; bottom: 72px; left: 40px; width: min(325px, 82%); padding: 16px 18px; border: 1px solid #b489d03d; border-radius: 7px; background: #20172ee6; box-shadow: 0 18px 50px #05030c45; backdrop-filter: blur(16px); }
-.feedHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 9px 16px; color: #d8c3e6; font-size: 11px; }
-.feedStatus { display: flex; align-items: center; gap: 6px; color: #dfcdb6; font: 600 8px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; }
-.feedStatus i { width: 5px; height: 5px; background: #e7ba8b; border-radius: 50%; flex: 0 0 auto; }
-.feedStatus i.connected { background: var(--landing-cyan); box-shadow: 0 0 9px #a4eff24d; }
-.feedReadout { display: grid; gap: 7px; margin-top: 17px; }
-.feedReadout > span { color: #c5b2d4; font: 500 9px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; }
-.feedReadout strong { color: #f8eeff; font-size: 30px; line-height: 1.1; letter-spacing: -.05em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.feedReadout small { color: #c3afd0; font-size: 10px; line-height: 1.5; }
+.liquidRibbon { transform-origin: 96px 480px; animation: liquidDrift 12s ease-in-out infinite; }
+.liquidFlow { animation: liquidStream 8s linear infinite; }
+.liquidEdgeFlow { animation: liquidStream 11s linear infinite; animation-delay: -4s; }
+.page[data-ribbon-paused="true"] .liquidRibbon,
+.page[data-ribbon-paused="true"] .liquidFlow,
+.page[data-ribbon-paused="true"] .liquidEdgeFlow { animation-play-state: paused; }
+.motionControl { position: absolute; bottom: 22px; right: 6px; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid #b489d033; border-radius: 50%; background: #17102280; color: #c9b8dd; cursor: pointer; }
+.motionControl:hover { color: #f7edff; border-color: #b489d080; background: #251932; }
 
 .explore { padding-block: 46px 40px; border-top: 1px solid #ffffff1a; }
 .explore h2 { margin: 0 0 30px; color: #f7f0ff; font-size: clamp(35px, 3.5vw, 48px); line-height: 1.05; font-weight: 750; letter-spacing: -.06em; }
@@ -60,11 +56,12 @@
 .cardAction { display: flex; align-items: center; gap: 10px; margin-top: auto; color: var(--card-color); font-size: 11px; font-weight: 750; }
 .playCard { --card-glow: #bb55ab25; }
 .vaultCard { --card-color: var(--landing-cyan); --card-glow: #4c98b51a; }
-.supportLinks { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 27px; margin-top: 24px; }
-.supportLinks a { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; color: #cbb7dd; font-size: 11px; font-weight: 700; }
-.supportLinks a:hover { color: var(--landing-cyan); }
 
-@keyframes arrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes liquidDrift {
+  0%, 100% { transform: translateY(0) rotate(0) scale(1, 1); }
+  50% { transform: translateY(-8px) rotate(-.8deg) scale(1.015, .985); }
+}
+@keyframes liquidStream { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 @media (min-width: 1450px) { .hero h1 { font-size: 124px; } }
 @media (max-width: 1100px) {
   .main { padding-inline: 28px; }
@@ -72,7 +69,6 @@
   .hero h1 { font-size: clamp(75px, 8.9vw, 100px); }
   .heroVisual { height: 480px; }
   .artwork { inset-inline: -35px -20px; }
-  .feed { left: 12px; bottom: 60px; }
 }
 @media (max-width: 800px) {
   .hero { grid-template-columns: 1fr; gap: 0; padding-block: 45px 24px; }
@@ -80,8 +76,6 @@
   .hero h1 { font-size: clamp(88px, 15vw, 122px); }
   .heroVisual { height: 430px; width: min(100%, 620px); justify-self: center; margin-top: 10px; }
   .artwork { inset-inline: -5px; }
-  .feed { left: 24px; bottom: 44px; }
-  .artCaption { bottom: 15px; }
   .card { padding: 23px; }
   .card p { max-width: 380px; }
 }
@@ -95,26 +89,22 @@
   .lede { font-size: 18px; }
   .actions { gap: 10px; margin-top: 25px; }
   .primary, .secondary { gap: 18px; font-size: 11px; padding-inline: 15px; min-height: 49px; }
-  .heroRisk { font-size: 10px; }
   .heroVisual { height: 310px; margin-top: 18px; }
   .artwork { inset: -5px -24px 0; }
-  .artCaption { bottom: 4px; right: 26px; }
-  .feed { left: 0; bottom: 32px; width: min(300px, 92%); padding: 14px 16px; }
-  .feedHeader { font-size: 10px; }
   .explore { padding-block: 32px 27px; }
   .explore h2 { font-size: 37px; margin-bottom: 24px; }
   .cards { grid-template-columns: 1fr; gap: 15px; }
   .card { min-height: 242px; padding: 23px; }
   .card h3 { font-size: 26px; }
   .card p { font-size: 12px; }
-  .supportLinks { margin-top: 15px; gap: 8px 22px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .liquidRibbon { animation: none; transform: none; }
+  .liquidRibbon, .liquidFlow, .liquidEdgeFlow { animation: none; transform: none; }
+  .liquidFlow, .liquidEdgeFlow, .motionControl { display: none; }
   .primary, .secondary, .card { transition: none; }
   .card:hover { transform: none; }
 }
 @media (forced-colors: active) {
   .hero h1 > span { background: none; -webkit-text-fill-color: currentColor; }
-  .card, .feed { border-color: CanvasText; }
+  .card, .motionControl { border-color: CanvasText; }
 }

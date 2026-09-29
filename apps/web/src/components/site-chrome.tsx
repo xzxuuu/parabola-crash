@@ -109,6 +109,6 @@ export function PrototypeNotice() {
   return <div className="prototype-banner"><CircleHelp size={16} aria-hidden="true" /><strong>UNAUDITED · TEST SOL</strong><span>Verifiable math does not guarantee unbiased outcomes or timely execution. <Link href="/fairness#trust-limits">Limits</Link></span></div>;
 }
 
-export function SiteFooter() {
-  return <footer className="site-footer"><div><span className="footer-mark" aria-hidden="true">P/</span><strong>PARABOLA</strong></div><p>Bets and vault shares can lose test SOL. <Link href="/docs">Guide <ArrowUpRight size={13} aria-hidden="true" /></Link> · <Link href="/fairness#trust-limits">Risk &amp; proof <ArrowUpRight size={13} aria-hidden="true" /></Link></p></footer>;
+export function SiteFooter({ compact = false }: { compact?: boolean }) {
+  return <footer className="site-footer"><div><span className="footer-mark" aria-hidden="true">P/</span><strong>PARABOLA</strong></div>{!compact && <p>Bets and vault shares can lose test SOL. <Link href="/docs">Guide <ArrowUpRight size={13} aria-hidden="true" /></Link> · <Link href="/fairness#trust-limits">Risk &amp; proof <ArrowUpRight size={13} aria-hidden="true" /></Link></p>}</footer>;
 }

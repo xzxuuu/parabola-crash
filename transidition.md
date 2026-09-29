@@ -22,33 +22,39 @@ and the original-hash expiry evidence review, is recorded in
 
 ## Homepage redesign — 30 September 2026
 
-The initial homepage redesign was committed as `a1bb8c3`. The user's subsequent
-review requested two participation routes, a liquid curve, and less copy. The
-revision started from clean `main` at that commit. The homepage now presents
-**Crash and Bankroll** under “One protocol. Two ways in.” Verify and Guide are
-supporting links. The third card, process section, and proof callout were
-removed. A decorative liquid SVG follows a parabolic centerline, carries no
-live quote, and disables its brief entrance under reduced motion. Homepage
-styles remain scoped to `apps/web/src/components/landing.module.css`.
+The initial homepage redesign was committed as `a1bb8c3`; the shorter liquid
+parabola revision was committed as `6d3de97`. The latest animation and copy
+revision started from clean `main` at `6d3de97`. The homepage still presents
+**Crash and Bankroll** under “One protocol. Two ways in.” Card descriptions use
+one direct imperative voice. Verify and Guide remain in the main navigation;
+the repeated supporting links, risk sentence below the hero, and full footer
+paragraph were removed. The footer's compact option is enabled only here.
+The header's Devnet context, shared unaudited/test-SOL and proof/timing notice,
+and saved invite's no-reward statement remain.
 
-The unaudited/test-SOL notice, concise loss language, proof limits, and saved
-invite's no-reward statement remain. The `landing-feed.ts` helper is unchanged:
-it hides stale/degraded values, distinguishes a fresh feed with no round from
-a sealed result, rejects invalid reported data, and labels a revealed result
-as reported advisory evidence. The feed renders only its status when unusable.
-No sponsor, protocol, or ambiguous-transaction recovery predicate changed.
+The decorative SVG follows a parabolic centerline with a slow 12-second drift
+and flowing highlights. A keyboard-accessible pause/resume button stops all
+three CSS animations at their current frames. Reduced motion disables the
+animations and hides the moving highlights and control, leaving a static
+ribbon. No animation depends on engine state. The advisory feed panel and
+illustration caption were removed, along with Landing's `useEngine` hook.
+The app's shared engine/session provider remains unchanged. Homepage styles
+remain scoped to `apps/web/src/components/landing.module.css`. No sponsor,
+protocol, or ambiguous-transaction recovery predicate changed.
 
-The initial redesign passed **270/270 web tests**, including eight feed-state
-regressions. For this simplification, the focused **8/8 feed tests**, web
-typecheck, and final production build passed. Fresh production-browser checks
-showed no document or checked text-control overflow at 320, 390, and 1440 CSS
-pixels, two participation cards, mobile menu Enter/Escape focus, and the Verify
-link and Back return. Reduced-motion emulation disabled the artwork entrance;
-temporary viewport/media overrides were reset. Desktop and mobile screenshots
-were visually reviewed. Screen-reader use and 200% text-only resizing were not
-exercised; the heading permits wrapping. Independent internal source review
-found no blocker. The source pin and immutable bundle checks passed. This is
-internal engineering review, not an audit.
+Earlier checks passed **270/270 web tests** for the initial redesign and
+**8/8 feed tests** for its simplification. This latest pass passed **7/7 scoped
+header-handle tests**, web typecheck, and a final production build. Fresh
+production-browser checks verified movement, keyboard pause at unchanged
+frames, resume of all three layers, and reduced-motion fallback. Checks at
+320, 390, and 1440 CSS pixels found no document or checked text-control
+overflow. Mobile menu Escape returned focus to the control. Guide navigation
+confirmed that the full footer remains on other pages. Desktop and mobile
+screenshots were visually reviewed; temporary viewport/media overrides were
+reset. Screen-reader use and 200% text-only resizing were not exercised.
+Independent internal source review found no blocker. All 210 source pins and
+the immutable bundle checks passed. This is internal engineering review, not
+an audit.
 
 The rebuilt local web server responded HTTP 200. The Devnet engine remained
 stopped, and no wallet approval, wager, cashout, deposit, withdrawal, binding,
