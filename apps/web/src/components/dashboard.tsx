@@ -41,6 +41,7 @@ import { reportConfirmedBetForReferral } from "@/lib/referral-report";
 import { assertWagerModeAvailable } from "@/lib/referral-wager-mode";
 import { UnknownSignedTransactionError } from "@/lib/http-transaction";
 import { capturePendingReferralFromUrl, clearPendingReferral, readPendingReferral, REFERRAL_CHANGE_EVENT, type PendingReferral } from "@/lib/referral-invite";
+import { newestObservedSlot } from "@/lib/observed-slot";
 
 const V4PlayBalancePanel = dynamic(() =>
   import("./v4-play-balance-panel").then((module) => module.V4PlayBalancePanel),
@@ -202,8 +203,8 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
   const selectedWindow = useMemo(() => round?.startSlot && round.endSlot && targetBps !== null
     ? cashoutWindow(round.startSlot, round.endSlot, targetBps) : null,
   [round?.startSlot, round?.endSlot, targetBps]);
-  const observedSlot = chain.chainSlot || (live ? state?.currentSlot || null : null);
-  const observedSlotSource = chain.chainSlot ? "RPC" as const : live && state?.currentSlot ? "engine" as const : null;
+  const { slot: observedSlot, source: observedSlotSource } = newestObservedSlot(
+    chain.chainSlot, state?.currentSlot ?? null, live);
   const activeStep = !live || !round ? 0 : round.phase === "betting" ? 1 : round.phase === "live" ? 2 : 3;
   const betCutoffReached = (() => {
     if (!round?.startSlot) return false;

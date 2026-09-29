@@ -161,6 +161,34 @@ trial must start only after the updated page is loaded, the tab session is
 reauthorized, and the player is watching the betting window. The engine is
 stopped until then.
 
+## Round 662 browser preflight — 29 September 2026
+
+After the browser rejection fix, the user refreshed and reauthorized a new
+0.01 SOL per-bet and total-spend session without adding funds. Round 662
+showed the new `Betting closed during verification. No bet was sent` result.
+The engine sponsor journal still had no new placement, and two independent
+finalized RPC reads found the Round but no canonical PlayBet. Both read the
+player's PlayAccount balance as 20,000,000 lamports. The round revealed and
+settled empty before the engine stopped. This is another failed admission,
+not a cashout test or a player loss.
+
+The unbound click path performed a separate verified grant read before its
+candidate builder fetched a fresh seven-account bank and verified the same
+grant again. The first read was removed for the unbound route only; the
+candidate still checks the grant, balance, round, code link, and delegate,
+and the sponsor independently quotes the exact signed bytes on two RPCs.
+The page also preferred a possibly older wallet-RPC slot over a newer live
+engine slot when deciding whether Place bet remained available. It now uses
+the newer valid observation. A missing slot while the engine is paused shows
+`Checking slot` instead of wrongly instructing another reauthorization.
+Five read-only samples of the actual same-origin proxy's seven-account
+processed batch took 186–699 ms, followed by processed-tip reads of
+351–565 ms; these small samples do not establish a worst-case browser
+preflight latency. The updated web suite passed 189 tests, web typecheck,
+and the optimized build. No live admission or cashout has yet validated the
+revised timing. A private post-round engine backup passed SQLite integrity
+checking; the engine remains stopped.
+
 ## Remaining release blockers
 
 | Priority | Finding | Required evidence or action |
