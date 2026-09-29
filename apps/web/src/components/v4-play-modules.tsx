@@ -29,7 +29,9 @@ export function V4FundsModule(props: {
     {hasFunds && needsApproval && <button type="button" className={styles.primary} disabled={!props.canEnable} onClick={props.onEnable}>{props.busy === "authorize" ? "Confirm in wallet…" : "Enable play"}<ArrowUpRight size={16} /></button>}
     <details className={styles.subModule} open={!hasFunds}>
       <summary>{hasFunds ? "Add SOL" : "Add SOL to start"}</summary>
-      <p className={styles.microcopy}>Wallet: {props.walletLamports === null ? "checking…" : `${formatSol(props.walletLamports, 4)} SOL`}</p>
+      <p className={styles.microcopy}>Wallet: {props.sessionStatus === "Connect wallet"
+        ? "connect to see balance" : props.walletLamports === null
+          ? "checking…" : `${formatSol(props.walletLamports, 4)} SOL`}</p>
       <label htmlFor="v4-fund">Amount</label>
       <div className={styles.inputRow}><input id="v4-fund" type="number" min="0.001" step="0.001" inputMode="decimal" value={props.fundAmount} onChange={(event) => props.onFundAmount(event.target.value)} /><span>SOL</span></div>
       <button type="button" className={styles.secondaryAction} disabled={!props.canFund} onClick={props.onFund}>{props.busy === "fund-authorize" ? "Confirm in wallet…" : "Add SOL & enable play"}</button>

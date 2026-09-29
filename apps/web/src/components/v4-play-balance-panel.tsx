@@ -137,6 +137,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   const [budgetInput, setBudgetInput] = useState("0.10");
   const [expiryInput, setExpiryInput] = useState("12000");
   const [queuedBet, setQueuedBet] = useState<OneShotBetQueue | null>(null);
+  const [queueClockMs, setQueueClockMs] = useState(() => Date.now());
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [journalKind, setJournalKind] = useState<string | null>(null);
@@ -176,10 +177,11 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     ? cashoutWindowPhase(positionWindow, cashoutObservedSlot) : "unknown";
   const windowClosed = cashoutPhase === "closed";
   const flightOpen = cashoutPhase === "open";
+  const flowRoute = flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
+    ? "unbound" : "referral";
   const currentFlow = Boolean(flowRef.current && position?.kind === "present" &&
-    flowRoundRef.current === position.roundId &&
-    position.route === (flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
-      ? "unbound" : "referral"));
+    flowRoundRef.current === position.roundId && position.route === flowRoute);
+  const pendingPlacement = Boolean(flowRef.current && !currentFlow);
   const cashoutAction = chooseV4CashoutAction({ flightOpen,
     currentFlow, ticketState });
   const sessionDelegateMatches = Boolean(sessionRef.current && grant?.active &&
@@ -190,11 +192,11 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     grant.maxCumulativeStake - grant.usedStake < 10_000_000n);
   const sessionReady = Boolean(sessionDelegateMatches && observed !== null &&
     !sessionExpired && !sessionSpent);
+  const playReady = Boolean(sessionReady && balance &&
+    balance.balance >= 10_000_000n);
   const betClickSlotsLeft = round?.phase === "betting" && round.startSlot &&
     observed !== null
     ? BigInt(round.startSlot) - BET_CLICK_LEAD_SLOTS - observed : null;
-  const flowRoute = flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
-    ? "unbound" : "referral";
   const betBasicsReady = Boolean(active && activation && playRoute && owner && live && accountLoaded &&
     !accountError && !positionError && !pendingInvite && !busy &&
     !flowRef.current && !anyOpenPosition && sessionReady && balance &&
@@ -212,7 +214,8 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     (round.phase !== "betting" || betClickSlotsLeft !== null &&
       betClickSlotsLeft <= 0n));
   const sessionStatus = !owner ? "Connect wallet" : accountError ? "Unavailable"
-    : !balance || balance.balance === 0n ? "Add funds" : !grant?.active ? "Enable play"
+    : !accountLoaded ? "Checking" : !balance || balance.balance === 0n
+      ? "Add funds" : !grant?.active ? "Enable play"
       : sessionExpired ? "Expired" : sessionSpent ? "Limit reached"
         : !sessionDelegateMatches ? "Approve this tab"
           : observed === null ? "Checking" : "Ready";
@@ -244,7 +247,8 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       : !active ? "Switch to Play Balance to bet."
         : !live ? "Waiting for the live game."
           : !activation ? "Play service unavailable."
-            : !balance ? "Add SOL to Play funds first."
+            : !accountLoaded ? "Checking Play funds."
+              : !balance ? "Add SOL to Play funds first."
               : !sessionReady ? "Enable play in the Funds card."
                 : flowRef.current || anyOpenPosition ? "Finish your current bet first."
                   : accountError || positionError ? "Refresh your balance or position."
@@ -792,7 +796,9 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       return;
     }
     const roundId = BigInt(round.id) + 1n;
-    setQueuedBet({ roundId, expiresAtMs: Date.now() + 300_000,
+    const nowMs = Date.now();
+    setQueueClockMs(nowMs);
+    setQueuedBet({ roundId, expiresAtMs: nowMs + 300_000,
       stakeLamports: stake, capBps });
     setNotice({ tone: "info", message:
       `One bet is queued for round #${roundId}. It will submit when betting opens; you can cancel before then.` });
@@ -800,26 +806,17 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
 
   useEffect(() => {
     if (!queuedBet) return;
-    const remaining = queuedBet.expiresAtMs - Date.now();
-    if (remaining <= 0) {
-      setQueuedBet(null);
-      setNotice({ tone: "info", message: "Queued bet expired. No wager was sent." });
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setQueuedBet((current) => current?.roundId === queuedBet.roundId
-        ? null : current);
-      setNotice({ tone: "info", message: "Queued bet expired. No wager was sent." });
-    }, remaining);
-    return () => window.clearTimeout(timer);
+    const timer = window.setInterval(() => setQueueClockMs(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
   }, [queuedBet]);
 
   useEffect(() => {
     if (!queuedBet) return;
+    const nowMs = Date.now();
     const termsMatch = stake === queuedBet.stakeLamports &&
       capBps === queuedBet.capBps;
     const decision = decideOneShotBetQueue({ queue: queuedBet,
-      nowMs: Date.now(), active,
+      nowMs, active,
       currentRoundId: round ? BigInt(round.id) : null,
       phase: round?.phase ?? null, canPlace, clickSlotsLeft: betClickSlotsLeft,
       termsMatch });
@@ -832,9 +829,12 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       setNotice({ tone: "error", message:
         !active ? "Queued bet canceled when you switched play modes. No wager was sent."
           : !termsMatch ? "Bet amount or limit changed. Queue canceled; no wager was sent."
+            : nowMs >= queuedBet.expiresAtMs
+              ? "Queued bet expired. No wager was sent."
             : "The next round closed before a safe bet could be sent. No wager was sent." });
     }
-  }, [queuedBet, active, round, canPlace, betClickSlotsLeft, stake, capBps]);
+  }, [queuedBet, queueClockMs, active, round, canPlace, betClickSlotsLeft,
+    stake, capBps]);
 
   return <div className={styles.root}>
     {!deployment ? <div className={styles.preview} role="status"><strong>V4 unavailable</strong><p>{deploymentError}</p></div> : <>
@@ -844,7 +844,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       {positionError && <p className={styles.error} role="alert">Position lookup failed: {positionError}</p>}
       <V4FundsModule balance={balance?.balance ?? null} loaded={accountLoaded}
         walletLamports={walletLamports}
-        ready={sessionReady}
+        ready={playReady}
         sessionStatus={sessionStatus}
         sessionSummary={sessionSummary} fundAmount={fundAmount}
         onFundAmount={setFundAmount} maxStake={maxStakeInput}
@@ -856,7 +856,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         onEnable={() => void ownerAction("authorize")}
         onRevoke={() => void ownerAction("revoke")}
         onRefresh={() => void refresh(true)} />
-      <V4BetModule ready={sessionReady} live={live} amount={betAmount} onAmount={setBetAmount}
+      <V4BetModule ready={playReady} live={live} amount={betAmount} onAmount={setBetAmount}
         cap={target} onCap={setTarget} maxReachableBps={maxReachableBps}
         phase={round?.phase ?? null} clickSlotsLeft={betClickSlotsLeft}
         queuedRoundId={queuedBet?.roundId ?? null} canPlace={canPlace}
@@ -869,10 +869,9 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
         onMax={() => balance && setWithdrawAmount(atomicInput(balance.balance))}
         onWithdraw={() => void ownerAction("withdraw")}
         disabled={!canWithdraw} busy={busy} />
-      {owner && (position?.kind === "present" || !!flowRef.current) && <div className={`${styles.position} ${openPosition ? styles.positionActive : ""}`}><div className={styles.positionHead}><strong>Your bet</strong>{position?.kind === "present" && <span>Round #{position.roundId.toString()}</span>}</div><p role="status">{positionText(position)}</p>
-        {(presentPositions.length > 1 ||
-          position?.kind === "missing" && presentPositions.length > 0) && <label htmlFor="v4-position-choice">Position<select id="v4-position-choice" value={positionChoice} onChange={(event) => setPositionChoice(event.target.value)}><option value="auto">Current position</option>{presentPositions.map((item) => <option key={positionKey(item)} value={positionKey(item)}>Round #{item.roundId.toString()} · {item.route === "referral" ? "invite" : "standard"}</option>)}</select></label>}
-        {position?.kind === "missing" && flowRef.current && <small>The last placement is unresolved. A missing account alone does not prove that the bet failed; sponsor journal and archive evidence are needed.</small>}
+      {owner && pendingPlacement && <div className={`${styles.position} ${styles.positionActive}`} role="status"><div className={styles.positionHead}><strong>Bet in progress</strong>{flowRoundRef.current !== null && <span>Round #{flowRoundRef.current.toString()}</span>}</div><p>{busy === "place" ? "Preparing and submitting your bet…" : "Checking whether your bet landed on-chain…"}</p><small>Do not place another bet while this attempt is unresolved. A missing account in a fresh read does not prove failure.</small></div>}
+      {owner && !pendingPlacement && position?.kind === "present" && <div className={`${styles.position} ${openPosition ? styles.positionActive : ""}`}><div className={styles.positionHead}><strong>{openPosition ? "Your bet" : "Last bet"}</strong><span>Round #{position.roundId.toString()}</span></div><p role="status">{positionText(position)}</p>
+        {presentPositions.length > 1 && <label htmlFor="v4-position-choice">Position<select id="v4-position-choice" value={positionChoice} onChange={(event) => setPositionChoice(event.target.value)}><option value="auto">Current position</option>{presentPositions.map((item) => <option key={positionKey(item)} value={positionKey(item)}>Round #{item.roundId.toString()} · {item.route === "referral" ? "invite" : "standard"}</option>)}</select></label>}
         {position?.kind === "present" && <><small>{formatSol(position.stake, 3)} SOL · {formatMultiplier(position.maxCashoutBps, 4)} cap · {position.route === "referral" ? "invite" : "standard"}{journalKind && flowRoundRef.current === position.roundId && flowRoute === position.route ? ` · sponsor ${journalKind}` : ""}</small>
           {openPosition && <>{positionWindow && <div className={styles.cutoff}>Last eligible cashout slot <strong>{positionWindow.lastSlot}</strong>{windowClosed ? " · window closed" : ""}</div>}
             <button type="button" className={styles.cashout} disabled={!!busy || cashoutAction === "closed" || cashoutAction === "pending"} onClick={() => void (cashoutAction === "session" ? cashout() : ownerCashout())}>{cashoutAction === "session" ? "Cash out · no wallet popup" : cashoutAction === "wallet" ? "Cash out · approve in wallet" : cashoutAction === "pending" ? "Checking cashout request" : windowClosed ? "Cashout window closed" : cashoutPhase === "before" ? "Cashout opens during flight" : "Checking cashout window…"}<ArrowUpRight size={16} /></button>

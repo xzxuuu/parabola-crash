@@ -31,5 +31,8 @@ test("a queue cancels on cutoff, missed round, expiry, or hidden play mode", () 
   assert.equal(decideOneShotBetQueue({ ...base,
     currentRoundId: 667n, phase: "betting", canPlace: true }), "cancel");
   assert.equal(decideOneShotBetQueue({ ...base, nowMs: 10_000 }), "cancel");
+  assert.equal(decideOneShotBetQueue({ ...base, nowMs: 10_000,
+    currentRoundId: 666n, phase: "betting", canPlace: true,
+    clickSlotsLeft: 50n }), "cancel");
   assert.equal(decideOneShotBetQueue({ ...base, active: false }), "cancel");
 });
