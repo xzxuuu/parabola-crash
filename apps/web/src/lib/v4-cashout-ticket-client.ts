@@ -61,7 +61,9 @@ export function createV4CashoutTicketHttpApi(engineUrl: string,
       { method: "GET" }, 200, 5_000) as Promise<{ version: number; enabled: boolean;
         programId?: string; genesisHash?: string; sponsor?: string;
         programDataSha256?: string; idlSha256?: string }>,
-    offer: (body) => post("/api/play-v4/cashout-ticket", body, 200, 12_000),
+    // The sponsor performs several independent RPC checks in sequence. A
+    // twelve-second browser abort can discard a quote that is still valid.
+    offer: (body) => post("/api/play-v4/cashout-ticket", body, 200, 24_000),
     click: async (body) => {
       const result = await post("/api/play-v4/cashout-click", body, 202, 4_000);
       if (!result || typeof result !== "object" || Array.isArray(result)) {
@@ -118,9 +120,8 @@ function ticketResponse(raw: unknown, placementKey: string):
     signedTransactionSha256: value.signedTransactionSha256 as string };
 }
 
-/** The engine's ticket lasts 20 seconds from offer completion. Starting the
- * browser's 18-second limit before the offer begins stays conservative even
- * when a slow quote or response consumes most of that interval. */
+/** The engine's ticket lasts 20 seconds from issuance; its click challenge
+ * lasts 30 seconds from the same issuance. Keep two seconds of local margin. */
 export class SourceOnlyV4CashoutTicketClient {
   private readonly session: InMemoryPlaySession;
   private readonly position: V4CashoutPosition;
@@ -190,7 +191,6 @@ export class SourceOnlyV4CashoutTicketClient {
       throw new Error("V4 cashout ticket refresh is unavailable.");
     }
     if (this.inflight) return this.inflight;
-    const begunAt = Date.now();
     const job = (async () => {
       const candidate = await this.prepare();
       if (this.disposed || this.clicked) return;
@@ -214,13 +214,14 @@ export class SourceOnlyV4CashoutTicketClient {
         signedTransactionSha256: candidate.signedTransactionSha256 };
       // Validate the complete server message with the scoped delegate key.
       this.session.signV4CashoutClick(challenge, expected);
-      const usableUntilMs = Math.min(begunAt + 18_000,
-        challenge.expiresAtMs - 2_000);
+      const receivedAtMs = Date.now();
+      const usableUntilMs = Math.min(receivedAtMs + 18_000,
+        challenge.expiresAtMs - 12_000);
       if (Date.now() >= usableUntilMs) {
         throw new Error("V4 cashout ticket arrived too late to use.");
       }
       this.ready = { challenge, candidate, usableUntilMs,
-        refreshAfterMs: begunAt + 8_000 };
+        refreshAfterMs: receivedAtMs + 8_000 };
       this.armExpiry(usableUntilMs);
       this.onChange();
     })();

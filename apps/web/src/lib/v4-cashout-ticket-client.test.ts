@@ -190,7 +190,62 @@ test("V4 ready ticket disables at its local expiry while renewal is stalled", as
   }
 });
 
-test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () => {
+test("slow ticket preparation starts the usable window at issuance and rejects an old issue", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const f = fixture();
+  const digest = "ab".repeat(32);
+  let release!: (value: unknown) => void;
+  let offered!: () => void;
+  const offerStarted = new Promise<void>((resolve) => { offered = resolve; });
+  const delayed = new Promise<unknown>((resolve) => { release = resolve; });
+  const api: V4CashoutTicketApi = {
+    capabilities: async () => f.capability(),
+    offer: async () => { offered(); return delayed; },
+    click: async () => ({ kind: "submitted" }),
+    status: async () => ({ kind: "none" }),
+  };
+  const client = new SourceOnlyV4CashoutTicketClient(f.session,
+    f.position, async () => f.candidate(), api);
+  try {
+    const starting = client.start();
+    await offerStarted;
+    t.mock.timers.tick(19_000);
+    release(f.challenge(digest));
+    await starting;
+    assert.equal(client.state, "ready");
+    assert.deepEqual(await client.click(), { kind: "submitted" });
+
+    let staleRelease!: (value: unknown) => void;
+    let staleOffered!: () => void;
+    const staleStarted = new Promise<void>((resolve) => { staleOffered = resolve; });
+    const staleResponse = new Promise<unknown>((resolve) => { staleRelease = resolve; });
+    const oldChallenge = f.challenge(digest);
+    const stale = new SourceOnlyV4CashoutTicketClient(f.session,
+      f.position, async () => f.candidate(), {
+        ...api, offer: async () => { staleOffered(); return staleResponse; },
+      });
+    try {
+      const startingStale = stale.start();
+      await staleStarted;
+      t.mock.timers.tick(19_000);
+      staleRelease(oldChallenge);
+      await assert.rejects(startingStale, /arrived too late to use/);
+      assert.notEqual(stale.state, "ready");
+    } finally { stale.dispose(); }
+  } finally {
+    client.dispose();
+    f.session.dispose();
+    t.mock.timers.reset();
+  }
+});
+
+test("V4 browser HTTP transport uses only the scoped JSON endpoints", async (t) => {
+  const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const deadlines: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    deadlines.push(ms);
+    return originalTimeout(ms);
+  });
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({ url: String(input), init: init! });
@@ -226,12 +281,13 @@ test("V4 browser HTTP transport uses only the scoped JSON endpoints", async () =
     assert.equal(call.init.credentials, "omit");
     assert.ok(call.init.signal instanceof AbortSignal);
   }
+  assert.deepEqual(deadlines, [5_000, 24_000, 4_000, 5_000]);
 });
 
 test("a stalled V4 cashout click times out once and remains uncertain", async (t) => {
   const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, "timeout", (ms: number) => {
-    assert.ok(ms > 0 && ms <= 12_000);
+    assert.ok(ms > 0 && ms <= 24_000);
     return originalTimeout(20);
   });
   const f = fixture();

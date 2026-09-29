@@ -174,6 +174,35 @@ test("V4 settlement retains a zero-count round until its journal is reconciled",
   } finally { store.close(); }
 });
 
+test("V4 settlement retries a transient provider timeout without an operator restart", async () => {
+  const store = new EngineStore(":memory:", randomBytes(32));
+  try {
+    const chain = new FakeChain(store.provisionChain(2).anchor);
+    let attempts = 0;
+    const mixed: MixedV4SettlementRuntime = {
+      async assertUnopenedRoundScans() {},
+      async runOnce(id) {
+        attempts++;
+        if (attempts === 1) throw new Error("simulated provider timeout");
+        return { kind: "empty" as const, roundId: id };
+      },
+    };
+    const controller = new EngineController(store, chain, DEFAULT_SETTINGS, mixed);
+    await controller.poll();
+    chain.slot = 252n;
+    await controller.poll();
+    assert.equal(store.getRound("0")?.phase, "revealed");
+    await controller.pollSettlement();
+    assert.equal(store.getRound("0")?.settlementComplete, false);
+    assert.equal(controller.snapshot().status, "degraded");
+    await controller.pollSettlement();
+    assert.equal(store.getRound("0")?.settlementComplete, true);
+    assert.equal(attempts, 2);
+    await controller.poll();
+    assert.equal(controller.snapshot().status, "ok");
+  } finally { store.close(); }
+});
+
 test("V4 finalized settlement failure does not advance the round", async () => {
   const store = new EngineStore(":memory:", randomBytes(32));
   try {

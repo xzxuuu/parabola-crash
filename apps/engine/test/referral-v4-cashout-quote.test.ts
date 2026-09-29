@@ -147,7 +147,8 @@ function fixture(routeKind: "referral" | "unbound" = "referral") {
     wrongProgram: false, throwWithSecret: false,
     auditLatestHash: false, signedHashInvalid: false,
     invalidateAfterFirst: false, validityCalls: 0,
-    finalizedContextSlot: 520, auditProcessedContextSlot: 550 };
+    finalizedContextSlot: 520, auditProcessedContextSlot: 550,
+    throwFeeWithSecretName: false };
   function rpc(host: string, audit: boolean): Connection {
     return {
       rpcEndpoint: `https://${host}/private-api-key`,
@@ -172,7 +173,14 @@ function fixture(routeKind: "referral" | "unbound" = "referral") {
             return info;
           }) };
       },
-      async getFeeForMessage() { return { context: { slot: 551 }, value: 10_000 }; },
+      async getFeeForMessage() {
+        if (audit && state.throwFeeWithSecretName) {
+          const error = new Error("https://secret/private-api-key");
+          error.name = "https://secret/private-api-key";
+          throw error;
+        }
+        return { context: { slot: 551 }, value: 10_000 };
+      },
       async getLatestBlockhashAndContext() {
         return { context: { slot: 551 }, value: {
           blockhash: audit && state.auditLatestHash ? floorHash : blockhash,
@@ -235,6 +243,23 @@ test("identical processed accounts tolerate measured provider skew but fail clos
   f.state.auditBetMismatch = true;
   await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
     f.expected, f.review, f.rpcs), /processed account batches disagree or are stale/);
+});
+
+test("cashout quote logs a bounded provider and method without leaking a malicious error name", async (t) => {
+  const f = fixture("unbound");
+  f.state.throwFeeWithSecretName = true;
+  let log = "";
+  t.mock.method(process.stderr, "write", (chunk: string) => {
+    log += String(chunk);
+    return true;
+  });
+  await assert.rejects(quoteV4PlayCashout(f.raw, f.pins,
+    f.expected, f.review, f.rpcs),
+    /independent provider or candidate inspection is unavailable/);
+  const record = JSON.parse(log.trim());
+  assert.deepEqual(record, { event: "v4_cashout_quote_provider_error",
+    stage: "message fee", provider: "audit", type: "unknown" });
+  assert.ok(!log.includes("private-api-key"));
 });
 
 test("unbound quote verifies legacy PlayBet and the same delegate authority", async () => {

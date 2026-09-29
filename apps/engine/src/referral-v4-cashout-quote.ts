@@ -36,6 +36,27 @@ export type V4CashoutQuote = Readonly<{
   minimumRemainingSlots: bigint; minimumRemainingBlockHeights: bigint;
 }>;
 export class V4CashoutQuoteError extends Error {}
+class V4CashoutProviderReadError extends Error {
+  readonly stage: string;
+  readonly provider: "primary" | "audit";
+  readonly providerType: string;
+  constructor(stage: string, provider: 0 | 1, cause: unknown) {
+    super("V4 cashout provider read unavailable");
+    this.stage = stage;
+    this.provider = provider === 0 ? "primary" : "audit";
+    this.providerType = providerErrorType(cause);
+  }
+}
+function providerErrorType(error: unknown): string {
+  const name = error instanceof Error ? error.name : "";
+  return /^(?:Error|TypeError|AbortError|TimeoutError|FetchError|SolanaJSONRPCError)$/.test(name)
+    ? name : "unknown";
+}
+async function providerRead<T>(stage: string, provider: 0 | 1,
+  action: () => Promise<T>): Promise<T> {
+  try { return await action(); }
+  catch (error) { throw new V4CashoutProviderReadError(stage, provider, error); }
+}
 const certified = new WeakMap<V4CashoutQuote, {
   messageSha256: string; certifiedAt: number }>();
 const fail = (reason: string): never => { throw new V4CashoutQuoteError(`V4 cashout quote: ${reason}`); };
@@ -117,9 +138,11 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const [dataAddress] = PublicKey.findProgramAddressSync([program.toBuffer()], LOADER);
   progress.stage = "reviewed deployment";
   const [genesis, finalized] = await Promise.all([
-    Promise.all(rpcs.map((rpc) => rpc.getGenesisHash())),
-    Promise.all(rpcs.map((rpc) =>
-      rpc.getMultipleAccountsInfoAndContext([program, dataAddress], "finalized"))),
+    Promise.all(rpcs.map((rpc, index) => providerRead("genesis", index as 0 | 1,
+      () => rpc.getGenesisHash()))),
+    Promise.all(rpcs.map((rpc, index) => providerRead("finalized ProgramData",
+      index as 0 | 1,
+      () => rpc.getMultipleAccountsInfoAndContext([program, dataAddress], "finalized")))),
   ]);
   if (genesis.some((value) => value !== DEVNET_GENESIS_HASH)) {
     fail("RPC genesis differs from canonical Devnet");
@@ -138,10 +161,11 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
     ? finalizedSlots[0] : finalizedSlots[1]);
   const keys = [program, dataAddress, roundAddress, betAddress, sessionAddress, sponsor];
   progress.stage = "processed accounts";
-  const snapshots = await Promise.all(rpcs.map((rpc) =>
-    rpc.getMultipleAccountsInfoAndContext(keys, {
-      commitment: "processed", minContextSlot,
-    })));
+  const snapshots = await Promise.all(rpcs.map((rpc, index) =>
+    providerRead("processed accounts", index as 0 | 1,
+      () => rpc.getMultipleAccountsInfoAndContext(keys, {
+        commitment: "processed", minContextSlot,
+      }))));
   const snapshotSlots = snapshots.map((value) => safe(value.context.slot, "processed context"));
   if (snapshots.some((value) => value.value.length !== keys.length) ||
       snapshotSlots.some((value) => value < BigInt(minContextSlot)) ||
@@ -194,17 +218,22 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   const sponsorBalance = safe(sponsorInfo!.lamports, "sponsor balance");
   progress.stage = "fee, blockhash, and tip";
   const [fees, latest, validity, tipsAndHeights] = await Promise.all([
-    Promise.all(rpcs.map((rpc) =>
-      rpc.getFeeForMessage(Message.from(inspected.message), "processed"))),
-    Promise.all(rpcs.map((rpc) => rpc.getLatestBlockhashAndContext({
-      commitment: "processed", minContextSlot,
-    }))),
-    Promise.all(rpcs.map((rpc) => rpc.isBlockhashValid(
-      inspected.recentBlockhash, { commitment: "processed", minContextSlot,
-    }))),
+    Promise.all(rpcs.map((rpc, index) => providerRead("message fee",
+      index as 0 | 1,
+      () => rpc.getFeeForMessage(Message.from(inspected.message), "processed")))),
+    Promise.all(rpcs.map((rpc, index) => providerRead("latest blockhash",
+      index as 0 | 1, () => rpc.getLatestBlockhashAndContext({
+        commitment: "processed", minContextSlot,
+      })))),
+    Promise.all(rpcs.map((rpc, index) => providerRead("blockhash validity",
+      index as 0 | 1, () => rpc.isBlockhashValid(
+        inspected.recentBlockhash, { commitment: "processed", minContextSlot,
+      })))),
     Promise.all([
-      rpcs[0].getSlot("processed"), rpcs[1].getSlot("processed"),
-      rpcs[0].getBlockHeight("processed"), rpcs[1].getBlockHeight("processed"),
+      providerRead("processed slot", 0, () => rpcs[0].getSlot("processed")),
+      providerRead("processed slot", 1, () => rpcs[1].getSlot("processed")),
+      providerRead("processed height", 0, () => rpcs[0].getBlockHeight("processed")),
+      providerRead("processed height", 1, () => rpcs[1].getBlockHeight("processed")),
     ]),
   ]);
   const feeSlots = fees.map((value) => safe(value.context.slot, "fee context"));
@@ -262,8 +291,10 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
   // before the quote can be used to reserve sponsor fees or sign.
   progress.stage = "post-floor tip";
   const [finalSlotA, finalSlotB, finalHeightA, finalHeightB] = await Promise.all([
-    rpcs[0].getSlot("processed"), rpcs[1].getSlot("processed"),
-    rpcs[0].getBlockHeight("processed"), rpcs[1].getBlockHeight("processed"),
+    providerRead("post-floor slot", 0, () => rpcs[0].getSlot("processed")),
+    providerRead("post-floor slot", 1, () => rpcs[1].getSlot("processed")),
+    providerRead("post-floor height", 0, () => rpcs[0].getBlockHeight("processed")),
+    providerRead("post-floor height", 1, () => rpcs[1].getBlockHeight("processed")),
   ]);
   const finalTips = [safe(finalSlotA, "post-floor slot"),
     safe(finalSlotB, "post-floor slot")];
@@ -289,10 +320,11 @@ async function produce(raw: Uint8Array, pins: V4SponsorPlacementPins,
     fail("cashout cutoff advanced while proving the finalized floor");
   }
   progress.stage = "post-floor blockhash validity";
-  const finalValidity = await Promise.all(rpcs.map((rpc) =>
-    rpc.isBlockhashValid(inspected.recentBlockhash, {
-      commitment: "processed", minContextSlot: Number(finalSlot),
-    })));
+  const finalValidity = await Promise.all(rpcs.map((rpc, index) =>
+    providerRead("post-floor validity", index as 0 | 1,
+      () => rpc.isBlockhashValid(inspected.recentBlockhash, {
+        commitment: "processed", minContextSlot: Number(finalSlot),
+      }))));
   if (finalValidity.some((value) => !value.value ||
       safe(value.context.slot, "post-floor validity context") < finalSlot)) {
     fail("signed blockhash expired during the finalized floor proof");
@@ -323,8 +355,12 @@ export async function quoteV4PlayCashout(raw: Uint8Array,
     // Provider errors can embed private RPC URLs. Keep the public failure
     // generic and log only a controlled stage and error class for operators.
     process.stderr.write(JSON.stringify({ event: "v4_cashout_quote_provider_error",
-      stage: progress.stage,
-      type: error instanceof Error ? error.name : "unknown" }) + "\n");
+      stage: error instanceof V4CashoutProviderReadError
+        ? error.stage : progress.stage,
+      provider: error instanceof V4CashoutProviderReadError
+        ? error.provider : "unknown",
+      type: error instanceof V4CashoutProviderReadError
+        ? error.providerType : providerErrorType(error) }) + "\n");
     return fail("independent provider or candidate inspection is unavailable");
   }
 }

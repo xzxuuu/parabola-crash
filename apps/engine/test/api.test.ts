@@ -118,7 +118,7 @@ test("HTTP and WebSocket publish confirmed round references and reject disallowe
   }
 });
 
-test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies", async () => {
+test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies", async (t) => {
   const store = new EngineStore(":memory:", randomBytes(32));
   const state: ApiState = {
     snapshot: () => ({ status: "ok", serverTime: new Date().toISOString(),
@@ -134,7 +134,11 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
         idlSha256: "cd".repeat(32) }),
       async offer(key, roundId, bytes) {
         calls.push(`offer:${key}:${roundId}:${bytes.toString()}`);
-        if (key === "fail") throw new Error("private RPC credential");
+        if (key === "fail") {
+          const error = new Error("private RPC credential");
+          error.name = "https://secret/private-api-key";
+          throw error;
+        }
         return { nonce: "A".repeat(43), message: "[]",
           expiresAtMs: Date.now() + 20_000,
           round: "round", playBet: "bet", owner: "owner",
@@ -238,10 +242,18 @@ test("V4 HTTP gateway accepts only bounded origin-scoped ticket and click bodies
       `place:${placementBody.owner}:12:1:20000:delegate transaction`,
       "offer:placed:12:signed-by-delegate",
     ]);
+    let safeLog = "";
+    const stderr = t.mock.method(process.stderr, "write", (chunk: string) => {
+      safeLog += String(chunk);
+      return true;
+    });
     const failed = await post("/api/play-v4/cashout-ticket",
       { ...ticket, placementKey: "fail" });
+    stderr.mock.restore();
     assert.equal(failed.status, 503);
     assert.equal(JSON.stringify(await failed.json()).includes("credential"), false);
+    assert.match(safeLog, /V4 cashout ticket: unknown/);
+    assert.ok(!safeLog.includes("private-api-key"));
     const clicked = await post("/api/play-v4/cashout-click", {
       placementKey: "placed", nonce: "A".repeat(43),
       delegateSignatureBase64url: "B".repeat(86),

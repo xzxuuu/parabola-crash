@@ -73,6 +73,31 @@ The revised quote passed 482 engine tests and engine typecheck. The read-only
 site is served locally while the betting engine remains stopped. No live
 cashout was attempted during this follow-up. The P0 blocker remains.
 
+## Timeout and retry follow-up — 29 September 2026
+
+The browser previously aborted ticket offers after 12 seconds. The sponsor's
+quote makes several sequential independent RPC reads, each with an eight
+second HTTP bound, so the browser could abandon a valid quote while the
+sponsor was still working. The offer transport now waits up to 24 seconds.
+When a response arrives, the browser derives the usable window from the
+server's 30-second click challenge and 20-second ticket lifetime, retaining
+a two-second margin. A response carrying an old challenge still fails closed.
+The click itself remains single-use, with its four-second acknowledgement
+deadline and on-chain status recovery unchanged.
+
+Direct provider reads in the quote now log a fixed method label,
+`primary` or `audit`, and an allowlisted error class. The HTTP gateway also
+restricts logged error names. A regression injects an exception whose name
+contains a private URL
+and confirms that neither the operator log nor the browser response leaks it.
+
+A deterministic controller test shows a transient V4 settlement provider
+timeout clearing on the next poll without restarting. This does not yet
+demonstrate recovery of a live signed transaction under provider failure.
+The changes passed 185 web tests, 484 engine tests, both typechecks, and an
+optimized production web build. The site was restored for read-only review;
+the betting engine is still stopped. No new wager or cashout was made.
+
 ## Remaining release blockers
 
 | Priority | Finding | Required evidence or action |

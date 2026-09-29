@@ -109,6 +109,11 @@ export async function awaitPlacementOrProcessing<T>(pending: Promise<T>,
   } finally { if (timer) clearTimeout(timer); }
 }
 
+function safeErrorClass(error: Error): string {
+  return /^(?:Error|TypeError|AbortError|TimeoutError|FetchError|SolanaJSONRPCError)$/.test(error.name)
+    ? error.name : "unknown";
+}
+
 function logV4PlacementAdmission(error: unknown): void {
   // RPC exceptions may contain credentialed URLs. Only emit policy messages
   // known to be bounded, otherwise the error class and a source line.
@@ -124,7 +129,7 @@ function logV4PlacementAdmission(error: unknown): void {
     const frame = error.stack?.split("\n").find((line) =>
       line.includes("/apps/engine/src/")) ?? "";
     const safeFrame = frame.match(/\/apps\/engine\/src\/([a-z0-9-]+\.ts:\d+)/)?.[1];
-    process.stderr.write(`V4 unbound admission: ${error.name}` +
+    process.stderr.write(`V4 unbound admission: ${safeErrorClass(error)}` +
       `${safeFrame ? ` at ${safeFrame}` : ""}\n`);
   }
 }
@@ -703,7 +708,7 @@ export class EngineApi {
             !/https?:|[A-Za-z0-9_-]{40,}\./.test(error.message)) {
           process.stderr.write(`V4 cashout ticket: ${error.message}\n`);
         } else if (error instanceof Error) {
-          process.stderr.write(`V4 cashout ticket: ${error.name}\n`);
+          process.stderr.write(`V4 cashout ticket: ${safeErrorClass(error)}\n`);
         }
         json(response, 503, { error: "V4 cashout ticket preparation unavailable" });
       }
