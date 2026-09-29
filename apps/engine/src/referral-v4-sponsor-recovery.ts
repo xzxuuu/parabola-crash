@@ -16,6 +16,9 @@ const STALE_UNRESOLVED_HALTS = new Set([
   "stale unresolved intent; reconcile finalized chain status before signing",
   "stale unresolved close; reconcile finalized chain status before signing",
   "stale unresolved cashout; reconcile finalized chain status before signing",
+  // A receipt lookup can fail after blockhash expiry. The only permitted
+  // release path remains the full dual-archive absence proof below.
+  "V4 sponsor finalized placement receipt is ambiguous; manual reconciliation required",
 ]);
 type Kind = "placement" | "cashout" | "close";
 const ABSENCE_HALT: Record<Kind, string> = {

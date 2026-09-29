@@ -189,6 +189,36 @@ and the optimized build. No live admission or cashout has yet validated the
 revised timing. A private post-round engine backup passed SQLite integrity
 checking; the engine remains stopped.
 
+## Round 663 ambiguous placement — 29 September 2026
+
+The user reauthorized a 0.01 SOL session and attempted the supervised bet.
+The browser showed `Sponsor checking the bet. Watch this round's on-chain
+position.` The sponsor saved a signed unbound placement at observed slot
+505514771, only 18 slots before round 663's start slot 505514789. Its
+signature had no finalized receipt on either provider, and the canonical
+PlayBet PDA was absent. The saved blockhash expired at height 492764138.
+The engine was stopped after round 663 revealed with no settlement backlog.
+There was no cashout request or player loss in this attempt.
+
+The offline receipt retry hit the exact `V4 sponsor finalized placement
+receipt is ambiguous` halt. Recovery previously rejected that halt before it
+could run the existing checked absence path. Recovery now admits only that
+exact additional halt reason; it still requires an exhaustive dual-provider
+archival absence proof after expiry and cannot clear a generic provider
+disagreement. The proof scanned through terminal slot 505514918 and height
+492764139, marked the placement `proven_absent`, and cleared the journal.
+Both independent finalized RPCs then read the player's PlayAccount at
+20,000,000 lamports and found no round-663 PlayBet. A new encrypted journal
+backup passed restore, transcript replay, retention, and live-code checks.
+
+The UI now closes Place bet 80 slots before the round start and displays the
+click cutoff. The server requires 50 remaining slots at its quote check,
+before reserving and signing the sponsor intent. These margins prevent this
+particular near-start signing path but are provisional until p95/p99 latency
+is measured on the intended providers. Recovery, ingress, and HTTP tests and
+both engine and web typechecks passed. A live cashout still has not been
+observed.
+
 ## Remaining release blockers
 
 | Priority | Finding | Required evidence or action |
@@ -202,11 +232,10 @@ checking; the engine remains stopped.
 
 ## Safe pilot state
 
-Round 658 revealed and settled with zero backlog. The operator engine was
-stopped after that settlement; the supervised 80-round daily opening cap was
-also reached. The website remains available for read-only review and wallet
-balance controls. A new encrypted sponsor-journal backup passed its local
-restore, replay, retention, and live-code checks after round 653. The new
-seed-chain rotation is finalized on both independent Devnet RPCs. No more
-Devnet wagers should be requested until the user resumes betting and the P0
-cashout path has a concrete diagnostic and fix.
+Round 663 revealed and settled with zero backlog. The operator engine is
+stopped; its 83-round daily opening cap has been reached. The sponsor journal
+is clear after the checked absence recovery. The player's Play Balance is
+0.0200 SOL on two independent finalized RPCs. The website remains available
+for read-only review and wallet balance controls. The local encrypted backup
+cycle passed after round 663. No further Devnet wager should be opened
+without the user's renewed supervised-test choice.

@@ -140,6 +140,15 @@ test("stale unresolved placement halt recovers a finalized signed wager", async 
   assert.deepEqual(f.state.calls, ["retry unbound saved bytes", "clear"]);
 });
 
+test("ambiguous placement receipt halt permits only checked absence after expiry", async () => {
+  const f = fixture("signed", { unbound: true,
+    halt: "V4 sponsor finalized placement receipt is ambiguous; manual reconciliation required" });
+  assert.deepEqual(await f.recovery.runOnce("absence"), {
+    kind: "resolved", family: "placement", key: "close-1",
+    outcome: "proven_absent" });
+  assert.deepEqual(f.state.calls, ["prove unbound absence", "clear"]);
+});
+
 test("expired saved close uses archival absence and a prior manual halt cannot be cleared", async () => {
   const expired = fixture("signed", { retryError: true });
   assert.equal((await expired.recovery.runOnce("receipt")).kind, "resolved");

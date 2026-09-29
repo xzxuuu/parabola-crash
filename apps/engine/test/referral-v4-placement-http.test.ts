@@ -101,13 +101,14 @@ test("HTTP placement reaches the server-owned V4 ingress and signed-byte worker"
       signature: "2".repeat(87) };
   }, async placeUnbound(bytes: Uint8Array,
     _pins: unknown, expected: { owner: PublicKey; sponsor: PublicKey;
-      stake: bigint; roundId: bigint }) {
+      stake: bigint; roundId: bigint }, review: { minimumRemainingSlots: bigint }) {
     unboundCalls++;
     assert.deepEqual(Buffer.from(bytes), raw);
     assert.equal(expected.owner.toBase58(), owner.toBase58());
     assert.equal(expected.sponsor.toBase58(), sponsor.publicKey.toBase58());
     assert.equal(expected.stake, 10_000_000n);
     assert.equal(expected.roundId, 0n);
+    assert.equal(review.minimumRemainingSlots, 50n);
     return { kind: "submission_unknown", intentKey: unboundKey,
       signature: "3".repeat(87) };
   } } as unknown as Pick<V4SponsorSerialWorker, "place" | "placeUnbound">;

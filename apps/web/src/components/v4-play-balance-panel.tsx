@@ -46,7 +46,7 @@ const MAX_U64 = (1n << 64n) - 1n;
 const HINT_PREFIX = "parabola-v4-position:";
 // Keep enough time for the browser preflight, sponsor checks, and inclusion.
 // The on-chain start slot remains the authoritative acceptance boundary.
-const BET_CLICK_LEAD_SLOTS = 30n;
+const BET_CLICK_LEAD_SLOTS = 80n;
 
 function method(program: Program, name: string, ...args: unknown[]): MethodBuilder {
   const builder = (program.methods as unknown as Record<string,
@@ -729,7 +729,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       </details>
       <div className={styles.betForm}><label htmlFor="v4-stake">BET AMOUNT <span>PLAY BALANCE</span></label><div className={styles.inputRow}><input id="v4-stake" type="number" min="0.01" max="10" step="0.001" value={betAmount} onChange={(event) => setBetAmount(event.target.value)} /><span>SOL</span></div><label htmlFor="v4-cap">CASHOUT CAP <span>×</span></label><div className={styles.inputRow}><input id="v4-cap" type="number" min="1.0103" step="0.0001" value={target} onChange={(event) => setTarget(event.target.value)} /><span>×</span></div>{round?.phase === "betting" && maxReachableBps !== null && <button type="button" className={styles.textButton} onClick={() => setTarget((maxReachableBps / 10_000).toFixed(4))}>Full flight · {formatMultiplier(maxReachableBps, 4)}</button>}
         <p className={styles.note}>{!owner ? "Connect a wallet to begin" : playRoute === "referral" ? "Invite bound · referral route" : playRoute === "unbound" ? "No invite bound · standard route" : "Checking invite binding"}. The cap ends the cashout window; it does not request cashout.</p>
-        {round?.phase === "betting" && <div className={styles.cutoff}>Bet must land before slot <strong>{round.startSlot}</strong>.</div>}
+        {round?.phase === "betting" && round.startSlot && <div className={styles.cutoff}>Click by slot <strong>{(BigInt(round.startSlot) - BET_CLICK_LEAD_SLOTS).toString()}</strong> · bet must land by {round.startSlot}.</div>}
         <button type="button" className={styles.primary} disabled={!canPlace} onClick={() => void place()}>{busy === "place" ? "Checking bet…" : "Place bet · no wallet popup"}<ArrowUpRight size={16} /></button>
         {!canPlace && <p className={styles.note}>{!owner ? "Connect a wallet to play." : pendingInvite ? "Review or dismiss the invite before betting." : !activation ? "V4 sponsor unavailable." : !sessionReady ? !balance ? "Fund and enable a session." : sessionDelegateMatches && observed === null ? "Waiting for a current chain slot." : "Reauthorize this tab." : flowRef.current ? "Resolve the previous placement first." : anyOpenPosition ? "Resolve the open position first." : positionError ? "Refresh position recovery before betting." : round?.phase !== "betting" ? "Betting opens next round." : observed !== null && round.startSlot && observed + BET_CLICK_LEAD_SLOTS >= BigInt(round.startSlot) ? "Too close to the start slot. Wait for the next round." : "Check balance, cap, and start-slot cutoff."}</p>}
       </div>

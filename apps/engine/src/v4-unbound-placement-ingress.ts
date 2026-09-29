@@ -174,7 +174,10 @@ export class SourceOnlyV4UnboundPlacementIngress {
           stake, maxCashoutBps: request.maxCashoutBps }),
         Object.freeze({ roundStartSlot: witness.roundStartSlot,
           roundEndSlot: witness.roundEndSlot,
-          seedCommitment: Uint8Array.from(witness.seedCommitment) }));
+          seedCommitment: Uint8Array.from(witness.seedCommitment),
+          // Leave time for the finalized floor, second quote, and broadcast.
+          // A near-start quote otherwise becomes a signed but unlanded intent.
+          minimumRemainingSlots: 50n }));
       if (result.intentKey !== intentKey ||
           !["submitted", "submission_unknown", "finalized_success",
             "finalized_failure"].includes(result.kind)) {
