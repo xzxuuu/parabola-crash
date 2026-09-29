@@ -105,14 +105,8 @@ h1, h2, h3, p { margin-top: 0; }
 .stat-accent .stat-value { color: var(--mint); }
 .stat-detail { margin-top: 11px; color: #73888a; font-size: 10px; }
 .cashout-panel.cashout-priority { margin: 0 0 17px; }
-.game-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 17px; }
-.game-flow-heading { grid-column: 1 / -1; color: #a9c5b1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
-.game-flow-heading span { margin: 0 5px; color: var(--mint); }
-.game-flow-step { display: flex; align-items: flex-start; gap: 11px; min-height: 77px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--panel); }
-.game-flow-step.is-current { border-color: #708e67; background: #223229; }
-.game-flow-number { flex: 0 0 auto; color: var(--mint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 850; line-height: 1.2; }
-.game-flow-step strong { display: block; color: var(--text); font-size: 12px; line-height: 1.2; }
-.game-flow-step p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.game-flow-summary { margin: 0 0 16px; color: #bfb0cf; font-size: 12px; line-height: 1.5; }
+.game-flow-summary span { padding: 0 8px; color: #8bdce8; }
 .game-grid { display: grid; grid-template-columns: minmax(0, 1.86fr) minmax(300px, .83fr); grid-template-areas: "graph bet" "history bet"; align-items: start; gap: 16px; }
 .game-panel { grid-area: graph; align-self: start; }
 .game-grid > .bet-panel { grid-area: bet; align-self: start; }
@@ -550,8 +544,7 @@ h1, h2, h3, p { margin-top: 0; }
 }
 
 @media (max-width: 650px) {
-  .game-flow { grid-template-columns: 1fr; gap: 7px; }
-  .game-flow-step { min-height: 0; padding: 13px 15px; }
+  .game-flow-summary span { padding: 0 4px; }
   .cashout-panel { padding: 20px 16px; }
   .cashout-panel-header { align-items: flex-start; flex-direction: column; gap: 11px; }
   .cashout-panel-header .text-button { margin: 0; }

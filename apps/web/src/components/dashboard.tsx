@@ -205,7 +205,6 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
   [round?.startSlot, round?.endSlot, targetBps]);
   const { slot: observedSlot, source: observedSlotSource } = newestObservedSlot(
     chain.chainSlot, state?.currentSlot ?? null, live);
-  const activeStep = !live || !round ? 0 : round.phase === "betting" ? 1 : round.phase === "live" ? 2 : 3;
   const betCutoffReached = (() => {
     if (!round?.startSlot) return false;
     try {
@@ -428,11 +427,7 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
           <section className="page-heading game-page-heading" id="crash"><h1>Crash</h1></section>
 
           {priorityCashout && cashoutPanel}
-          <section className="game-flow" aria-label="Bet, cashout request, and automatic settlement">
-            <div className={`game-flow-step ${activeStep === 1 ? "is-current" : ""}`}><span className="game-flow-number">01</span><div><strong>Bet</strong><p>{playMode === "wallet" ? "Approve; it must land before the start slot." : "Land on-chain before the start slot."}</p></div></div>
-            <div className={`game-flow-step ${activeStep === 2 ? "is-current" : ""}`}><span className="game-flow-number">02</span><div><strong>Cash out</strong><p>{playMode === "wallet" ? "Approve; it must land within your cap window." : "Request within your cap window."}</p></div></div>
-            <div className={`game-flow-step ${activeStep === 3 ? "is-current" : ""}`}><span className="game-flow-number">→</span><div><strong>Automatic payout</strong><p>Winning requests need no claim.</p></div></div>
-          </section>
+          <p className="game-flow-summary">Bet before takeoff <span>→</span> Cash out during flight <span>→</span> Winning payouts settle automatically</p>
 
           <section className="game-grid">
             <div className="game-panel panel">
@@ -444,12 +439,9 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
               <div className="graph-footer">{round?.phase !== "revealed" && round?.phase !== "refunded" && <div><span className="legend-dot" /> {round?.phase === "live" ? "Cashout uses the execution slot" : round?.phase === "settling" ? "Outcome sealed until reveal" : round?.phase === "betting" ? "Outcome sealed before betting" : "Awaiting commitment"}</div>}<div>Commit <span className="mono">{round?.commitment ? shortAddress(round.commitment, 7) : "—"}</span><CopyButton value={round?.commitment} /></div></div>
             </div>
 
-            <div className="bet-panel panel">
-              <div className="panel-header bet-panel-header"><h2>{playMode === "balance" ? "Play Balance" : round?.phase === "betting" ? "Place bet" : "Next bet"}</h2></div>
-              <div className={playStyles.modeTabs} role="group" aria-label="Bet payment method">
-                <button type="button" aria-pressed={playMode === "wallet"} className={playMode === "wallet" ? playStyles.modeActive : ""} onClick={() => setPlayMode("wallet")}>{v4GameEnabled ? "Wallet · legacy" : "Wallet"}</button>
-                <button type="button" aria-pressed={playMode === "balance"} className={playMode === "balance" ? playStyles.modeActive : ""} onClick={() => setPlayMode("balance")}>Play Balance</button>
-              </div>
+            <div className="bet-panel panel" aria-label="Play controls">
+              <div className="panel-header bet-panel-header"><h2>Play</h2></div>
+              {v4GameEnabled && <div className={playStyles.methodSwitch}><button type="button" onClick={() => setPlayMode(playMode === "balance" ? "wallet" : "balance")}>{playMode === "balance" ? "Use wallet for each bet" : "Use Play Balance"}</button></div>}
               <div className={playStyles.walletPane} hidden={playMode !== "wallet"}>
               {round?.phase !== "betting" && <p className="bet-prep-state">{round?.phase === "live" ? "Flight in progress." : "Waiting for the next round."}</p>}
               <details className="bet-prep-details" ref={betPrepRef}>
@@ -472,7 +464,7 @@ export function Dashboard({ mode }: { mode: "game" | "vault" }) {
               </details>
               </div>
               <div className={playStyles.playPane} hidden={playMode !== "balance"}>
-                {v4GameEnabled ? <V4PlayBalancePanel key={wallet.publicKey?.toBase58() || "disconnected"} round={round} live={live} observedSlot={observedSlot} betAmount={betAmount} setBetAmount={setBetAmount} target={target} setTarget={setTarget} maxReachableBps={maxReachableBps} pendingInvite={Boolean(pendingInvite)} />
+                {v4GameEnabled ? <V4PlayBalancePanel key={wallet.publicKey?.toBase58() || "disconnected"} round={round} live={live} active={playMode === "balance"} observedSlot={observedSlot} betAmount={betAmount} setBetAmount={setBetAmount} target={target} setTarget={setTarget} maxReachableBps={maxReachableBps} pendingInvite={Boolean(pendingInvite)} walletLamports={chain.walletLamports} />
                   : <PlayBalancePanel key={wallet.publicKey?.toBase58() || "disconnected"} round={round} live={live} observedSlot={observedSlot} betAmount={betAmount} setBetAmount={setBetAmount} target={target} setTarget={setTarget} maxReachableBps={maxReachableBps} pendingInvite={Boolean(pendingInvite)} />}
               </div>
             </div>

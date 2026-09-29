@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { AnchorProvider, BorshAccountsCoder, Program, type Idl } from "@coral-xyz/anchor";
 import { useAnchorWallet, useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, SystemProgram, type Connection, type Transaction } from "@solana/web3.js";
@@ -36,6 +36,10 @@ import { readV4AnyPlayPositions, type V4AnyPlayPosition }
 import { v4PlayPositionAddresses } from "@/lib/v4-play-position";
 import { prepareV4OwnerCashout } from "@/lib/v4-owner-cashout";
 import { toAtomic, toBN } from "@/lib/solana-program";
+import { decideOneShotBetQueue, type OneShotBetQueue }
+  from "@/lib/v4-bet-queue";
+import { V4BetModule, V4FundsModule, V4WithdrawModule }
+  from "./v4-play-modules";
 import styles from "./play-balance-panel.module.css";
 
 type Notice = { tone: "success" | "error" | "info"; message: string;
@@ -96,15 +100,16 @@ function atomicInput(value: bigint): string {
   return fraction ? `${whole}.${fraction}` : whole.toString();
 }
 
-/** A V4-only game panel. The release switch is off on the live V2 deployment.
- * All financial actions recheck the reviewed deployment immediately before
+/** V4 game controls. All owner wallet actions recheck the deployment before
  * construction; sponsor outage still permits chain reads and owner recovery. */
-export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
-  setBetAmount, target, setTarget, maxReachableBps, pendingInvite }: {
-  round: Round | null; live: boolean; observedSlot: string | null;
+export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmount,
+  setBetAmount, target, setTarget, maxReachableBps, pendingInvite,
+  walletLamports }: {
+  round: Round | null; live: boolean; active: boolean; observedSlot: string | null;
   betAmount: string; setBetAmount: (value: string) => void;
   target: string; setTarget: (value: string) => void;
   maxReachableBps: number | null; pendingInvite: boolean;
+  walletLamports: string | null;
 }) {
   const { connection } = useConnection();
   const wallet = useWallet();
@@ -125,11 +130,12 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
   const [positionChoice, setPositionChoice] = useState("auto");
   const [positionError, setPositionError] = useState<string | null>(null);
   const [manualRound, setManualRound] = useState("");
-  const [fundAmount, setFundAmount] = useState("0.10");
+  const [fundAmount, setFundAmount] = useState("0.05");
   const [withdrawAmount, setWithdrawAmount] = useState("");
-  const [maxStakeInput, setMaxStakeInput] = useState("0.05");
-  const [budgetInput, setBudgetInput] = useState("0.50");
-  const [expiryInput, setExpiryInput] = useState("3000");
+  const [maxStakeInput, setMaxStakeInput] = useState("0.01");
+  const [budgetInput, setBudgetInput] = useState("0.10");
+  const [expiryInput, setExpiryInput] = useState("12000");
+  const [queuedBet, setQueuedBet] = useState<OneShotBetQueue | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [journalKind, setJournalKind] = useState<string | null>(null);
@@ -182,17 +188,69 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     ? BigInt(round.startSlot) - BET_CLICK_LEAD_SLOTS - observed : null;
   const flowRoute = flowRef.current instanceof SourceOnlyV4UnboundPlayFlow
     ? "unbound" : "referral";
-  const canPlace = Boolean(activation && playRoute && owner && live && accountLoaded &&
+  const betBasicsReady = Boolean(active && activation && playRoute && owner && live && accountLoaded &&
     !accountError && !positionError && !pendingInvite && !busy &&
     !flowRef.current && !anyOpenPosition && sessionReady && balance &&
     stake !== null && stake >= 10_000_000n && stake <= 10_000_000_000n &&
     balance.balance >= stake && grant && stake <= grant.maxStake &&
     stake <= grant.maxCumulativeStake - grant.usedStake &&
-    round?.phase === "betting" && round.startSlot && round.endSlot &&
     capBps !== null && capBps >= 10_103 && capBps <= 1_000_000 &&
-    maxReachableBps !== null && capBps <= maxReachableBps &&
-    observed !== null && observed + BET_CLICK_LEAD_SLOTS < BigInt(round.startSlot) &&
+    maxReachableBps !== null && capBps <= maxReachableBps);
+  const canPlace = Boolean(betBasicsReady && round?.phase === "betting" &&
+    round.startSlot && round.endSlot && betClickSlotsLeft !== null &&
+    betClickSlotsLeft > 0n && grant &&
     grant.expiresAtSlot >= BigInt(round.endSlot));
+  const canQueue = Boolean(betBasicsReady && round &&
+    BigInt(round.id) < MAX_U64 &&
+    (round.phase !== "betting" || betClickSlotsLeft !== null &&
+      betClickSlotsLeft <= 0n));
+  const sessionStatus = !owner ? "Connect wallet" : accountError ? "Unavailable"
+    : !balance || balance.balance === 0n ? "Add funds" : !grant?.active ? "Enable play"
+      : sessionExpired ? "Expired" : sessionSpent ? "Limit reached"
+        : !sessionDelegateMatches ? "Approve this tab"
+          : observed === null ? "Checking" : "Ready";
+  const sessionSummary = grant?.active
+    ? `${formatSol(grant.maxStake, 3)} SOL per bet · ${formatSol(grant.maxCumulativeStake - grant.usedStake, 3)} SOL allowance left`
+    : null;
+  const limitInputsValid = (() => {
+    try {
+      const max = toAtomic(maxStakeInput);
+      const budget = toAtomic(budgetInput);
+      return max >= 10_000_000n && max <= 10_000_000_000n &&
+        budget >= max && ["3000", "12000", "20000"].includes(expiryInput);
+    } catch { return false; }
+  })();
+  const canFund = Boolean(owner && activation && accountLoaded &&
+    !accountError && !anyOpenPosition && !busy && limitInputsValid &&
+    (() => { try { const amount = toAtomic(fundAmount);
+      return amount >= 1_000_000n && walletLamports !== null &&
+        amount + 10_000_000n <= BigInt(walletLamports); }
+      catch { return false; } })());
+  const canEnable = Boolean(owner && activation && balance && balance.balance > 0n &&
+    !accountError && !anyOpenPosition && !busy && limitInputsValid);
+  const canWithdraw = Boolean(owner && balance && !busy && !accountError &&
+    (() => { try { const amount = toAtomic(withdrawAmount);
+      return amount > 0n && amount <= balance.balance; }
+    catch { return false; } })());
+  const betBlockReason = !owner ? "Connect a wallet to play."
+    : pendingInvite ? "Review or dismiss your invite first."
+      : !active ? "Switch to Play Balance to bet."
+        : !live ? "Waiting for the live game."
+          : !activation ? "Play service unavailable."
+            : !balance ? "Add SOL to Play funds first."
+              : !sessionReady ? "Enable play in the Funds card."
+                : flowRef.current || anyOpenPosition ? "Finish your current bet first."
+                  : accountError || positionError ? "Refresh your balance or position."
+                    : stake === null || stake < 10_000_000n ||
+                      stake > 10_000_000_000n ? "Enter a bet from 0.01 to 10 SOL."
+                      : balance.balance < stake ? "Add SOL to Play funds first."
+                        : grant && stake > grant.maxStake ? "Raise the per-bet limit in Play funds."
+                          : grant && stake > grant.maxCumulativeStake - grant.usedStake
+                            ? "Raise the total allowance in Play funds."
+                            : capBps === null || capBps < 10_103 ||
+                              capBps > 1_000_000 || maxReachableBps !== null &&
+                              capBps > maxReachableBps ? "Choose a reachable cashout limit."
+                              : "Checking this round’s betting window.";
 
   useEffect(() => {
     let disposed = false;
@@ -460,15 +518,15 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     position?.observedSlot, position?.route,
     ticketState, ticketRetry]);
 
-  async function ownerAction(kind: "fund-authorize" | "fund" | "authorize" |
+  async function ownerAction(kind: "fund-authorize" | "authorize" |
     "revoke" | "withdraw") {
     if (actionLock.current) return;
+    setQueuedBet(null);
     actionLock.current = true; setBusy(kind); setNotice(null);
     let candidate: InMemoryPlaySession | null = null;
     try {
       if (!anchorWallet || !owner) throw new Error("Connect a wallet first.");
-      if ((kind === "fund-authorize" || kind === "fund" ||
-          kind === "authorize") && !activation) {
+      if ((kind === "fund-authorize" || kind === "authorize") && !activation) {
         throw new Error("V4 sponsor is unavailable. Funding and session changes are paused.");
       }
       if ((kind === "fund-authorize" || kind === "authorize") &&
@@ -511,11 +569,6 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
               play, session, owner, systemProgram: SystemProgram.programId,
             }).transaction();
         }
-      } else if (kind === "fund") {
-        if (!balance) throw new Error("Use Fund & enable for the first deposit.");
-        transaction = await method(program, "fundPlay",
-          toBN(toAtomic(fundAmount))).accountsStrict({ play, owner,
-            systemProgram: SystemProgram.programId }).transaction();
       } else if (kind === "revoke") {
         if (!grant?.active) throw new Error("No active session to revoke.");
         sessionRef.current?.deactivate();
@@ -544,9 +597,8 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
       }
       if (kind === "withdraw") setWithdrawAmount("");
       setNotice({ tone: "success", signature,
-        message: kind === "fund-authorize" ? "Play Balance funded; this tab can play."
-          : kind === "fund" ? "Play Balance funded."
-            : kind === "authorize" ? "Session enabled."
+        message: kind === "fund-authorize" ? "Funds added. Play is enabled in this tab."
+          : kind === "authorize" ? "Play enabled in this tab."
               : kind === "revoke" ? "Session revoked."
                 : "SOL returned to wallet." });
       await refresh();
@@ -715,29 +767,84 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
     } finally { actionLock.current = false; setBusy(null); }
   }
 
+  function queueNextBet() {
+    if (!canQueue || !round || stake === null || capBps === null) return;
+    const roundId = BigInt(round.id) + 1n;
+    setQueuedBet({ roundId, expiresAtMs: Date.now() + 300_000,
+      stakeLamports: stake, capBps });
+    setNotice({ tone: "info", message:
+      `One bet is queued for round #${roundId}. It will submit when betting opens; you can cancel before then.` });
+  }
+
+  useEffect(() => {
+    if (!queuedBet) return;
+    const remaining = queuedBet.expiresAtMs - Date.now();
+    if (remaining <= 0) {
+      setQueuedBet(null);
+      setNotice({ tone: "info", message: "Queued bet expired. No wager was sent." });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setQueuedBet((current) => current?.roundId === queuedBet.roundId
+        ? null : current);
+      setNotice({ tone: "info", message: "Queued bet expired. No wager was sent." });
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [queuedBet]);
+
+  useEffect(() => {
+    if (!queuedBet) return;
+    const decision = decideOneShotBetQueue({ queue: queuedBet,
+      nowMs: Date.now(), active,
+      currentRoundId: round ? BigInt(round.id) : null,
+      phase: round?.phase ?? null, canPlace, clickSlotsLeft: betClickSlotsLeft,
+      termsMatch: stake === queuedBet.stakeLamports &&
+        capBps === queuedBet.capBps });
+    if (decision === "submit") {
+      // Clear first; a reconnect or extra state tick cannot place twice.
+      setQueuedBet(null);
+      void place();
+    } else if (decision === "cancel") {
+      setQueuedBet(null);
+      setNotice({ tone: "error", message:
+        "The next round was not ready in time. No bet was sent." });
+    }
+  }, [queuedBet, active, round, canPlace, betClickSlotsLeft, stake, capBps]);
+
   return <div className={styles.root}>
     {!deployment ? <div className={styles.preview} role="status"><strong>V4 unavailable</strong><p>{deploymentError}</p></div> : <>
       {sponsorError && <div className={styles.preview} role="status"><strong>{ticketState === "expired" ? "Retrying cashout ticket" : "Popup-free play paused"}</strong><p>{sponsorError} On-chain recovery and wallet controls remain available.</p></div>}
-      <div className={styles.balance}><span>PLAY BALANCE</span><strong>{balance ? formatSol(balance.balance, 4) : accountLoaded ? "0.0000" : "—"}<small> SOL</small></strong><p>Settled payouts return here. Wallet approval is needed only to fund, change a session, or withdraw.</p></div>
-      <div className={styles.session}><span>SESSION</span><strong>{!owner ? "Connect wallet" : accountError ? "Read unavailable" : !grant?.active ? "Not enabled" : sessionExpired ? "Expired · reauthorize" : sessionSpent ? "Limit used · reauthorize" : !sessionDelegateMatches ? "Reauthorize this tab" : observed === null ? "Checking slot" : "Ready"}</strong><button type="button" onClick={() => void refresh(true)} aria-label="Refresh V4 accounts"><RefreshCw size={14} /></button></div>
-      {grant?.active && <p className={styles.limits}>Expires slot {String(grant.expiresAtSlot)} · {formatSol(grant.maxStake, 3)} SOL per bet · {formatSol(grant.maxCumulativeStake - grant.usedStake, 3)} SOL allowance left</p>}
+      {notice && <div className={`${styles.notice} ${styles[notice.tone]}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.message}{notice.signature && <a href={`https://explorer.solana.com/tx/${notice.signature}${explorerSuffix}`} target="_blank" rel="noreferrer"> View {shortAddress(notice.signature, 6)} <ArrowUpRight size={12} /></a>}</div>}
       {accountError && <p className={styles.error} role="alert">{accountError}</p>}
       {positionError && <p className={styles.error} role="alert">Position lookup failed: {positionError}</p>}
-      <details className={styles.controls}><summary>Fund, session & withdraw</summary>
-        <label htmlFor="v4-fund">Add SOL from wallet</label><div className={styles.inputRow}><input id="v4-fund" type="number" min="0.001" step="0.001" value={fundAmount} onChange={(event) => setFundAmount(event.target.value)} /><span>SOL</span></div>
-        <div className={styles.limitGrid}><label>Per bet limit<input type="number" min="0.01" max="10" step="0.01" value={maxStakeInput} onChange={(event) => setMaxStakeInput(event.target.value)} /></label><label>Total spend limit<input type="number" min="0.01" step="0.01" value={budgetInput} onChange={(event) => setBudgetInput(event.target.value)} /></label><label>Session length · slots<input type="number" min="240" max="20000" step="100" value={expiryInput} onChange={(event) => setExpiryInput(event.target.value)} /></label></div>
-        <p className={styles.note}>The temporary key stays in this tab. It can bet and request cashout within your limits; it cannot withdraw. Reloading requires a new approval.</p>
-        <div className={styles.actionRow}>{!balance && <button type="button" disabled={!activation || !owner || !accountLoaded || !!busy || anyOpenPosition || !!accountError} onClick={() => void ownerAction("fund-authorize")}>Fund & enable</button>}{balance && <button type="button" disabled={!activation || !owner || !!busy || anyOpenPosition || !!accountError} onClick={() => void ownerAction("authorize")}>Reauthorize</button>}{balance && <button type="button" disabled={!activation || !owner || !!busy || !!accountError} onClick={() => void ownerAction("fund")}>Add SOL</button>}</div>
-        {grant?.active && <button type="button" className={styles.textButton} disabled={!!busy} onClick={() => void ownerAction("revoke")}>Revoke session</button>}
-        {balance && <div className={styles.withdraw}><label htmlFor="v4-withdraw">Return SOL to wallet</label><div className={styles.inputRow}><input id="v4-withdraw" type="number" min="0.000000001" step="any" value={withdrawAmount} onChange={(event) => setWithdrawAmount(event.target.value)} /><button type="button" onClick={() => setWithdrawAmount(atomicInput(balance.balance))}>MAX</button></div><button type="button" disabled={!owner || !!busy || !withdrawAmount || !!accountError} onClick={() => void ownerAction("withdraw")}>Withdraw to wallet</button></div>}
-      </details>
-      <div className={styles.betForm}><label htmlFor="v4-stake">BET AMOUNT <span>PLAY BALANCE</span></label><div className={styles.inputRow}><input id="v4-stake" type="number" min="0.01" max="10" step="0.001" value={betAmount} onChange={(event) => setBetAmount(event.target.value)} /><span>SOL</span></div><label htmlFor="v4-cap">CASHOUT CAP <span>×</span></label><div className={styles.inputRow}><input id="v4-cap" type="number" min="1.0103" step="0.0001" value={target} onChange={(event) => setTarget(event.target.value)} /><span>×</span></div>{round?.phase === "betting" && maxReachableBps !== null && <button type="button" className={styles.textButton} onClick={() => setTarget((maxReachableBps / 10_000).toFixed(4))}>Full flight · {formatMultiplier(maxReachableBps, 4)}</button>}
-        <p className={styles.note}>{!owner ? "Connect a wallet to begin" : playRoute === "referral" ? "Invite bound · referral route" : playRoute === "unbound" ? "No invite bound · standard route" : "Checking invite binding"}. The cap ends the cashout window; it does not request cashout.</p>
-        {round?.phase === "betting" && <div className={styles.cutoff}>{betClickSlotsLeft === null ? "Checking bet deadline…" : betClickSlotsLeft > 0n ? <>Bet closes in <strong>{betClickSlotsLeft.toString()} slots</strong> (~{Math.max(1, Math.ceil(Number(betClickSlotsLeft) * 0.4))}s)</> : "Betting closed for this round."}</div>}
-        <button type="button" className={styles.primary} disabled={!canPlace} onClick={() => void place()}>{busy === "place" ? "Checking bet…" : "Place bet · no wallet popup"}<ArrowUpRight size={16} /></button>
-        {!canPlace && <p className={styles.note}>{busy === "place" ? "Checking this bet. Do not click again." : !owner ? "Connect a wallet to play." : pendingInvite ? "Review or dismiss the invite before betting." : !live ? "Waiting for the live engine." : !activation ? "V4 sponsor unavailable." : !sessionReady ? !balance ? "Fund and enable a session." : sessionDelegateMatches && observed === null ? "Waiting for a current chain slot." : "Reauthorize this tab." : flowRef.current ? "Resolve the previous placement first." : anyOpenPosition ? "Resolve the open position first." : positionError ? "Refresh position recovery before betting." : round?.phase !== "betting" ? "Betting opens next round." : observed !== null && round.startSlot && observed + BET_CLICK_LEAD_SLOTS >= BigInt(round.startSlot) ? "Betting click window closed. Wait for the next round." : "Check balance, cap, and start-slot cutoff."}</p>}
-      </div>
-      {owner && <div className={styles.position}><div className={styles.positionHead}><strong>V4 position</strong>{position?.kind === "present" && <span>Round #{position.roundId.toString()}</span>}</div><p role="status">{positionText(position)}</p>
+      <V4FundsModule balance={balance?.balance ?? null} loaded={accountLoaded}
+        walletLamports={walletLamports}
+        ready={sessionReady}
+        sessionStatus={sessionStatus}
+        sessionSummary={sessionSummary} fundAmount={fundAmount}
+        onFundAmount={setFundAmount} maxStake={maxStakeInput}
+        onMaxStake={setMaxStakeInput} budget={budgetInput}
+        onBudget={setBudgetInput} duration={expiryInput}
+        onDuration={setExpiryInput} busy={busy} canFund={canFund}
+        canEnable={canEnable} canRevoke={grant?.active === true}
+        onFund={() => void ownerAction("fund-authorize")}
+        onEnable={() => void ownerAction("authorize")}
+        onRevoke={() => void ownerAction("revoke")}
+        onRefresh={() => void refresh(true)} />
+      <V4BetModule ready={sessionReady} live={live} amount={betAmount} onAmount={setBetAmount}
+        cap={target} onCap={setTarget} maxReachableBps={maxReachableBps}
+        phase={round?.phase ?? null} clickSlotsLeft={betClickSlotsLeft}
+        queuedRoundId={queuedBet?.roundId ?? null} canPlace={canPlace}
+        canQueue={canQueue} busy={busy} blockedReason={betBlockReason}
+        onPlace={() => void place()} onQueue={queueNextBet}
+        onCancelQueue={() => { setQueuedBet(null);
+          setNotice({ tone: "info", message: "Queued bet canceled. No wager was sent." }); }} />
+      <V4WithdrawModule balance={balance?.balance ?? null}
+        amount={withdrawAmount} onAmount={setWithdrawAmount}
+        onMax={() => balance && setWithdrawAmount(atomicInput(balance.balance))}
+        onWithdraw={() => void ownerAction("withdraw")}
+        disabled={!canWithdraw} busy={busy} />
+      {owner && (position?.kind === "present" || !!flowRef.current) && <div className={`${styles.position} ${openPosition ? styles.positionActive : ""}`}><div className={styles.positionHead}><strong>Your bet</strong>{position?.kind === "present" && <span>Round #{position.roundId.toString()}</span>}</div><p role="status">{positionText(position)}</p>
         {(presentPositions.length > 1 ||
           position?.kind === "missing" && presentPositions.length > 0) && <label htmlFor="v4-position-choice">Position<select id="v4-position-choice" value={positionChoice} onChange={(event) => setPositionChoice(event.target.value)}><option value="auto">Current position</option>{presentPositions.map((item) => <option key={positionKey(item)} value={positionKey(item)}>Round #{item.roundId.toString()} · {item.route === "referral" ? "invite" : "standard"}</option>)}</select></label>}
         {position?.kind === "missing" && flowRef.current && <small>The last placement is unresolved. A missing account alone does not prove that the bet failed; sponsor journal and archive evidence are needed.</small>}
@@ -747,9 +854,8 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
             <button type="button" className={styles.cashout} disabled={!!busy || !flightOpen || ticketState !== "ready"} onClick={() => void cashout()}>{ticketState === "ready" ? flightOpen ? "Cash out · no wallet popup" : "Cashout ready · flight opens soon" : ticketState === "clicked" ? "Cashout sent · check chain" : ticketState === "expired" ? "Retrying cashout ticket…" : "Preparing cashout…"}<ArrowUpRight size={16} /></button>}
             <button type="button" className={flowRef.current ? styles.textButton : styles.cashout} disabled={!!busy || !flightOpen} onClick={() => void ownerCashout()}>{flowRef.current ? "Use wallet approval instead" : "Cash out · approve in wallet"}</button><small>Execution slot sets the quote. Network delay can miss the cap. If both paths race, one transaction can fail and still cost a fee.</small></>}
           <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}&bet=${encodeURIComponent(position.address.toBase58())}`}>Verify payout <ArrowUpRight size={13} /></Link><a href={`https://explorer.solana.com/address/${position.address.toBase58()}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet account <ArrowUpRight size={13} /></a></>}
-        <label htmlFor="v4-find-round">Find another round</label><div className={styles.inputRow}><input id="v4-find-round" type="text" inputMode="numeric" value={manualRound} onChange={(event) => setManualRound(event.target.value)} placeholder="Round ID" /><button type="button" onClick={() => void refresh(true)} disabled={!!busy}>LOOK UP</button></div>
       </div>}
+      {owner && <details className={`${styles.module} ${styles.pastBets}`}><summary>Find a past bet</summary><label htmlFor="v4-find-round">Round number</label><div className={styles.inputRow}><input id="v4-find-round" type="text" inputMode="numeric" value={manualRound} onChange={(event) => setManualRound(event.target.value)} placeholder="Round #" /><button type="button" onClick={() => void refresh(true)} disabled={!!busy}>Find</button></div></details>}
     </>}
-    {notice && <div className={`${styles.notice} ${styles[notice.tone]}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.message}{notice.signature && <a href={`https://explorer.solana.com/tx/${notice.signature}${explorerSuffix}`} target="_blank" rel="noreferrer"> View {shortAddress(notice.signature, 6)} <ArrowUpRight size={12} /></a>}</div>}
   </div>;
 }
