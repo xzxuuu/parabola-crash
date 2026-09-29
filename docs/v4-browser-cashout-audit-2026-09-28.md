@@ -230,7 +230,9 @@ slots usable, and the helper text could switch to the cutoff message during
 an accepted click without confirming that the click handler ran. The UI now
 shows `Bet click received` immediately on handler entry, keeps a distinct
 `Checking this bet` helper while the handler is active, and names engine
-unavailability before the cutoff reason. The engine is stopped. No cashout
+unavailability before the cutoff reason. The bet panel now counts down to the
+actual click cutoff in slots and approximate seconds, instead of relying on
+the round's later takeoff countdown. The engine is stopped. No cashout
 trial was reached in these two rounds.
 
 ## Remaining release blockers
