@@ -190,6 +190,14 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     grant.maxCumulativeStake - grant.usedStake < 10_000_000n);
   const sessionReady = Boolean(sessionDelegateMatches && observed !== null &&
     !sessionExpired && !sessionSpent);
+  const queueContext = owner && activation && playRoute &&
+    sessionRef.current
+    ? [activation.review.genesisHash,
+        activation.review.programId.toBase58(),
+        activation.review.reviewedProgramDataSha256,
+        activation.sponsor.toBase58(), owner.toBase58(),
+        sessionRef.current.delegate.toBase58(), playRoute].join(":")
+    : null;
   const playReady = Boolean(sessionReady && balance &&
     balance.balance >= 10_000_000n);
   const betClickSlotsLeft = round?.phase === "betting" && round.startSlot &&
@@ -207,7 +215,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     round.startSlot && round.endSlot && betClickSlotsLeft !== null &&
     betClickSlotsLeft > 0n && grant &&
     grant.expiresAtSlot >= BigInt(round.endSlot));
-  const canQueue = Boolean(betBasicsReady && round &&
+  const canQueue = Boolean(betBasicsReady && queueContext && round &&
     BigInt(round.id) < MAX_U64 &&
     (round.phase !== "betting" || betClickSlotsLeft !== null &&
       betClickSlotsLeft <= 0n));
@@ -788,7 +796,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
   }
 
   function queueNextBet() {
-    if (!canQueue || !round || stake === null || capBps === null) {
+    if (!canQueue || !queueContext || !round || stake === null || capBps === null) {
       setNotice({ tone: "info", message:
         `${betBlockReason.replace(/\.$/, "")} — no bet was queued.` });
       return;
@@ -797,7 +805,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
     const nowMs = Date.now();
     setQueueClockMs(nowMs);
     setQueuedBet({ roundId, expiresAtMs: nowMs + 300_000,
-      stakeLamports: stake, capBps });
+      stakeLamports: stake, capBps, contextKey: queueContext });
     setNotice({ tone: "info", message:
       `One bet is queued for round #${roundId}. It will submit when betting opens; you can cancel before then.` });
   }
@@ -817,7 +825,7 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       nowMs, active,
       currentRoundId: round ? BigInt(round.id) : null,
       phase: round?.phase ?? null, canPlace, clickSlotsLeft: betClickSlotsLeft,
-      termsMatch });
+      termsMatch, contextKey: queueContext });
     if (decision === "submit") {
       // Clear first; a reconnect or extra state tick cannot place twice.
       setQueuedBet(null);
@@ -826,12 +834,15 @@ export function V4PlayBalancePanel({ round, live, active, observedSlot, betAmoun
       setQueuedBet(null);
       setNotice({ tone: "error", message:
         !active ? "Queued bet canceled when you switched play modes. No wager was sent."
+          : queueContext !== queuedBet.contextKey
+            ? "Queued bet canceled because the wallet, play session, or game route changed. No wager was sent."
           : !termsMatch ? "Bet amount or limit changed. Queue canceled; no wager was sent."
             : nowMs >= queuedBet.expiresAtMs
               ? "Queued bet expired. No wager was sent."
             : "The next round closed before a safe bet could be sent. No wager was sent." });
     }
   }, [queuedBet, queueClockMs, active, round, canPlace, betClickSlotsLeft,
+    queueContext,
     stake, capBps]);
 
   return <div className={styles.root}>

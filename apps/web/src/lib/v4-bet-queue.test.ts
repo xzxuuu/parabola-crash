@@ -4,10 +4,12 @@ import { decideOneShotBetQueue, type OneShotBetQueue }
   from "./v4-bet-queue.ts";
 
 const queue: OneShotBetQueue = { roundId: 666n, expiresAtMs: 10_000,
-  stakeLamports: 10_000_000n, capBps: 65_200 };
+  stakeLamports: 10_000_000n, capBps: 65_200,
+  contextKey: "wallet-a:delegate-a:unbound:release-a" };
 const base = { queue, nowMs: 1_000, active: true,
   currentRoundId: 665n, phase: "revealed", canPlace: false,
-  clickSlotsLeft: null, termsMatch: true };
+  clickSlotsLeft: null, termsMatch: true,
+  contextKey: queue.contextKey };
 
 test("a queued bet waits for its exact next round and submits only while eligible", () => {
   assert.equal(decideOneShotBetQueue(base), "wait");
@@ -35,4 +37,16 @@ test("a queue cancels on cutoff, missed round, expiry, or hidden play mode", () 
     currentRoundId: 666n, phase: "betting", canPlace: true,
     clickSlotsLeft: 50n }), "cancel");
   assert.equal(decideOneShotBetQueue({ ...base, active: false }), "cancel");
+});
+
+test("a queued wager cannot cross wallet, session, route, or release changes", () => {
+  for (const contextKey of [null,
+    "wallet-b:delegate-a:unbound:release-a",
+    "wallet-a:delegate-b:unbound:release-a",
+    "wallet-a:delegate-a:referral:release-a",
+    "wallet-a:delegate-a:unbound:release-b"]) {
+    assert.equal(decideOneShotBetQueue({ ...base,
+      currentRoundId: 666n, phase: "betting", canPlace: true,
+      clickSlotsLeft: 50n, contextKey }), "cancel");
+  }
 });

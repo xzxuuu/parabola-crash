@@ -38,7 +38,7 @@ export function V4FundsModule(props: {
     </details>
     <details className={styles.advanced}><summary>Spending limits</summary>
       <div className={styles.limitGrid}><label>Maximum per bet<input type="number" min="0.01" max="10" step="0.01" inputMode="decimal" value={props.maxStake} onChange={(event) => props.onMaxStake(event.target.value)} /></label><label>Total bet allowance<input type="number" min="0.01" step="0.01" inputMode="decimal" value={props.budget} onChange={(event) => props.onBudget(event.target.value)} /></label><label>Access duration<select value={props.duration} onChange={(event) => props.onDuration(event.target.value)}><option value="3000">About 20 minutes</option><option value="12000">About 80 minutes</option><option value="20000">About 2 hours</option></select></label></div>
-      <p className={styles.microcopy}>Limits cover this tab’s bets and cashout requests. The tab cannot withdraw SOL. Reloading needs a new wallet approval.</p>
+      <p className={styles.microcopy}>The limits cap wagers. This tab can request cashout while access is valid, but cannot withdraw SOL. Reloading needs wallet approval.</p>
       {hasFunds && props.sessionStatus === "Ready" && <button type="button" className={styles.textButton} disabled={!props.canEnable} onClick={props.onEnable}>Change limits</button>}
       {props.canRevoke && <button type="button" className={styles.textButton} disabled={!!props.busy} onClick={props.onRevoke}>Revoke play access</button>}
     </details>
