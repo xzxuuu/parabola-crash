@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { base58 } from "./referral-v4-sponsor-absence.ts";
@@ -23,7 +24,8 @@ type PlacementRow = { owner: string; round: string;
   route_kind: "referral" | "unbound";
   play_bet_address: string; status: string };
 type Entry = { ticket: SourceOnlyV4CashoutTicket;
-  scope: V4CashoutClickScope; expiresAtMono: number };
+  scope: V4CashoutClickScope; prepared: V4PreparedCashout;
+  expiresAtMono: number };
 export type V4PreparedCashout = V4CashoutClickChallenge & Readonly<{
   round: string; playBet: string; owner: string; delegate: string;
   signedTransactionSha256: string;
@@ -50,6 +52,8 @@ export class SourceOnlyV4CashoutTicketPool {
    * still use the challenge the browser has actually received. */
   private readonly entries = new Map<string, Map<string, Entry>>();
   private readonly generations = new Map<string, number>();
+  private readonly pending = new Map<string, { digest: string; roundId: bigint;
+    job: Promise<V4PreparedCashout> }>();
   private readonly auth = new SourceOnlyV4CashoutClickAuth();
   private inflightQuotes = 0;
   private readonly inflightClicks = new Set<string>();
@@ -125,14 +129,14 @@ export class SourceOnlyV4CashoutTicketPool {
           this.auth.revokeNonce(nonce);
         }
       }
-      if (tickets.size === 0) this.remove(key);
+      if (tickets.size === 0) this.remove(key, false);
     }
   }
 
-  private remove(key: string): void {
+  private remove(key: string, invalidatePending = true): void {
     this.entries.delete(key);
     this.auth.revoke(key);
-    this.generations.delete(key);
+    if (invalidatePending || !this.pending.has(key)) this.generations.delete(key);
   }
 
   async offer(placementKey: string, roundId: bigint,
@@ -140,7 +144,6 @@ export class SourceOnlyV4CashoutTicketPool {
     this.prune();
     if (this.ledger.haltReason() !== null ||
         this.inflightClicks.has(placementKey) ||
-        this.inflightQuotes >= MAX_INFLIGHT_QUOTES ||
         (this.entries.size >= MAX_ENTRIES && !this.entries.has(placementKey))) {
       throw new Error("V4 cashout ticket preparation is unavailable");
     }
@@ -163,47 +166,72 @@ export class SourceOnlyV4CashoutTicketPool {
     const expected = { sponsor: new PublicKey(this.ledger.identity.sponsor),
       owner: new PublicKey(row.owner), delegate, roundId,
       routeKind: row.route_kind };
+    const digest = createHash("sha256").update(delegateSignedTransaction).digest("hex");
+    const now = performance.now();
+    const cached = [...(this.entries.get(placementKey)?.values() ?? [])]
+      .find((entry) => entry.scope.signedTransactionSha256 === digest &&
+        entry.expiresAtMono - now > 2_000 &&
+        entry.prepared.expiresAtMs - Date.now() > 2_000);
+    if (cached) return cached.prepared;
+    const pending = this.pending.get(placementKey);
+    if (pending?.digest === digest && pending.roundId === roundId) {
+      return pending.job;
+    }
+    if (this.inflightQuotes >= MAX_INFLIGHT_QUOTES) {
+      throw new Error("V4 cashout ticket preparation is unavailable");
+    }
     const generation = (this.generations.get(placementKey) ?? 0) + 1;
     this.generations.set(placementKey, generation);
     this.inflightQuotes++;
-    try {
-      const ticket = await this.worker.prepareCashoutTicket(
-        delegateSignedTransaction, this.pins, expected, this.review);
-      const identity = ticket.identity;
-      if (this.ledger.haltReason() !== null) {
-        throw new Error("V4 cashout sponsor journal halted during ticket preparation");
+    const job = (async () => {
+      try {
+        const ticket = await this.worker.prepareCashoutTicket(
+          delegateSignedTransaction, this.pins, expected, this.review);
+        const identity = ticket.identity;
+        if (this.ledger.haltReason() !== null) {
+          throw new Error("V4 cashout sponsor journal halted during ticket preparation");
+        }
+        if (this.generations.get(placementKey) !== generation) {
+          throw new Error("V4 cashout ticket was superseded by a newer refresh");
+        }
+        const current = this.placement(placementKey);
+        if (current.owner !== row.owner || current.round !== row.round ||
+            current.route_kind !== row.route_kind ||
+            current.play_bet_address !== row.play_bet_address ||
+            identity.owner !== row.owner || identity.round !== row.round ||
+            identity.playBet !== row.play_bet_address ||
+            identity.delegate !== delegate.toBase58() ||
+            identity.signedTransactionSha256 !== digest) {
+          throw new Error("V4 cashout ticket differs from the sponsored placement");
+        }
+        if (this.entries.size >= MAX_ENTRIES && !this.entries.has(placementKey)) {
+          throw new Error("V4 cashout ticket capacity reached");
+        }
+        const scope = Object.freeze({ placementKey, ...identity });
+        const challenge = this.auth.issue(scope);
+        const prepared = Object.freeze({ ...challenge, ...identity });
+        const tickets = this.entries.get(placementKey) ?? new Map<string, Entry>();
+        if (tickets.size >= 2) {
+          const oldest = tickets.keys().next().value!;
+          tickets.delete(oldest);
+          this.auth.revokeNonce(oldest);
+        }
+        tickets.set(challenge.nonce, { ticket, scope, prepared,
+          expiresAtMono: performance.now() + ENTRY_TTL_MS });
+        this.entries.set(placementKey, tickets);
+        return prepared;
+      } finally {
+        this.inflightQuotes--;
       }
-      if (this.generations.get(placementKey) !== generation) {
-        throw new Error("V4 cashout ticket was superseded by a newer refresh");
+    })();
+    this.pending.set(placementKey, { digest, roundId, job });
+    try { return await job; }
+    finally {
+      if (this.pending.get(placementKey)?.job === job) {
+        this.pending.delete(placementKey);
+        if (this.generations.get(placementKey) === generation &&
+            !this.entries.has(placementKey)) this.generations.delete(placementKey);
       }
-      const current = this.placement(placementKey);
-      if (current.owner !== row.owner || current.round !== row.round ||
-          current.route_kind !== row.route_kind ||
-          current.play_bet_address !== row.play_bet_address ||
-          identity.owner !== row.owner || identity.round !== row.round ||
-          identity.playBet !== row.play_bet_address ||
-          identity.delegate !== delegate.toBase58()) {
-        throw new Error("V4 cashout ticket differs from the sponsored placement");
-      }
-      if (this.entries.size >= MAX_ENTRIES && !this.entries.has(placementKey)) {
-        throw new Error("V4 cashout ticket capacity reached");
-      }
-      const scope = Object.freeze({ placementKey, ...identity });
-      const challenge = this.auth.issue(scope);
-      const tickets = this.entries.get(placementKey) ?? new Map<string, Entry>();
-      if (tickets.size >= 2) {
-        const oldest = tickets.keys().next().value!;
-        tickets.delete(oldest);
-        this.auth.revokeNonce(oldest);
-      }
-      tickets.set(challenge.nonce, { ticket, scope,
-        expiresAtMono: performance.now() + ENTRY_TTL_MS });
-      this.entries.set(placementKey, tickets);
-      return Object.freeze({ ...challenge, ...identity });
-    } finally {
-      this.inflightQuotes--;
-      if (this.generations.get(placementKey) === generation &&
-          !this.entries.has(placementKey)) this.generations.delete(placementKey);
     }
   }
 

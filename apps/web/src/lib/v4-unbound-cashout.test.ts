@@ -173,7 +173,8 @@ test("unbound cashout refuses changed sponsor, requested bet, and expired cap", 
   } finally { f.session.dispose(); }
 });
 
-test("unbound flow offers one verified ticket and one popup-free click", async () => {
+test("unbound flow retries a failed offer then uses one popup-free click", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
   const f = await fixture();
   const { session, sponsor, round, bet, input } = f;
   const placementKey = JSON.stringify(["unbound-play-v4", round.toBase58(),
@@ -208,6 +209,7 @@ test("unbound flow offers one verified ticket and one popup-free click", async (
       offers++;
       assert.equal(offered.placementKey, placementKey);
       assert.equal(offered.roundId, "7");
+      if (offers === 1) throw new Error("temporary offer timeout");
       const digest = createHash("sha256")
         .update(Buffer.from(offered.transactionBase64, "base64"))
         .digest("hex");
@@ -240,14 +242,17 @@ test("unbound flow offers one verified ticket and one popup-free click", async (
     await assert.rejects(flow.prepareCashout(), /signed placement/);
     journal = { kind: "signed", intentKey: placementKey,
       signature: "2".repeat(87) };
-    await flow.prepareCashout();
+    await assert.rejects(flow.prepareCashout(), /temporary offer timeout/);
+    assert.equal(flow.cashoutState, "expired");
+    t.mock.timers.tick(2_000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(flow.cashoutState, "ready");
-    assert.equal(offers, 1);
+    assert.equal(offers, 2);
     assert.deepEqual(await flow.clickCashout(), { kind: "submitted" });
     assert.equal(clicks, 1);
     await assert.rejects(flow.clickCashout(), /no usable prepared ticket/);
     assert.deepEqual(await flow.cashoutStatus(), { kind: "processing" });
-  } finally { flow.dispose(); session.dispose(); }
+  } finally { flow.dispose(); session.dispose(); t.mock.timers.reset(); }
 });
 
 test("unbound owner fallback remains available after session revocation", async () => {

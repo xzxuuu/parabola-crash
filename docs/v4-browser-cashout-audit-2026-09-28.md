@@ -98,6 +98,32 @@ The changes passed 185 web tests, 484 engine tests, both typechecks, and an
 optimized production web build. The site was restored for read-only review;
 the betting engine is still stopped. No new wager or cashout was made.
 
+## Ticket retry and expiry race follow-up — 29 September 2026
+
+An identical browser retry previously constructed a new delegate-signed
+candidate, which caused the sponsor to run another full independent RPC quote
+and supersede the older response. The browser now retains the signed candidate
+for up to 30 seconds after an offer transport failure. It retries the exact
+bytes after two seconds; the sponsor shares an identical pending quote or
+returns its still-usable ticket. This does not extend the ticket lifetime or
+the on-chain cashout window. If the candidate ages out, the browser constructs
+a fresh one. A changed candidate still supersedes the old quote.
+
+An expiry race was also fixed in the sponsor pool. Pruning an old ticket could
+erase the generation marker while its replacement quote was pending, causing
+the replacement to fail as superseded. Pruning now preserves that marker until
+the pending quote finishes. Ticket issue still checks the journaled placement,
+exact signed transaction hash, and current capacity; clicks remain single use.
+The UI reports a temporary ticket failure as a retry and clears it when a
+ready ticket arrives. The wallet-approved cashout path remains available.
+
+Deterministic tests cover the browser's scheduled retry with the same bytes,
+referral and unbound flow recovery from an initial offer timeout, duplicate sponsor offers,
+expiry during renewal, and changed-candidate supersession. The complete run
+passed 187 web tests, 484 engine tests, both typechecks, and an optimized
+production web build. These are local tests only. There has still been no
+successful live popup-free cashout, and betting remains paused.
+
 ## Remaining release blockers
 
 | Priority | Finding | Required evidence or action |

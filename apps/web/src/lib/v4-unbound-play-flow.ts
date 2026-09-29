@@ -129,8 +129,12 @@ export class SourceOnlyV4UnboundPlayFlow {
       this.ticket = ticket;
       try { await ticket.start(); }
       catch (error) {
-        ticket.dispose();
-        if (this.ticket === ticket) this.ticket = null;
+        // A temporary offer failure keeps the ticket client alive for its
+        // background retry, including the original signed candidate.
+        if (ticket.state !== "expired") {
+          ticket.dispose();
+          if (this.ticket === ticket) this.ticket = null;
+        }
         throw error;
       }
       this.assertOpen();

@@ -183,6 +183,36 @@ test("V4 flow prepares one ticket from a signed placement and an open chain bet"
   await assert.rejects(f.flow.observe(), /flow is closed/);
 });
 
+test("V4 flow keeps a failed offer alive for its automatic ticket retry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const f = await fixture();
+  let offers = 0;
+  const states: string[] = [];
+  const flow = new SourceOnlyV4PlayFlow({ session: f.session,
+    prepared: f.prepared, connection: f.connection,
+    idlBytes, placementApi: f.placementApi,
+    cashoutApi: { ...f.cashoutApi, offer: async (input) => {
+      if (++offers === 1) throw new Error("temporary offer timeout");
+      return f.cashoutApi.offer(input);
+    } } });
+  try {
+    await assert.rejects(flow.prepareCashout(() => {
+      states.push(flow.cashoutState);
+    }), /temporary offer timeout/);
+    assert.equal(flow.cashoutState, "expired");
+    t.mock.timers.tick(2_000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(flow.cashoutState, "ready");
+    assert.equal(offers, 2);
+    assert.ok(states.includes("ready"));
+  } finally {
+    flow.dispose();
+    f.flow.dispose();
+    f.session.dispose();
+    t.mock.timers.reset();
+  }
+});
+
 test("V4 flow refuses a campaign mismatch and an altered candidate IDL", async () => {
   const f = await fixture();
   try {

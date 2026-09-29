@@ -131,8 +131,12 @@ export class SourceOnlyV4PlayFlow {
       this.ticket = ticket;
       try { await ticket.start(); }
       catch (error) {
-        ticket.dispose();
-        if (this.ticket === ticket) this.ticket = null;
+        // A failed offer already scheduled a bounded background refresh.
+        // Keep that client so its next request can reuse the same candidate.
+        if (ticket.state !== "expired") {
+          ticket.dispose();
+          if (this.ticket === ticket) this.ticket = null;
+        }
         throw error;
       }
       this.assertOpen();

@@ -430,7 +430,10 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         position?.roundId !== flowRoundRef.current ||
         position?.route !== flowRoute) return;
     ticketPrepRef.current = true;
-    void flow.prepareCashout(() => setTicketState(flow.cashoutState))
+    void flow.prepareCashout(() => {
+      setTicketState(flow.cashoutState);
+      if (flow.cashoutState === "ready") setSponsorError(null);
+    })
       .then(() => {
         if (flowRef.current !== flow) return;
         setTicketState(flow.cashoutState);
@@ -442,7 +445,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
           ? error.message : "V4 cashout ticket unavailable.");
         // A processed-bank mismatch or temporary provider failure must not
         // strand the no-popup path for the rest of a short flight.
-        if (ticketRetryTimerRef.current === null) {
+        if (flow.cashoutState === "idle" && ticketRetryTimerRef.current === null) {
           ticketRetryTimerRef.current = window.setTimeout(() => {
             ticketRetryTimerRef.current = null;
             setTicketRetry((value) => value + 1);
@@ -698,7 +701,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
 
   return <div className={styles.root}>
     {!deployment ? <div className={styles.preview} role="status"><strong>V4 unavailable</strong><p>{deploymentError}</p></div> : <>
-      {sponsorError && <div className={styles.preview} role="status"><strong>Popup-free play paused</strong><p>{sponsorError} On-chain recovery and wallet controls remain available.</p></div>}
+      {sponsorError && <div className={styles.preview} role="status"><strong>{ticketState === "expired" ? "Retrying cashout ticket" : "Popup-free play paused"}</strong><p>{sponsorError} On-chain recovery and wallet controls remain available.</p></div>}
       <div className={styles.balance}><span>PLAY BALANCE</span><strong>{balance ? formatSol(balance.balance, 4) : accountLoaded ? "0.0000" : "—"}<small> SOL</small></strong><p>Settled payouts return here. Wallet approval is needed only to fund, change a session, or withdraw.</p></div>
       <div className={styles.session}><span>SESSION</span><strong>{!owner ? "Connect wallet" : accountError ? "Read unavailable" : !grant?.active ? "Not enabled" : sessionExpired ? "Expired · reauthorize" : sessionSpent ? "Limit used · reauthorize" : sessionReady ? "Ready" : "Reauthorize this tab"}</strong><button type="button" onClick={() => void refresh(true)} aria-label="Refresh V4 accounts"><RefreshCw size={14} /></button></div>
       {grant?.active && <p className={styles.limits}>Expires slot {String(grant.expiresAtSlot)} · {formatSol(grant.maxStake, 3)} SOL per bet · {formatSol(grant.maxCumulativeStake - grant.usedStake, 3)} SOL allowance left</p>}
@@ -725,7 +728,7 @@ export function V4PlayBalancePanel({ round, live, observedSlot, betAmount,
         {position?.kind === "present" && <><small>{formatSol(position.stake, 3)} SOL · {formatMultiplier(position.maxCashoutBps, 4)} cap · {position.route === "referral" ? "invite" : "standard"}{journalKind && flowRoundRef.current === position.roundId && flowRoute === position.route ? ` · sponsor ${journalKind}` : ""}</small>
           {openPosition && <>{positionWindow && <div className={styles.cutoff}>Last eligible cashout slot <strong>{positionWindow.lastSlot}</strong>{windowClosed ? " · window closed" : ""}</div>}
             {flowRef.current && flowRoundRef.current === position.roundId && flowRoute === position.route &&
-            <button type="button" className={styles.cashout} disabled={!!busy || !flightOpen || ticketState !== "ready"} onClick={() => void cashout()}>{ticketState === "ready" ? flightOpen ? "Cash out · no wallet popup" : "Cashout ready · flight opens soon" : ticketState === "clicked" ? "Cashout sent · check chain" : "Preparing cashout…"}<ArrowUpRight size={16} /></button>}
+            <button type="button" className={styles.cashout} disabled={!!busy || !flightOpen || ticketState !== "ready"} onClick={() => void cashout()}>{ticketState === "ready" ? flightOpen ? "Cash out · no wallet popup" : "Cashout ready · flight opens soon" : ticketState === "clicked" ? "Cashout sent · check chain" : ticketState === "expired" ? "Retrying cashout ticket…" : "Preparing cashout…"}<ArrowUpRight size={16} /></button>}
             <button type="button" className={flowRef.current ? styles.textButton : styles.cashout} disabled={!!busy || !flightOpen} onClick={() => void ownerCashout()}>{flowRef.current ? "Use wallet approval instead" : "Cash out · approve in wallet"}</button><small>Execution slot sets the quote. Network delay can miss the cap. If both paths race, one transaction can fail and still cost a fee.</small></>}
           <Link href={`/fairness?round=${encodeURIComponent(position.roundId.toString())}&bet=${encodeURIComponent(position.address.toBase58())}`}>Verify payout <ArrowUpRight size={13} /></Link><a href={`https://explorer.solana.com/address/${position.address.toBase58()}${explorerSuffix}`} target="_blank" rel="noreferrer">Inspect bet account <ArrowUpRight size={13} /></a></>}
         <label htmlFor="v4-find-round">Find another round</label><div className={styles.inputRow}><input id="v4-find-round" type="text" inputMode="numeric" value={manualRound} onChange={(event) => setManualRound(event.target.value)} placeholder="Round ID" /><button type="button" onClick={() => void refresh(true)} disabled={!!busy}>LOOK UP</button></div>

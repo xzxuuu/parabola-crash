@@ -87,6 +87,39 @@ test("V4 browser ticket checks capability and exact challenge before becoming re
   f.session.dispose();
 });
 
+test("V4 ticket retry reuses the delegate-signed candidate after an offer timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const f = fixture();
+  let preparations = 0;
+  let offers = 0;
+  const raw: string[] = [];
+  const client = new SourceOnlyV4CashoutTicketClient(f.session,
+    f.position, async () => { preparations++; return f.candidate(); }, {
+      capabilities: async () => f.capability(),
+      offer: async (input) => {
+        raw.push(input.transactionBase64);
+        if (++offers === 1) throw new Error("temporary offer timeout");
+        return f.challenge("ab".repeat(32));
+      },
+      click: async () => ({ kind: "submitted" }),
+      status: async () => ({ kind: "none" }),
+    });
+  try {
+    await assert.rejects(client.start(), /temporary offer timeout/);
+    assert.equal(client.state, "expired");
+    t.mock.timers.tick(2_000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(client.state, "ready");
+    assert.equal(preparations, 1);
+    assert.equal(offers, 2);
+    assert.deepEqual(raw, ["AQID", "AQID"]);
+  } finally {
+    client.dispose();
+    f.session.dispose();
+    t.mock.timers.reset();
+  }
+});
+
 test("V4 browser click uses the delivered ticket during an in-flight refresh once", async () => {
   const f = fixture();
   let releaseRefresh!: (value: unknown) => void;

@@ -437,7 +437,7 @@ test("delaying ticket construction cannot renew an old certified quote", async (
     /older than the click window/);
 });
 
-test("certified ticket reserves one fee and local signer durably saves both signatures", async () => {
+test("certified ticket reserves one fee and local signer durably saves both signatures", async (t) => {
   const f = fixture();
   const directory = mkdtempSync(join(tmpdir(), "v4-cashout-certified-"));
   const journal = join(directory, "sponsor.sqlite");
@@ -531,9 +531,18 @@ test("certified ticket reserves one fee and local signer durably saves both sign
       assert.equal(clicks, 1);
       await assert.rejects(pool.click(placed.key, readyClick.nonce,
         clickSignature(readyClick.message)), /unavailable or expired/);
+      const alternateCashout = () => {
+        const tx = Transaction.from(Buffer.from(f.raw));
+        tx.recentBlockhash = Keypair.generate().publicKey.toBase58();
+        tx.partialSign(f.delegate);
+        return tx.serialize({ requireAllSignatures: false,
+          verifySignatures: false });
+      };
       const handoffPool = new SourceOnlyV4CashoutTicketPool(ledger, {
-        async prepareCashoutTicket() {
-          return new SourceOnlyV4CashoutTicket(quote, f.raw);
+        async prepareCashoutTicket(raw) {
+          const reviewed = await quoteV4PlayCashout(raw, f.pins,
+            f.expected, f.review, f.rpcs);
+          return new SourceOnlyV4CashoutTicket(reviewed, raw);
         },
         async cashout() {
           return { kind: "submitted", cashoutKey: placed.key,
@@ -541,8 +550,8 @@ test("certified ticket reserves one fee and local signer durably saves both sign
         },
       }, f.pins, f.review);
       const evicted = await handoffPool.offer(placed.key, 0n, f.raw);
-      const retained = await handoffPool.offer(placed.key, 0n, f.raw);
-      const newest = await handoffPool.offer(placed.key, 0n, f.raw);
+      const retained = await handoffPool.offer(placed.key, 0n, alternateCashout());
+      const newest = await handoffPool.offer(placed.key, 0n, alternateCashout());
       await assert.rejects(handoffPool.click(placed.key, evicted.nonce,
         clickSignature(evicted.message)), /unavailable or expired/);
       assert.equal((await handoffPool.click(placed.key, retained.nonce,
@@ -570,18 +579,72 @@ test("certified ticket reserves one fee and local signer durably saves both sign
         },
       }, f.pins, f.review);
       const older = racingPool.offer(placed.key, 0n, f.raw);
-      const newer = await racingPool.offer(placed.key, 0n, f.raw);
+      const identicalRetry = racingPool.offer(placed.key, 0n, f.raw);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(refreshes, 1, "an identical in-flight offer shares one RPC quote");
       releaseOld(new SourceOnlyV4CashoutTicket(quote, f.raw));
-      await assert.rejects(older, /superseded/);
-      assert.equal(newer.playBet, f.bet.toBase58());
-      const pendingClick = racingPool.click(placed.key, newer.nonce,
-        clickSignature(newer.message));
+      const [first, retried] = await Promise.all([older, identicalRetry]);
+      assert.deepEqual(retried, first);
+      const cached = await racingPool.offer(placed.key, 0n, f.raw);
+      assert.deepEqual(cached, first);
+      assert.equal(refreshes, 1, "a retry uses the live ticket until expiry");
+      const pendingClick = racingPool.click(placed.key, first.nonce,
+        clickSignature(first.message));
       assert.deepEqual(racingPool.status(placed.key), { kind: "processing" });
       await assert.rejects(racingPool.offer(placed.key, 0n, f.raw),
         /preparation is unavailable/);
       releaseClick();
       assert.equal((await pendingClick).kind, "submitted");
       assert.deepEqual(racingPool.status(placed.key), { kind: "none" });
+      const baseTime = performance.now();
+      let monotonicTime = baseTime;
+      t.mock.method(performance, "now", () => monotonicTime);
+      let releaseRenewal!: (ticket: SourceOnlyV4CashoutTicket) => void;
+      const renewal = new Promise<SourceOnlyV4CashoutTicket>((resolve) => {
+        releaseRenewal = resolve;
+      });
+      let pruningCalls = 0;
+      const pruningPool = new SourceOnlyV4CashoutTicketPool(ledger, {
+        async prepareCashoutTicket() {
+          return ++pruningCalls === 1
+            ? new SourceOnlyV4CashoutTicket(quote, f.raw) : renewal;
+        },
+        async cashout() { throw new Error("unused"); },
+      }, f.pins, f.review);
+      const oldTicket = await pruningPool.offer(placed.key, 0n, f.raw);
+      monotonicTime += 19_000;
+      const pendingRenewal = pruningPool.offer(placed.key, 0n, f.raw);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(pruningCalls, 2);
+      const renewedTicket = new SourceOnlyV4CashoutTicket(quote, f.raw);
+      monotonicTime += 2_000;
+      const duplicateRenewal = pruningPool.offer(placed.key, 0n, f.raw);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(pruningCalls, 2,
+        "pruning an expired ticket must preserve the pending quote");
+      releaseRenewal(renewedTicket);
+      const [next, same] = await Promise.all([pendingRenewal, duplicateRenewal]);
+      assert.deepEqual(same, next);
+      assert.notEqual(next.nonce, oldTicket.nonce);
+      let releaseSuperseded!: (ticket: SourceOnlyV4CashoutTicket) => void;
+      const delayedOld = new Promise<SourceOnlyV4CashoutTicket>((resolve) => {
+        releaseSuperseded = resolve;
+      });
+      const supersedingPool = new SourceOnlyV4CashoutTicketPool(ledger, {
+        async prepareCashoutTicket(raw) {
+          if (Buffer.from(raw).equals(Buffer.from(f.raw))) return delayedOld;
+          const reviewed = await quoteV4PlayCashout(raw, f.pins,
+            f.expected, f.review, f.rpcs);
+          return new SourceOnlyV4CashoutTicket(reviewed, raw);
+        },
+        async cashout() { throw new Error("unused"); },
+      }, f.pins, f.review);
+      const superseded = supersedingPool.offer(placed.key, 0n, f.raw);
+      const replacement = await supersedingPool.offer(placed.key, 0n,
+        alternateCashout());
+      releaseSuperseded(new SourceOnlyV4CashoutTicket(quote, f.raw));
+      await assert.rejects(superseded, /superseded/);
+      assert.equal(replacement.playBet, f.bet.toBase58());
       const balanceRpc = (host: string, lamports = 1_900_000,
         wrongCode = false, slot = 553) => ({
         rpcEndpoint: `https://${host}/private-key`,

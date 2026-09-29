@@ -97,6 +97,7 @@ export type V4CashoutPosition = Readonly<{
 type Ready = { challenge: V4CashoutClickChallenge;
   candidate: V4PreparedSponsoredCashout; usableUntilMs: number;
   refreshAfterMs: number };
+const FAILED_CANDIDATE_RETRY_MS = 30_000;
 
 function ticketResponse(raw: unknown, placementKey: string):
     V4CashoutClickChallenge {
@@ -129,6 +130,8 @@ export class SourceOnlyV4CashoutTicketClient {
   private readonly api: V4CashoutTicketApi;
   private readonly onChange: () => void;
   private ready: Ready | null = null;
+  private failedCandidate: { value: V4PreparedSponsoredCashout;
+    preparedAtMs: number } | null = null;
   private inflight: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -192,7 +195,12 @@ export class SourceOnlyV4CashoutTicketClient {
     }
     if (this.inflight) return this.inflight;
     const job = (async () => {
-      const candidate = await this.prepare();
+      const retry = this.failedCandidate;
+      const candidate = retry && Date.now() - retry.preparedAtMs >= 0 &&
+        Date.now() - retry.preparedAtMs < FAILED_CANDIDATE_RETRY_MS
+        ? retry.value : await this.prepare();
+      const preparedAtMs = candidate === retry?.value
+        ? retry.preparedAtMs : Date.now();
       if (this.disposed || this.clicked) return;
       if (candidate.kind !== "source-only-v4-cashout-candidate" ||
           !candidate.round.equals(this.position.round) ||
@@ -202,11 +210,20 @@ export class SourceOnlyV4CashoutTicketClient {
           !candidate.delegate.equals(this.session.delegate)) {
         throw new Error("V4 cashout candidate differs from the finalized position.");
       }
-      const response = await this.api.offer({
-        placementKey: this.position.placementKey,
-        roundId: this.position.roundId.toString(),
-        transactionBase64: candidate.transactionBase64,
-      });
+      let response: unknown;
+      try {
+        response = await this.api.offer({
+          placementKey: this.position.placementKey,
+          roundId: this.position.roundId.toString(),
+          transactionBase64: candidate.transactionBase64,
+        });
+      } catch (error) {
+        if (!this.disposed && !this.clicked) {
+          this.failedCandidate = { value: candidate, preparedAtMs };
+        }
+        throw error;
+      }
+      this.failedCandidate = null;
       if (this.disposed || this.clicked) return;
       const challenge = ticketResponse(response, this.position.placementKey);
       const expected = { placementKey: this.position.placementKey,
@@ -269,6 +286,7 @@ export class SourceOnlyV4CashoutTicketClient {
   dispose(): void {
     this.disposed = true;
     this.ready = null;
+    this.failedCandidate = null;
     this.clearTimer();
     this.onChange();
   }
